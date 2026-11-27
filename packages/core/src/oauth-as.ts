@@ -1,0 +1,33 @@
+/**
+ * Contrato entre o authorization server (apps/mcp) e a tela de consentimento (apps/web + apps/api).
+ * Pedidos e codes vivem no Redis com TTL curto.
+ */
+export const OAUTH_REQUEST_TTL_SEC = 10 * 60;
+export const OAUTH_CODE_TTL_SEC = 5 * 60;
+export const OAUTH_ACCESS_TTL_SEC = 60 * 60;
+export const OAUTH_REFRESH_TTL_SEC = 90 * 24 * 3600;
+
+export const oauthRequestKey = (id: string) => `oauth:req:${id}`;
+export const oauthCodeKey = (code: string) => `oauth:code:${code}`;
+
+export interface PendingAuthorization {
+  clientId: string;
+  clientName: string | null;
+  redirectUri: string;
+  codeChallenge: string;
+  state?: string;
+  scopes: string[];
+  resource?: string;
+}
+
+export interface IssuedCode extends PendingAuthorization {
+  userId: string;
+  installationIds: string[];
+  grantName: string;
+}
+
+export function buildRedirect(redirectUri: string, params: Record<string, string | undefined>) {
+  const url = new URL(redirectUri);
+  for (const [k, v] of Object.entries(params)) if (v !== undefined) url.searchParams.set(k, v);
+  return url.toString();
+}

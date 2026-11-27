@@ -1,0 +1,383 @@
+import { BadRequestException, ConflictException, Injectable, Logger, NotFoundException } from '@nestjs/common';
+import { auth } from '@modelcontextprotocol/sdk/client/auth.js';
+import {
+  SLUG_RE,
+  assertPublicUrl,
+  decryptJson,
+  encryptJson,
+  installationConfig,
+  loadInstallation,
+  maskConfig,
+  oauthProviderFor,
+  prisma,
+  refreshToolCache,
+  remotePool,
+  stopStdio,
+  validateConfigValues,
+  verifyUpstreamState,
+  env,
+  UPSTREAM_CALLBACK_PATH,
+  type InstallationConfig,
+  type Prisma,
+  type User,
+} from '@portus/core';
+
+const UID_MIN = 20000;
+const UID_MAX = 29899; // 29900+ reservado ao selftest/healthcheck do runner
+
+export type CreateInstallation =
+  | {
+      source: 'template';
+      templateId: string;
+      slug: string;
+      name: string;
+      values: Record<string, string>;
+      oauthClient?: { clientId: string; clientSecret?: string };
+      oauthScopes?: string;
+    }
+  | {
+      source: 'remote';
+      url: string;
+      transport: 'http' | 'sse';
+      slug: string;
+      name: string;
+      upstreamAuth: 'none' | 'headers' | 'oauth';
+      headers: { name: string; value: string }[];
+      oauthClient?: { clientId: string; clientSecret?: string };
+      oauthScopes?: string;
+    };
+
+export interface UpdateInstallation {
+  name?: string;
+  slug?: string;
+  url?: string;
+  values?: Record<string, string>;
+  headers?: { name: string; value?: string }[];
+  /** clientId vazio ou null remove o client próprio; clientSecret vazio mantém o guardado. */
+  oauthClient?: { clientId: string; clientSecret?: string } | null;
+  oauthScopes?: string;
+  enabled?: boolean;
+}
+
+const listInclude = {
+  template: { select: { id: true, name: true, slug: true, transport: true, runtime: true, packageRef: true, status: true } },
+  toolCache: { select: { tools: true, refreshedAt: true } },
+} satisfies Prisma.InstallationInclude;
+
+@Injectable()
+export class InstallationsService {
+  private readonly log = new Logger('Installations');
+
+  private async owned(user: User, id: string) {
+    const inst = await prisma.installation.findFirst({ where: { id, userId: user.id }, include: { template: true } });
+    if (!inst) throw new NotFoundException('Instalação não encontrada');
+    return inst;
+  }
+
+  private assertSlug(slug: string) {
+    if (!SLUG_RE.test(slug)) {
+      throw new BadRequestException({ message: 'Slug inválido', fields: { slug: 'Use 2–40 letras minúsculas, números ou hífen' } });
+    }
+  }
+
+  private async allocateUid(): Promise<number> {
+    const used = new Set(
+      (await prisma.installation.findMany({ where: { sandboxUid: { not: null } }, select: { sandboxUid: true } })).map(
+        (r) => r.sandboxUid!,
+      ),
+    );
+    for (let uid = UID_MIN; uid <= UID_MAX; uid++) if (!used.has(uid)) return uid;
+    throw new ConflictException('Sem uids de sandbox livres');
+  }
+
+  /** Dispara a atualização do cache sem segurar a resposta (npx pode levar segundos). */
+  refreshInBackground(id: string) {
+    void refreshToolCache(id).catch((err) => this.log.error(`refresh ${id}: ${err}`));
+  }
+
+  async list(user: User) {
+    const rows = await prisma.installation.findMany({
+      where: { userId: user.id },
+      include: listInclude,
+      orderBy: { createdAt: 'desc' },
+    });
+    return rows.map((r) => this.summary(r));
+  }
+
+  private summary(r: Prisma.InstallationGetPayload<{ include: typeof listInclude }>) {
+    const tools = (r.toolCache?.tools as { name: string }[] | undefined) ?? [];
+    return {
+      id: r.id,
+      slug: r.slug,
+      name: r.name,
+      transport: r.transport,
+      url: r.url,
+      upstreamAuth: r.upstreamAuth,
+      status: r.status,
+      lastError: r.lastError,
+      template: r.template,
+      toolCount: tools.length,
+      toolsRefreshedAt: r.toolCache?.refreshedAt ?? null,
+      createdAt: r.createdAt,
+      updatedAt: r.updatedAt,
+    };
+  }
+
+  async get(user: User, id: string) {
+    const inst = await prisma.installation.findFirst({
+      where: { id, userId: user.id },
+      include: { ...listInclude, template: true, oauthToken: { select: { tokens: true, expiresAt: true } } },
+    });
+    if (!inst) throw new NotFoundException('Instalação não encontrada');
+    const config = installationConfig(inst);
+    const newer = inst.template
+      ? await prisma.template.findFirst({
+          where: { supersedesId: inst.template.id, status: 'approved' },
+          select: { id: true, packageRef: true, url: true, createdAt: true },
+        })
+      : null;
+    return {
+      ...this.summary(inst),
+      template: inst.template && {
+        id: inst.template.id,
+        name: inst.template.name,
+        slug: inst.template.slug,
+        transport: inst.template.transport,
+        runtime: inst.template.runtime,
+        packageRef: inst.template.packageRef,
+        configSchema: inst.template.configSchema,
+        upstreamAuth: inst.template.upstreamAuth,
+      },
+      config: maskConfig(inst.template?.configSchema, config),
+      oauth:
+        inst.upstreamAuth === 'oauth'
+          ? {
+              callbackUrl: env.appUrl + UPSTREAM_CALLBACK_PATH,
+              clientId: config.oauthClient?.clientId ?? null,
+              hasClientSecret: Boolean(config.oauthClient?.clientSecret),
+              scopes: config.oauthScopes ?? null,
+              templateClient: Boolean(inst.template?.oauthClientId),
+              defaultScopes: inst.template?.oauthScopes ?? null,
+              connected: Boolean(inst.oauthToken?.tokens),
+              expiresAt: inst.oauthToken?.expiresAt ?? null,
+            }
+          : null,
+      tools: inst.toolCache?.tools ?? [],
+      newerVersion: newer,
+    };
+  }
+
+  async create(user: User, input: CreateInstallation) {
+    this.assertSlug(input.slug);
+    if (await prisma.installation.findUnique({ where: { userId_slug: { userId: user.id, slug: input.slug } } })) {
+      throw new ConflictException({ message: 'Slug já usado', fields: { slug: 'Você já tem uma instalação com este slug' } });
+    }
+
+    let data: Prisma.InstallationUncheckedCreateInput;
+    if (input.source === 'template') {
+      const t = await prisma.template.findFirst({
+        where: {
+          id: input.templateId,
+          status: 'approved',
+          OR: [{ visibility: 'public' }, { authorId: user.id }],
+        },
+      });
+      if (!t) throw new NotFoundException('Template não encontrado ou não aprovado');
+      const errors = validateConfigValues(t.configSchema, input.values);
+      if (Object.keys(errors).length) throw new BadRequestException({ message: 'Preencha os campos obrigatórios', fields: prefix(errors) });
+      data = {
+        userId: user.id,
+        templateId: t.id,
+        slug: input.slug,
+        name: input.name,
+        transport: t.transport,
+        url: t.url,
+        upstreamAuth: t.upstreamAuth,
+        config: encryptJson({
+          values: input.values,
+          oauthClient: input.oauthClient?.clientId ? input.oauthClient : undefined,
+          oauthScopes: input.oauthScopes || undefined,
+        } satisfies InstallationConfig),
+        sandboxUid: t.transport === 'stdio' ? await this.allocateUid() : null,
+      };
+    } else {
+      await this.assertUrl(input.url);
+      data = {
+        userId: user.id,
+        slug: input.slug,
+        name: input.name,
+        transport: input.transport,
+        url: input.url,
+        upstreamAuth: input.upstreamAuth,
+        config: encryptJson({
+          values: {},
+          headers: input.headers.filter((h) => h.name),
+          oauthClient: input.oauthClient?.clientId ? input.oauthClient : undefined,
+          oauthScopes: input.oauthScopes || undefined,
+        } satisfies InstallationConfig),
+      };
+    }
+    const inst = await prisma.installation.create({ data });
+    this.refreshInBackground(inst.id);
+    return { id: inst.id };
+  }
+
+  private async assertUrl(url: string) {
+    try {
+      await assertPublicUrl(url);
+    } catch (err) {
+      throw new BadRequestException({ message: 'URL inválida', fields: { url: (err as Error).message } });
+    }
+  }
+
+  async update(user: User, id: string, input: UpdateInstallation) {
+    const inst = await this.owned(user, id);
+    const data: Prisma.InstallationUpdateInput = {};
+    if (input.name !== undefined) data.name = input.name;
+    if (input.slug !== undefined && input.slug !== inst.slug) {
+      this.assertSlug(input.slug);
+      const clash = await prisma.installation.findUnique({ where: { userId_slug: { userId: user.id, slug: input.slug } } });
+      if (clash) throw new ConflictException({ message: 'Slug já usado', fields: { slug: 'Slug já usado' } });
+      data.slug = input.slug;
+    }
+    if (input.url !== undefined && !inst.templateId) {
+      await this.assertUrl(input.url);
+      data.url = input.url;
+    }
+    let reconnect = false;
+    if (input.values || input.headers || input.oauthClient !== undefined || input.oauthScopes !== undefined) {
+      const current = decryptJson<InstallationConfig>(inst.config, { values: {} });
+      const values = { ...current.values };
+      // Campo vazio = manter o valor guardado (segredos não voltam para o cliente).
+      for (const [k, v] of Object.entries(input.values ?? {})) if (v !== '') values[k] = v;
+      if (inst.template) {
+        const errors = validateConfigValues(inst.template.configSchema, values);
+        if (Object.keys(errors).length) throw new BadRequestException({ message: 'Preencha os campos obrigatórios', fields: prefix(errors) });
+      }
+      let headers = current.headers;
+      if (input.headers) {
+        headers = input.headers
+          .filter((h) => h.name)
+          .map((h) => ({ name: h.name, value: h.value || current.headers?.find((c) => c.name === h.name)?.value || '' }));
+      }
+      let oauthClient = current.oauthClient;
+      if (input.oauthClient === null || input.oauthClient?.clientId === '') oauthClient = undefined;
+      else if (input.oauthClient) {
+        const sameClient = current.oauthClient?.clientId === input.oauthClient.clientId;
+        oauthClient = {
+          clientId: input.oauthClient.clientId,
+          clientSecret: input.oauthClient.clientSecret || (sameClient ? current.oauthClient?.clientSecret : undefined),
+        };
+      }
+      const oauthScopes = input.oauthScopes !== undefined ? input.oauthScopes || undefined : current.oauthScopes;
+      const clientChanged = oauthClient?.clientId !== current.oauthClient?.clientId || oauthScopes !== current.oauthScopes;
+      data.config = encryptJson({ values, headers, oauthClient, oauthScopes } satisfies InstallationConfig);
+      // Trocar client ou escopos invalida a autorização anterior.
+      if (clientChanged) {
+        await prisma.upstreamOAuthToken.deleteMany({ where: { installationId: id } });
+        if (inst.upstreamAuth === 'oauth') data.status = 'needs_auth';
+      }
+      reconnect = true;
+    }
+    if (input.enabled === false) data.status = 'disabled';
+    if (input.enabled === true && inst.status === 'disabled') {
+      data.status = 'pending';
+      reconnect = true;
+    }
+    if (data.url) reconnect = true;
+    await prisma.installation.update({ where: { id }, data });
+    if (reconnect || input.enabled === false) await this.disconnect(inst);
+    if (reconnect) this.refreshInBackground(id);
+    return this.get(user, id);
+  }
+
+  private async disconnect(inst: { id: string; transport: string }) {
+    if (inst.transport === 'stdio') await stopStdio(inst.id);
+    else await remotePool.drop(inst.id);
+  }
+
+  async remove(user: User, id: string) {
+    const inst = await this.owned(user, id);
+    await this.disconnect(inst);
+    // RN-07: cascade remove a instalação de todos os escopos.
+    await prisma.installation.delete({ where: { id } });
+  }
+
+  async refresh(user: User, id: string) {
+    const inst = await this.owned(user, id);
+    await this.disconnect(inst);
+    await refreshToolCache(id);
+    return this.get(user, id);
+  }
+
+  /** CU-08: migra para a versão aprovada mais nova do template. */
+  async upgrade(user: User, id: string) {
+    const inst = await this.owned(user, id);
+    if (!inst.templateId) throw new BadRequestException('Instalação sem template');
+    const newer = await prisma.template.findFirst({ where: { supersedesId: inst.templateId, status: 'approved' } });
+    if (!newer) throw new BadRequestException('Nenhuma versão nova aprovada');
+    await this.disconnect(inst);
+    await prisma.installation.update({
+      where: { id },
+      data: { templateId: newer.id, transport: newer.transport, url: newer.url, upstreamAuth: newer.upstreamAuth, status: 'pending' },
+    });
+    this.refreshInBackground(id);
+    return this.get(user, id);
+  }
+
+  async startOAuth(user: User, id: string) {
+    const owned = await this.owned(user, id);
+    if (owned.upstreamAuth !== 'oauth' || !owned.url) throw new BadRequestException('Esta instalação não usa OAuth');
+    const inst = await loadInstallation(id);
+    const provider = oauthProviderFor(inst);
+    try {
+      const result = await auth(provider, { serverUrl: inst.url! });
+      if (result === 'AUTHORIZED') {
+        await refreshToolCache(id);
+        return { authorized: true };
+      }
+    } catch (err) {
+      throw new BadRequestException({ message: oauthErrorMessage(err) });
+    }
+    return { authorizationUrl: provider.authorizationUrl?.toString() };
+  }
+
+  /** Callback do OAuth upstream. Exige que a sessão seja do dono que iniciou o fluxo. */
+  async finishOAuth(sessionUserId: string, state: string, code: string) {
+    const parsed = verifyUpstreamState(state);
+    if (!parsed) throw new BadRequestException('Link de autorização inválido ou expirado');
+    if (parsed.userId !== sessionUserId) throw new BadRequestException('Entre com a conta que iniciou a conexão');
+    const inst = await loadInstallation(parsed.installationId);
+    if (inst.userId !== parsed.userId) throw new BadRequestException('Instalação inválida');
+    const provider = oauthProviderFor(inst);
+    await provider.assertNonce(parsed.nonce);
+    await auth(provider, { serverUrl: inst.url!, authorizationCode: code });
+    // O verifier é de uso único.
+    await prisma.upstreamOAuthToken.update({ where: { installationId: inst.id }, data: { codeVerifier: null } });
+    await remotePool.drop(inst.id);
+    await refreshToolCache(inst.id);
+    return inst.id;
+  }
+
+  async disconnectOAuth(user: User, id: string) {
+    await this.owned(user, id);
+    const inst = await loadInstallation(id);
+    await oauthProviderFor(inst).disconnect();
+    await remotePool.drop(id);
+    await prisma.installation.update({ where: { id }, data: { status: 'needs_auth', lastError: null } });
+    return this.get(user, id);
+  }
+}
+
+/** Mensagem útil quando o provedor não aceita registro dinâmico (DCR). */
+export function oauthErrorMessage(err: unknown) {
+  const msg = err instanceof Error ? err.message : String(err);
+  if (/regist/i.test(msg)) {
+    return 'Este provedor não aceita registro automático de cliente. Cadastre um app OAuth no provedor e informe Client ID e Secret.';
+  }
+  return `Falha ao iniciar OAuth: ${msg}`;
+}
+
+function prefix(errors: Record<string, string>) {
+  return Object.fromEntries(Object.entries(errors).map(([k, v]) => [`values.${k}`, v]));
+}

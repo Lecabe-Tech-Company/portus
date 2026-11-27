@@ -1,0 +1,144 @@
+import { BadRequestException, Body, Controller, Get, NotFoundException, Param, ParseUUIDPipe, Post, Query } from '@nestjs/common';
+import { z } from 'zod';
+import {
+  SLUG_RE,
+  assertPublicUrl,
+  configSchemaSchema,
+  prisma,
+  validatePackageRef,
+  type Prisma,
+  type User,
+} from '@portus/core';
+import { CurrentUser } from '../common/session';
+import { ZodPipe } from '../common/zod';
+
+const submitSchema = z
+  .object({
+    name: z.string().trim().min(2).max(80),
+    slug: z.string().trim().toLowerCase().regex(SLUG_RE, 'Use 2–40 letras minúsculas, números ou hífen'),
+    description: z.string().trim().max(2000).default(''),
+    transport: z.enum(['stdio', 'http', 'sse']),
+    runtime: z.enum(['node', 'python']).optional(),
+    command: z.string().trim().max(120).regex(/^[\w.-]*$/, 'Comando inválido').optional(),
+    args: z.array(z.string().max(500)).max(30).default([]),
+    packageRef: z.string().trim().max(300).optional(),
+    url: z.string().trim().url().max(2000).optional(),
+    configSchema: configSchemaSchema.default([]),
+    upstreamAuth: z.enum(['none', 'headers', 'oauth']).default('none'),
+    oauthScopes: z.string().trim().max(1000).regex(/^[\w:./ -]*$/, 'Escopos inválidos').optional(),
+    visibility: z.enum(['public', 'private']).default('public'),
+    supersedesId: z.string().uuid().optional(),
+  })
+  .superRefine((v, ctx) => {
+    if (v.transport === 'stdio') {
+      if (!v.runtime) ctx.addIssue({ code: 'custom', path: ['runtime'], message: 'Escolha o runtime' });
+      if (!v.packageRef) ctx.addIssue({ code: 'custom', path: ['packageRef'], message: 'Informe o pacote com versão' });
+      else if (v.runtime) {
+        const err = validatePackageRef(v.runtime, v.packageRef);
+        if (err) ctx.addIssue({ code: 'custom', path: ['packageRef'], message: err });
+      }
+      if (v.upstreamAuth === 'oauth') ctx.addIssue({ code: 'custom', path: ['upstreamAuth'], message: 'OAuth só vale para MCP remoto' });
+    } else if (!v.url) {
+      ctx.addIssue({ code: 'custom', path: ['url'], message: 'Informe a URL do MCP' });
+    }
+  });
+
+export const templateSelect = {
+  id: true,
+  name: true,
+  slug: true,
+  description: true,
+  transport: true,
+  runtime: true,
+  command: true,
+  args: true,
+  packageRef: true,
+  url: true,
+  configSchema: true,
+  upstreamAuth: true,
+  visibility: true,
+  status: true,
+  reviewNote: true,
+  reviewedAt: true,
+  supersedesId: true,
+  oauthClientId: true,
+  oauthScopes: true,
+  createdAt: true,
+  author: { select: { id: true, name: true } },
+  _count: { select: { installations: true } },
+} satisfies Prisma.TemplateSelect;
+
+@Controller()
+export class CatalogController {
+  /** Catálogo: aprovados públicos + privados do usuário, só a versão mais nova de cada linha. */
+  @Get('catalog')
+  async catalog(@CurrentUser() user: User, @Query('q') q?: string) {
+    const term = q?.trim();
+    const rows = await prisma.template.findMany({
+      where: {
+        status: 'approved',
+        OR: [{ visibility: 'public' }, { authorId: user.id }],
+        supersededBy: { none: { status: 'approved' } },
+        ...(term
+          ? { AND: [{ OR: [{ name: { contains: term, mode: 'insensitive' } }, { description: { contains: term, mode: 'insensitive' } }, { slug: { contains: term } }] }] }
+          : {}),
+      },
+      select: templateSelect,
+      orderBy: [{ installations: { _count: 'desc' } }, { name: 'asc' }],
+      take: 200,
+    });
+    return rows.map(publicTemplate);
+  }
+
+  @Get('catalog/:id')
+  async item(@CurrentUser() user: User, @Param('id', ParseUUIDPipe) id: string) {
+    const t = await prisma.template.findFirst({
+      where: { id, status: 'approved', OR: [{ visibility: 'public' }, { authorId: user.id }] },
+      select: templateSelect,
+    });
+    if (!t) throw new NotFoundException('Template não encontrado');
+    return publicTemplate(t);
+  }
+
+  @Get('templates/mine')
+  async mine(@CurrentUser() user: User) {
+    const rows = await prisma.template.findMany({ where: { authorId: user.id }, select: templateSelect, orderBy: { createdAt: 'desc' } });
+    return rows.map(publicTemplate);
+  }
+
+  /** CU-06: submissão vai para a fila do admin. Admin publica direto. */
+  @Post('templates')
+  async submit(@CurrentUser() user: User, @Body(new ZodPipe(submitSchema)) body: z.infer<typeof submitSchema>) {
+    if (body.url) {
+      try {
+        await assertPublicUrl(body.url);
+      } catch (err) {
+        throw new BadRequestException({ message: 'URL inválida', fields: { url: (err as Error).message } });
+      }
+    }
+    if (body.supersedesId) {
+      const prev = await prisma.template.findUnique({ where: { id: body.supersedesId } });
+      if (!prev || (prev.authorId !== user.id && user.role !== 'admin')) throw new BadRequestException('Versão anterior inválida');
+    }
+    const isAdmin = user.role === 'admin';
+    const t = await prisma.template.create({
+      data: {
+        ...body,
+        runtime: body.transport === 'stdio' ? body.runtime : null,
+        packageRef: body.transport === 'stdio' ? body.packageRef : null,
+        url: body.transport === 'stdio' ? null : body.url,
+        configSchema: body.configSchema,
+        authorId: user.id,
+        status: isAdmin ? 'approved' : 'pending',
+        ...(isAdmin ? { reviewedById: user.id, reviewedAt: new Date() } : {}),
+      },
+      select: templateSelect,
+    });
+    return publicTemplate(t);
+  }
+}
+
+export function publicTemplate(t: Prisma.TemplateGetPayload<{ select: typeof templateSelect }>) {
+  const { _count, oauthClientId, ...rest } = t;
+  return { ...rest, installCount: _count.installations, hasStaticOAuthClient: Boolean(oauthClientId) };
+}

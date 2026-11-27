@@ -1,10 +1,43 @@
 import { Module } from '@nestjs/common';
+import { APP_GUARD } from '@nestjs/core';
+import { ScheduleModule } from '@nestjs/schedule';
+import { AccountController } from './account/account.controller';
+import { AdminController } from './admin/admin.controller';
+import { AuthController } from './auth/auth.controller';
+import { AuthService } from './auth/auth.service';
+import { CatalogController } from './catalog/catalog.controller';
+import { MailerService } from './common/mailer.service';
+import { RedisService } from './common/redis.service';
+import { SessionGuard } from './common/session';
+import { GrantsController } from './grants/grants.controller';
 import { HealthController } from './health.controller';
-import { PrismaService } from './prisma.service';
-import { RedisService } from './redis.service';
+import { InstallationsController, UpstreamOAuthController } from './installations/installations.controller';
+import { InstallationsService } from './installations/installations.service';
+import { JobsService } from './jobs.service';
+import { LogsController } from './logs/logs.controller';
+import { ConsentController } from './oauth/consent.controller';
 
 @Module({
-  controllers: [HealthController],
-  providers: [PrismaService, RedisService],
+  imports: [ScheduleModule.forRoot()],
+  controllers: [
+    HealthController,
+    AuthController,
+    AccountController,
+    InstallationsController,
+    UpstreamOAuthController,
+    CatalogController,
+    GrantsController,
+    LogsController,
+    ConsentController,
+    AdminController,
+  ],
+  providers: [
+    RedisService,
+    MailerService,
+    AuthService,
+    InstallationsService,
+    JobsService,
+    { provide: APP_GUARD, useClass: SessionGuard },
+  ],
 })
 export class AppModule {}
