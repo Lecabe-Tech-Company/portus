@@ -4,7 +4,9 @@ import {
   SLUG_RE,
   assertPublicUrl,
   configSchemaSchema,
+  isBarePackageRef,
   prisma,
+  resolvePackageRef,
   validatePackageRef,
   type Prisma,
   type User,
@@ -32,8 +34,8 @@ const submitSchema = z
   .superRefine((v, ctx) => {
     if (v.transport === 'stdio') {
       if (!v.runtime) ctx.addIssue({ code: 'custom', path: ['runtime'], message: 'Escolha o runtime' });
-      if (!v.packageRef) ctx.addIssue({ code: 'custom', path: ['packageRef'], message: 'Informe o pacote com versão' });
-      else if (v.runtime) {
+      if (!v.packageRef) ctx.addIssue({ code: 'custom', path: ['packageRef'], message: 'Informe o pacote' });
+      else if (v.runtime && !isBarePackageRef(v.runtime, v.packageRef)) {
         const err = validatePackageRef(v.runtime, v.packageRef);
         if (err) ctx.addIssue({ code: 'custom', path: ['packageRef'], message: err });
       }
@@ -115,6 +117,16 @@ export class CatalogController {
       } catch (err) {
         throw new BadRequestException({ message: 'URL inválida', fields: { url: (err as Error).message } });
       }
+    }
+    if (body.transport === 'stdio' && body.runtime && body.packageRef) {
+      // Sem versão: fixa a última publicada agora (RN-02 continua valendo no template).
+      try {
+        body.packageRef = await resolvePackageRef(body.runtime, body.packageRef);
+      } catch (err) {
+        throw new BadRequestException({ message: 'Pacote inválido', fields: { packageRef: (err as Error).message } });
+      }
+      const err = validatePackageRef(body.runtime, body.packageRef);
+      if (err) throw new BadRequestException({ message: 'Pacote inválido', fields: { packageRef: err } });
     }
     if (body.supersedesId) {
       const prev = await prisma.template.findUnique({ where: { id: body.supersedesId } });

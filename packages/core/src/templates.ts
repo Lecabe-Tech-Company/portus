@@ -19,6 +19,41 @@ const NPM_GITHUB = /^github:[\w.-]+\/[\w.-]+#[0-9a-f]{40}$/i;
 const PY_EXACT = /^[A-Za-z0-9][\w.-]*(\[[\w,.-]+\])?==\d+(\.\d+)*([\w.+-]*)?$/;
 const PY_GIT = /^git\+https:\/\/github\.com\/[\w.-]+\/[\w.-]+(\.git)?@[0-9a-f]{40}$/i;
 
+// Nome sem versão (ou com @latest): resolvido no envio para a versão exata atual.
+const NPM_BARE = /^((@[a-z0-9][\w.-]*\/)?[a-z0-9][\w.-]*)(@latest)?$/i;
+const PY_BARE = /^([A-Za-z0-9][\w.-]*(\[[\w,.-]+\])?)$/;
+
+/** Nome de pacote sem versão, que `resolvePackageRef` sabe completar. */
+export function isBarePackageRef(runtime: 'node' | 'python', ref: string): boolean {
+  return runtime === 'node' ? NPM_BARE.test(ref) : PY_BARE.test(ref);
+}
+
+/**
+ * Completa um nome sem versão com a última versão publicada (npm/PyPI) e devolve a referência fixada.
+ * A versão continua exata no template (RN-02): atualizar exige um novo envio, que passa por revisão.
+ * Referência já fixada volta igual.
+ */
+export async function resolvePackageRef(runtime: 'node' | 'python', ref: string): Promise<string> {
+  if (!isBarePackageRef(runtime, ref)) return ref;
+  const signal = AbortSignal.timeout(8000);
+  if (runtime === 'node') {
+    const name = NPM_BARE.exec(ref)![1];
+    const res = await fetch(`https://registry.npmjs.org/${name.replace('/', '%2f')}/latest`, { signal });
+    if (res.status === 404) throw new Error(`Pacote ${name} não encontrado no npm`);
+    if (!res.ok) throw new Error(`npm respondeu ${res.status}`);
+    const { version } = (await res.json()) as { version?: string };
+    if (!version) throw new Error('npm não informou a versão');
+    return `${name}@${version}`;
+  }
+  const base = ref.replace(/\[.*\]$/, '');
+  const res = await fetch(`https://pypi.org/pypi/${encodeURIComponent(base)}/json`, { signal });
+  if (res.status === 404) throw new Error(`Pacote ${base} não encontrado no PyPI`);
+  if (!res.ok) throw new Error(`PyPI respondeu ${res.status}`);
+  const { info } = (await res.json()) as { info?: { version?: string } };
+  if (!info?.version) throw new Error('PyPI não informou a versão');
+  return `${ref}==${info.version}`;
+}
+
 /** RN-02: só versão exata. Devolve mensagem de erro ou null. */
 export function validatePackageRef(runtime: 'node' | 'python', ref: string): string | null {
   if (runtime === 'node') {

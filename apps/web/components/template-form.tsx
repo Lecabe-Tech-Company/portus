@@ -114,9 +114,13 @@ export function TemplateDialog({ open, onOpenChange, base, onSaved }: { open: bo
                   </FormField>
                   <FormField
                     id="t-pkg"
-                    label="Pacote com versão"
+                    label="Pacote"
                     required
-                    hint={f.runtime === 'node' ? 'pacote@1.2.3 ou github:dono/repo#<sha de 40>' : 'pacote==1.2.3 ou git+https://github.com/dono/repo@<sha>'}
+                    hint={
+                      f.runtime === 'node'
+                        ? 'Só o nome usa a última versão do npm, fixada no envio. Ou pacote@1.2.3, github:dono/repo#<sha de 40>.'
+                        : 'Só o nome usa a última versão do PyPI, fixada no envio. Ou pacote==1.2.3, git+https://github.com/dono/repo@<sha>.'
+                    }
                     error={errors.packageRef}
                   >
                     <Input className="code-block" value={f.packageRef} onChange={(e) => set('packageRef', e.target.value.trim())} />
