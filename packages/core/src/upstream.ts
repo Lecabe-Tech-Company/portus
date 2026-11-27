@@ -14,7 +14,12 @@ export const CALL_TIMEOUT_MS = 60_000;
 const IDLE_MS = 10 * 60_000;
 const CLIENT_INFO = { name: 'plugway', version: '0.1.0' };
 
-export type CachedTool = Pick<Tool, 'name' | 'description' | 'inputSchema' | 'annotations'>;
+export type CachedTool = Pick<Tool, 'name' | 'description' | 'inputSchema' | 'annotations'> & {
+  /** Tool final de um gateway aninhado: executa via call_mcp_tool do upstream. */
+  via?: 'gateway';
+  /** Instruções de uso vindas do gateway (limites, exemplos). */
+  instructions?: string;
+};
 export type LoadedInstallation = Installation & { template: Template | null };
 
 export class NeedsAuthError extends Error {
@@ -170,12 +175,75 @@ function slimTool(t: Tool): CachedTool {
   return { name: t.name, description: t.description, inputSchema: t.inputSchema, annotations: t.annotations };
 }
 
+/*
+ * Adaptador de gateway aninhado (ex.: Renew IT): MCPs que expõem exatamente o contrato
+ * list_mcp_tools / show_mcp_tool_instructions / call_mcp_tool ganham as tools finais no
+ * catálogo do Plugway, com schema e marcação de escrita vindos do próprio gateway.
+ * Um nível só: as tools finais não são expandidas de novo, então não há ciclo.
+ * Não amplia acesso: a execução passa pelo call_mcp_tool do upstream com a mesma credencial,
+ * e o upstream continua autorizando. Se o contrato não responder como esperado, mantém as
+ * três tools originais.
+ */
+const GATEWAY_TOOLS = ['list_mcp_tools', 'show_mcp_tool_instructions', 'call_mcp_tool'];
+const GATEWAY_MAX_TOOLS = 200;
+
+function resultJson<T>(r: CallToolResult): T | null {
+  if (r.isError) return null;
+  const text = r.content?.find((c) => c.type === 'text');
+  if (!text || text.type !== 'text') return null;
+  try {
+    return JSON.parse(text.text) as T;
+  } catch {
+    return null;
+  }
+}
+
+export function isGateway(tools: CachedTool[]) {
+  const names = new Set(tools.map((t) => t.name));
+  return GATEWAY_TOOLS.every((n) => names.has(n));
+}
+
+type ToolCaller = (inst: LoadedInstallation, name: string, args: Record<string, unknown>) => Promise<CallToolResult>;
+
+export async function expandGateway(inst: LoadedInstallation, tools: CachedTool[], call: ToolCaller = callUpstreamTool): Promise<CachedTool[]> {
+  if (!isGateway(tools)) return tools;
+  try {
+    const list = resultJson<{ tools?: { name?: string; description?: string }[] }>(await call(inst, 'list_mcp_tools', {}));
+    const inner = (list?.tools ?? []).filter((t): t is { name: string; description?: string } => typeof t.name === 'string' && !GATEWAY_TOOLS.includes(t.name));
+    if (!inner.length) return tools;
+    const out: CachedTool[] = [];
+    const queue = inner.slice(0, GATEWAY_MAX_TOOLS);
+    // 4 em paralelo: não martela o gateway no refresh.
+    await Promise.all(
+      Array.from({ length: 4 }, async () => {
+        for (let t = queue.shift(); t; t = queue.shift()) {
+          const info = resultJson<{ description?: string; instructions?: string; changes_data?: boolean; arguments?: Tool['inputSchema'] }>(
+            await call(inst, 'show_mcp_tool_instructions', { tool: t.name }).catch(() => ({ content: [], isError: true }) as CallToolResult),
+          );
+          out.push({
+            name: t.name,
+            description: info?.description ?? t.description,
+            inputSchema: info?.arguments?.type === 'object' ? info.arguments : { type: 'object' },
+            // Sem informação do gateway, não afirma que é só leitura.
+            annotations: info?.changes_data === false ? { readOnlyHint: true } : { readOnlyHint: false },
+            ...(info?.instructions ? { instructions: info.instructions.slice(0, 4000) } : {}),
+            via: 'gateway',
+          });
+        }
+      }),
+    );
+    return out.sort((a, b) => a.name.localeCompare(b.name));
+  } catch {
+    return tools;
+  }
+}
+
 /** Atualiza o cache de tools e o status da instalação (CU-09). */
 export async function refreshToolCache(installationId: string) {
   const inst = await loadInstallation(installationId);
   if (inst.status === 'disabled') return inst;
   try {
-    const tools = await listUpstreamTools(inst);
+    const tools = await expandGateway(inst, await listUpstreamTools(inst));
     await prisma.toolCache.upsert({
       where: { installationId },
       create: { installationId, tools: tools as object[] },

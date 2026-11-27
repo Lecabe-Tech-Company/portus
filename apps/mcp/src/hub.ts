@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import type { CallToolResult } from '@modelcontextprotocol/sdk/types.js';
 import { z } from 'zod';
@@ -17,7 +18,9 @@ import { cosine, embedder, queryText, toolText, toolVectors } from './semantic';
 export const INSTRUCTIONS = `Plugway é um hub de MCPs. Em vez de expor centenas de tools, ele expõe duas:
 1. list_mcp_tools: descubra tools. Passe "query" com a intenção (ex.: "criar issue no github") e receba as tools mais relevantes, já com inputSchema. Sem argumentos, lista só os MCPs liberados. Com "mcp", lista as tools daquele MCP.
 2. call_mcp_tool: executa uma tool de um MCP: { mcp, tool, arguments }.
-Fluxo recomendado (2 chamadas): list_mcp_tools({ query }) -> call_mcp_tool.`;
+Fluxo recomendado (2 chamadas): list_mcp_tools({ query }) -> call_mcp_tool.
+Cada tool vem com read_only (true = só lê). Erros de call_mcp_tool trazem trace_id para suporte.
+MCPs que são gateways (têm o próprio catálogo) já aparecem com as tools finais: chame-as direto pelo nome.`;
 
 export interface ScopeEntry {
   id: string;
@@ -58,7 +61,7 @@ function json(value: unknown): CallToolResult {
 
 /** Acima disso a visão geral mostra só a contagem, não os nomes. */
 const NAMES_IN_OVERVIEW = 25;
-const DEFAULT_LIMIT = 5;
+const DEFAULT_LIMIT = 3;
 /** Ranking híbrido: similaridade de sentido (0..1) pesa SIM_WEIGHT; palavra-chave soma até KW_CAP. */
 const SIM_WEIGHT = 20;
 const KW_CAP = 10;
@@ -94,6 +97,9 @@ function score(t: CachedTool, e: ScopeEntry, words: string[], raw: string) {
     s += m;
   }
   if (norm(t.name) === norm(raw.trim())) s += 20;
+  // Busca que cita o MCP pelo nome/slug ("... no Renew IT") favorece as tools dele.
+  const q = norm(raw);
+  if (q.includes(norm(e.name)) || q.includes(norm(e.slug).replace(/-/g, ' ')) || q.includes(norm(e.slug))) s += 4;
   // Prefere tools que cobrem mais termos da busca.
   return hit ? s * (hit / words.length) : 0;
 }
@@ -103,6 +109,18 @@ function fail(text: string): CallToolResult {
 }
 
 /** Ranking híbrido: sentido (embeddings) + palavra-chave. Sem modelo pronto, fica só a palavra-chave. */
+/** Tool como o agente vê: identificador, efeito (read_only) e schema. */
+function publicTool(e: ScopeEntry, t: CachedTool) {
+  return {
+    mcp: e.slug,
+    tool: t.name,
+    description: t.description,
+    read_only: t.annotations?.readOnlyHint === true,
+    ...(t.instructions ? { instructions: t.instructions } : {}),
+    inputSchema: t.inputSchema,
+  };
+}
+
 export async function rankTools(pool: ScopeEntry[], query: string, limit: number) {
   const words = terms(query);
   const all = pool.flatMap((e) => e.tools.map((t) => ({ e, t, kw: words.length ? score(t, e, words, query) : 0, sim: 0 })));
@@ -138,7 +156,7 @@ export function buildHubServer(ctx: { grantId: string; userId: string }) {
       description:
         'Descobre tools dos MCPs liberados. Melhor caminho: passe "query" descrevendo a intenção (ex.: "listar produtos do estoque"); ' +
         'volta as tools mais relevantes de todos os MCPs, já com inputSchema, prontas para call_mcp_tool. ' +
-        'Sem argumentos: só a lista de MCPs com contagem de tools. Com "mcp": schemas das tools daquele MCP ("tool" = nome exato).',
+        'Sem argumentos: só a lista de MCPs com contagem de tools. Com "mcp": lista compacta das tools dele; com "mcp" + "tool" (nome exato): schema e instruções.',
       inputSchema: {
         query: z.string().optional().describe('Intenção em linguagem natural; busca por sentido em todos os MCPs (ou só em "mcp"). Inclua também termos em inglês, pois a maioria das tools é descrita em inglês (ex.: "criar issue / create issue").'),
         mcp: z.string().optional().describe('Slug do MCP (ex.: "github"). Restringe a busca ou lista as tools dele.'),
@@ -164,7 +182,7 @@ export function buildHubServer(ctx: { grantId: string; userId: string }) {
           });
         }
         return json({
-          results: ranked.map(({ e, t }) => ({ mcp: e.slug, tool: t.name, description: t.description, inputSchema: t.inputSchema })),
+          results: ranked.map(({ e, t }) => publicTool(e, t)),
           next: 'Chame call_mcp_tool({ mcp, tool, arguments }) seguindo o inputSchema.',
         });
       }
@@ -187,7 +205,15 @@ export function buildHubServer(ctx: { grantId: string; userId: string }) {
       let tools = entry.tools;
       if (tool) tools = tools.filter((t) => t.name === tool);
       if (tool && !tools.length) return fail(`Tool "${tool}" não existe em "${mcp}". Use list_mcp_tools({ mcp: "${mcp}" }).`);
-      return json({ mcp: entry.slug, name: entry.name, status: entry.status, tools });
+      if (tool) return json({ mcp: entry.slug, name: entry.name, status: entry.status, tools: tools.map((t) => publicTool(entry, t)) });
+      // Só "mcp": lista compacta; o schema vem com "tool" ou "query" (evita dezenas de schemas de uma vez).
+      return json({
+        mcp: entry.slug,
+        name: entry.name,
+        status: entry.status,
+        tools: tools.map((t) => ({ name: t.name, summary: summary(t.description), read_only: t.annotations?.readOnlyHint === true })),
+        next: `Use list_mcp_tools({ mcp: "${entry.slug}", tool: "<nome>" }) para o inputSchema, ou "query" para buscar.`,
+      });
     },
   );
 
@@ -201,9 +227,14 @@ export function buildHubServer(ctx: { grantId: string; userId: string }) {
         tool: z.string().describe('Nome da tool.'),
         arguments: z.record(z.unknown()).optional().describe('Argumentos conforme o inputSchema da tool.'),
       },
+      // Executor genérico: pode escrever, conforme a tool de destino (veja read_only no list_mcp_tools).
+      annotations: { readOnlyHint: false, openWorldHint: true },
     },
     async ({ mcp, tool, arguments: args = {} }) => {
       const started = Date.now();
+      // trace_id = id do registro em Chamadas: liga o erro que o agente vê ao log do Plugway.
+      const traceId = randomUUID();
+      const failT = (text: string) => fail(`${text} (trace_id: ${traceId})`);
       const requestBytes = Buffer.byteLength(JSON.stringify(args));
       const entries = await scope(ctx.grantId);
       const entry = entries.find((e) => e.slug === mcp);
@@ -212,6 +243,7 @@ export function buildHubServer(ctx: { grantId: string; userId: string }) {
         prisma.callLog
           .create({
             data: {
+              id: traceId,
               grantId: ctx.grantId,
               installationId: entry?.id ?? null,
               userId: ctx.userId,
@@ -228,15 +260,15 @@ export function buildHubServer(ctx: { grantId: string; userId: string }) {
 
       if (!entry) {
         await log('denied', 0, 'fora do escopo');
-        return fail(`MCP "${mcp}" não está liberado para esta credencial.`);
+        return failT(`MCP "${mcp}" não está liberado para esta credencial.`);
       }
       if (entry.status === 'disabled') {
         await log('denied', 0, 'desativado');
-        return fail(`MCP "${mcp}" está desativado no Plugway.`);
+        return failT(`MCP "${mcp}" está desativado no Plugway.`);
       }
       if (entry.status === 'needs_auth') {
         await log('upstream_error', 0, 'needs_auth');
-        return fail(`MCP "${mcp}" precisa de autorização. Conecte em ${env.appUrl}/installations/${entry.id}`);
+        return failT(`MCP "${mcp}" precisa de autorização. Conecte em ${env.appUrl}/installations/${entry.id}`);
       }
 
       try {
@@ -245,25 +277,28 @@ export function buildHubServer(ctx: { grantId: string; userId: string }) {
         const timeout = new Promise<never>((_, reject) => {
           timer = setTimeout(() => reject(new TimeoutError()), CALL_TIMEOUT_MS);
         });
-        const result = await Promise.race([callUpstreamTool(inst, tool, args), timeout]).finally(() => clearTimeout(timer));
+        // Tool final de gateway aninhado: roteia pelo call_mcp_tool do upstream (mesma credencial).
+        const target = entry.tools.find((t) => t.name === tool);
+        const upstream = target?.via === 'gateway' ? callUpstreamTool(inst, 'call_mcp_tool', { tool, arguments: args }) : callUpstreamTool(inst, tool, args);
+        const result = await Promise.race([upstream, timeout]).finally(() => clearTimeout(timer));
         const responseBytes = Buffer.byteLength(JSON.stringify(result));
         await log(result.isError ? 'tool_error' : 'ok', responseBytes);
-        return result;
+        return { ...result, _meta: { ...result._meta, 'plugway/trace_id': traceId } };
       } catch (err) {
         if (err instanceof TimeoutError) {
           await log('timeout', 0, 'timeout');
-          return fail(`A tool "${tool}" não respondeu em ${CALL_TIMEOUT_MS / 1000}s.`);
+          return failT(`A tool "${tool}" não respondeu em ${CALL_TIMEOUT_MS / 1000}s.`);
         }
         const msg = err instanceof Error ? err.message : String(err);
         if (err instanceof NeedsAuthError) {
           await prisma.installation.update({ where: { id: entry.id }, data: { status: 'needs_auth', lastError: msg } }).catch(() => undefined);
           await log('upstream_error', 0, 'needs_auth');
-          return fail(`MCP "${mcp}" precisa de nova autorização. Conecte em ${env.appUrl}/installations/${entry.id}`);
+          return failT(`MCP "${mcp}" precisa de nova autorização. Conecte em ${env.appUrl}/installations/${entry.id}`);
         }
         await log('upstream_error', 0, msg);
         // Falha de conexão: atualiza o status para o painel refletir.
         void refreshToolCache(entry.id).catch(() => undefined);
-        return fail(`Erro ao chamar "${mcp}/${tool}": ${msg}`);
+        return failT(`Erro ao chamar "${mcp}/${tool}": ${msg}`);
       }
     },
   );
