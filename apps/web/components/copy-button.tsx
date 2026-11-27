@@ -36,7 +36,8 @@ export function CodeBlock({ code, className }: { code: string; className?: strin
       <div className="absolute right-2 top-2">
         <CopyButton value={code} tone="dark" />
       </div>
-      <pre className="code-block overflow-x-auto p-4 pr-28 text-[#d9d6ff]">
+      {/* Quebra só visual (sem scroll horizontal); o botão copia o texto original, sem quebras. */}
+      <pre className="code-block whitespace-pre-wrap [overflow-wrap:anywhere] p-4 pr-28 text-[#d9d6ff]">
         <code>{code}</code>
       </pre>
     </div>

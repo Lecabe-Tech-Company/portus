@@ -25,9 +25,10 @@ function snippet(client: ClientId, url: string, token?: string) {
   const t = token ?? 'plw_SEU_TOKEN';
   switch (client) {
     case 'claude-code':
+      // Uma linha só: "\" de continuação quebra no PowerShell/cmd e ao colar.
       return token
-        ? `claude mcp add --transport http plugway ${url} \\\n  --header "Authorization: Bearer ${t}"`
-        : `claude mcp add --transport http plugway ${url}\n# Depois rode /mcp no Claude Code e autorize no navegador (OAuth).`;
+        ? `claude mcp add --transport http plugway ${url} --header "Authorization: Bearer ${t}"`
+        : `claude mcp add --transport http plugway ${url}`;
     case 'claude':
       return `Configurações → Conectores → Adicionar conector personalizado\n\nNome: Plugway\nURL:  ${url}\n\nO Claude abre o Plugway para você escolher quais MCPs liberar (OAuth).`;
     case 'cursor':
@@ -82,6 +83,11 @@ export function ClientSnippets({ token, initial = 'claude-code', className }: { 
       </div>
       {FILE_HINT[client] && <p className="mb-2 text-[12px] text-[var(--muted)]">Arquivo: <code>{FILE_HINT[client]}</code></p>}
       <CodeBlock code={snippet(client, url, token)} />
+      {client === 'claude-code' && !token && (
+        <p className="mt-2 text-[12px] text-[var(--muted)]">
+          Depois rode <code>/mcp</code> no Claude Code e autorize no navegador (OAuth).
+        </p>
+      )}
     </div>
   );
 }
