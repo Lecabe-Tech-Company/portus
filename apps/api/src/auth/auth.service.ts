@@ -131,6 +131,10 @@ export class AuthService {
     }
     if (user.suspendedAt) throw new UnauthorizedException('Conta suspensa');
     if (!user.emailVerifiedAt) throw new UnauthorizedException({ message: 'Confirme seu email antes de entrar', code: 'email_unverified' });
+    // Email adicionado ao ADMIN_EMAILS depois do cadastro: promove no próximo login (email já verificado).
+    if (user.role !== 'admin' && adminEmails().includes(user.email)) {
+      return prisma.user.update({ where: { id: user.id }, data: { role: 'admin' } });
+    }
     return user;
   }
 

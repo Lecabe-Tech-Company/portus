@@ -58,7 +58,7 @@ Legenda:
 ## ADMIN_EMAILS
 
 - **Opcional** (padrão vazio) · Serviço: `api`
-- Emails (separados por vírgula) que viram **admin** automaticamente **no cadastro**. Quem já tem conta não é promovido ao adicionar o email depois. Nesse caso, mude o campo `role` para `admin` direto no banco.
+- Emails (separados por vírgula) que viram **admin** automaticamente: no cadastro, ou no próximo login se a conta já existia. Remover um email da lista não rebaixa a conta.
 - Admin aprova MCPs no catálogo compartilhado e acessa `/admin`. MFA (TOTP) é obrigatório para admin.
 - Sem nenhum email aqui, ninguém vira admin.
 
@@ -99,7 +99,7 @@ Legenda:
 | `RUNNER_SHARED_SECRET` | sim | configurada |
 | `RUNNER_DENY_EXTRA` | não | configurada (`2.25.124.248/32`) |
 | `ADMIN_EMAILS` | não | configurada |
-| `RESEND_API_KEY` | não | **falta** |
+| `RESEND_API_KEY` | não | configurada |
 | `MAIL_FROM` | não | configurada |
 | `RUNNER_MEM_LIMIT` | não | padrão (`4g`) |
 | `RUNNER_CPUS` | não | padrão (`2`) |
