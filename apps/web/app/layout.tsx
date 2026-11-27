@@ -12,7 +12,8 @@ export const metadata: Metadata = {
   title: { default: 'Plugway · Todos os seus MCPs num endpoint só', template: '%s · Plugway' },
   description:
     'Instale MCPs de npm, PyPI, GitHub ou remotos, libere por credencial e conecte qualquer agente com duas tools: list_mcp_tools e call_mcp_tool.',
-  icons: { icon: '/icon.svg' },
+  icons: { icon: '/icon.svg', apple: '/apple-touch-icon.png' },
+  appleWebApp: { capable: true, title: 'Plugway', statusBarStyle: 'default' },
 };
 
 export const viewport: Viewport = { themeColor: '#0B0A1A' };
