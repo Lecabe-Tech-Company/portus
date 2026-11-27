@@ -9,7 +9,7 @@ import {
 } from '@nestjs/common';
 import { Reflector } from '@nestjs/core';
 import type { Request, Response } from 'express';
-import { env, prisma, randomToken, sha256, type User } from '@plugway/core';
+import { decrypt, encrypt, env, prisma, randomToken, safeEqual, sha256, type User } from '@plugway/core';
 
 export const SESSION_COOKIE = 'plugway_session';
 const SESSION_DAYS = 30;
@@ -52,6 +52,41 @@ export async function readSession(req: AuthedRequest) {
 
 export function clearSessionCookie(res: Response) {
   res.clearCookie(SESSION_COOKIE, { path: '/' });
+}
+
+/*
+ * "Lembrar este computador": pula o MFA por 30 dias neste navegador.
+ * O cookie é cifrado (AES-GCM, ENCRYPTION_KEY) e preso ao estado da conta: trocar a senha
+ * ou o MFA (desligar/religar) muda o vínculo e invalida todos os computadores lembrados.
+ */
+export const MFA_TRUST_COOKIE = 'plugway_mfa_trust';
+const MFA_TRUST_DAYS = 30;
+
+function trustBinding(user: User) {
+  return sha256(`${user.id}|${user.passwordHash}|${user.mfaEnabledAt?.toISOString() ?? ''}`);
+}
+
+export function rememberDevice(res: Response, user: User) {
+  const ttl = MFA_TRUST_DAYS * 86400_000;
+  const value = encrypt(JSON.stringify({ u: user.id, b: trustBinding(user), e: Date.now() + ttl }));
+  res.cookie(MFA_TRUST_COOKIE, value, {
+    httpOnly: true,
+    secure: env.appUrl.startsWith('https://'),
+    sameSite: 'lax',
+    path: '/api/auth',
+    maxAge: ttl,
+  });
+}
+
+export function isTrustedDevice(req: Request, user: User): boolean {
+  const raw = req.cookies?.[MFA_TRUST_COOKIE];
+  if (!raw || !user.mfaEnabledAt) return false;
+  try {
+    const t = JSON.parse(decrypt(raw)) as { u?: string; b?: string; e?: number };
+    return t.u === user.id && typeof t.e === 'number' && t.e > Date.now() && typeof t.b === 'string' && safeEqual(t.b, trustBinding(user));
+  } catch {
+    return false;
+  }
 }
 
 const PUBLIC = 'plugway:public';

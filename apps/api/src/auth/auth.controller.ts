@@ -10,7 +10,9 @@ import {
   SESSION_COOKIE,
   clearSessionCookie,
   createSession,
+  isTrustedDevice,
   readSession,
+  rememberDevice,
   type AuthedRequest,
 } from '../common/session';
 import { AuthService, publicUser } from './auth.service';
@@ -20,6 +22,7 @@ const email = z.string().trim().email('Email inválido').max(200);
 const registerSchema = z.object({ name: z.string().trim().min(2, 'Informe seu nome').max(120), email, password });
 const loginSchema = z.object({ email, password: z.string().min(1).max(200) });
 const codeSchema = z.object({ code: z.string().trim().min(6).max(32) });
+const mfaVerifySchema = codeSchema.extend({ remember: z.boolean().default(false) });
 const tokenSchema = z.object({ token: z.string().min(10).max(200) });
 const emailSchema = z.object({ email });
 const resetSchema = z.object({ token: z.string().min(10).max(200), password });
@@ -68,7 +71,8 @@ export class AuthController {
     await this.auth.limit(`login-ip:${req.ip}`, 30, 900);
     await this.auth.limit(`login-email:${body.email.toLowerCase()}`, 10, 900);
     const user = await this.auth.checkPassword(body.email, body.password);
-    const mfa = Boolean(user.mfaEnabledAt);
+    // Computador lembrado (até 30 dias) pula o segundo fator.
+    const mfa = Boolean(user.mfaEnabledAt) && !isTrustedDevice(req, user);
     await createSession(req, res, user, !mfa);
     return { mfaRequired: mfa, user: mfa ? undefined : publicUser(user) };
   }
@@ -80,10 +84,11 @@ export class AuthController {
     @Req() req: AuthedRequest,
     @Res({ passthrough: true }) res: Response,
     @CurrentUser() user: User,
-    @Body(new ZodPipe(codeSchema)) body: z.infer<typeof codeSchema>,
+    @Body(new ZodPipe(mfaVerifySchema)) body: z.infer<typeof mfaVerifySchema>,
   ) {
     await this.auth.limit(`mfa:${user.id}`, 8, 900);
     if (!(await this.auth.verifySecondFactor(user, body.code))) throw new UnauthorizedException('Código inválido');
+    if (body.remember) rememberDevice(res, user);
     // Troca a sessão pendente por uma sessão completa.
     await prisma.session.delete({ where: { id: req.sessionId! } });
     await createSession(req, res, user, true);

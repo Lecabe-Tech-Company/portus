@@ -4,6 +4,7 @@ import { Suspense, useState } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { AuthLayout } from '@/components/auth/auth-layout';
 import { AuthField, FormAlert, SubmitButton } from '@/components/auth/auth-field';
+import { Checkbox } from '@/components/ui/checkbox';
 import { api, errorMessage } from '@/lib/api';
 import { safeNext } from '@/lib/auth';
 
@@ -12,6 +13,7 @@ function MfaForm() {
   const next = safeNext(useSearchParams().get('next'));
   const [code, setCode] = useState('');
   const [recovery, setRecovery] = useState(false);
+  const [remember, setRemember] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
 
@@ -20,7 +22,7 @@ function MfaForm() {
     setLoading(true);
     setError(null);
     try {
-      await api.post('/auth/mfa/verify', { code });
+      await api.post('/auth/mfa/verify', { code, remember });
       router.replace(next);
     } catch (err) {
       setError(errorMessage(err));
@@ -47,6 +49,13 @@ function MfaForm() {
           </button>
         }
       />
+      <label className="flex cursor-pointer items-start gap-2.5 text-[13px] text-[var(--text)]">
+        <Checkbox checked={remember} onCheckedChange={(v) => setRemember(v === true)} className="mt-0.5" />
+        <span>
+          Lembrar este computador por 30 dias
+          <span className="block text-[12px] text-[var(--muted)]">Não marque em computador compartilhado.</span>
+        </span>
+      </label>
       <SubmitButton loading={loading}>Verificar</SubmitButton>
     </form>
   );
