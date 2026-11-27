@@ -1,0 +1,33 @@
+# Só para desenvolvimento local: sobe Postgres e Redis e publica o gateway em http://localhost:8080.
+# Uso: npm run local:up
+services:
+  gateway:
+    ports: ["8080:80"]
+
+  api:
+    environment:
+      DATABASE_URL: postgresql://portus:portus@postgres:5432/portus
+      REDIS_URL: redis://redis:6379
+    depends_on:
+      postgres: { condition: service_healthy }
+      redis: { condition: service_healthy }
+
+  postgres:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_USER: portus
+      POSTGRES_PASSWORD: portus
+      POSTGRES_DB: portus
+    healthcheck:
+      test: ["CMD", "pg_isready", "-U", "portus"]
+      interval: 5s
+      retries: 10
+    networks: [edge]
+
+  redis:
+    image: redis:7-alpine
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      retries: 10
+    networks: [edge]

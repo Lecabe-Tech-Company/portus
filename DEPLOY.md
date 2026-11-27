@@ -1,0 +1,101 @@
+# Deploy — Portus no Coolify
+
+> Fonte da verdade: [SPEC.md](./SPEC.md) §10.
+
+## Arquitetura
+
+Três resources no Coolify:
+
+| Resource | Tipo | Observação |
+|----------|------|------------|
+| **portus** | Docker Compose (este repo, `docker-compose.yml`) | gateway, web, api, mcp, runner |
+| **portus-postgres** | PostgreSQL 17 | banco |
+| **portus-redis** | Redis 7 | filas e cache |
+
+```
+Traefik (TLS) ─▶ gateway :80 (Caddy)
+                   ├─ /api, /api/*  ─▶ api :3001 ─▶ Postgres, Redis
+                   ├─ /mcp, /mcp/*  ─▶ mcp :3002 ─▶ runner :3003 (rede `sandbox`)
+                   └─ resto         ─▶ web :3000
+```
+
+Um único `Dockerfile` na raiz; cada serviço do compose escolhe seu `target`.
+
+## Checklist do primeiro deploy
+
+1. **DNS**: registro `A` (ou `CNAME`) de `portus.lecabe.com.br` para o servidor do Coolify.
+2. **Postgres**: criar resource PostgreSQL. Anotar a *Postgres URL (internal)*.
+3. **Redis**: criar resource Redis. Anotar a *Redis URL (internal)*.
+4. **App**: novo resource → *Docker Compose* → repositório `portus`, branch `main`, compose file `docker-compose.yml`.
+5. **Rede**: no resource App, ativar **Connect to Predefined Network**. Sem isso a api não alcança Postgres/Redis pelos hostnames internos.
+6. **Domínio**: definir `https://portus.lecabe.com.br` **somente** no serviço `gateway`. Os outros serviços ficam sem domínio.
+7. **Variáveis** (resource App → Environment Variables), ver `.env.example`:
+   - `DATABASE_URL` = URL interna do passo 2
+   - `REDIS_URL` = URL interna do passo 3
+   - `APP_URL` = `https://portus.lecabe.com.br`
+   - `RUNNER_SHARED_SECRET` = `openssl rand -hex 32`
+   - `RUNNER_DENY_EXTRA` = `<IP público do servidor>/32` — sem isso, os jails alcançam o painel do Coolify (:8000), SSH e portas publicadas do host
+   - opcionais: `RUNNER_MEM_LIMIT` (padrão `4g`), `RUNNER_CPUS` (`2`), `RUNNER_JAIL_MEM_MB` (`512`), `RUNNER_JAIL_PIDS` (`128`), `RUNNER_JAIL_CPU_MS` (`500`)
+8. **Deploy**.
+9. **Verificar**:
+   - `https://portus.lecabe.com.br/` → página do Portus
+   - `https://portus.lecabe.com.br/api/health` → `postgres.ok` e `redis.ok` = `true`
+   - `https://portus.lecabe.com.br/mcp/health` → `runner.ok` = `true` (o runner só fica ok se o jail sobe **e** o cgroup v2 está delegado)
+10. **Teste do sandbox (obrigatório)**: no Coolify, abrir o terminal do container `runner` e rodar:
+
+    ```sh
+    node dist/selftest.js
+    ```
+
+    Esperado: `N/N verificações passaram`. Qualquer `FAIL` bloqueia a fase 4.
+    Para testar também os IPs internos do Coolify, passe-os explicitamente:
+
+    ```sh
+    SELFTEST_DENY="<ip-postgres>:5432,<ip-redis>:6379,<ip-api>:3001,<ip-publico-host>:8000,<ip-publico-host>:22,169.254.169.254:80" node dist/selftest.js
+    ```
+
+## Privilégios do runner
+
+O serviço `runner` é o único com privilégio extra:
+
+```yaml
+cap_add: [SYS_ADMIN, NET_ADMIN]
+security_opt: [seccomp=unconfined, apparmor=unconfined]
+```
+
+- `SYS_ADMIN` + seccomp/apparmor liberados: o nsjail cria namespaces (user, mount, pid, ipc, uts, cgroup).
+- `NET_ADMIN`: o entrypoint aplica o firewall por uid (`apps/runner/entrypoint.sh`).
+
+Se o `selftest` falhar por falta de permissão no host:
+
+- **Ubuntu 23.10+**: verificar `sysctl kernel.apparmor_restrict_unprivileged_userns`. Se for `1`, o host bloqueia user namespaces; ajustar para `0` ou criar perfil AppArmor para o runner.
+- Último recurso: `privileged: true` no runner (registrar no SPEC §14 se for necessário).
+
+## Problemas comuns
+
+- **Gateway devolve 502 ou a api não resolve hosts**: verificar primeiro se *Connect to Predefined Network* mudou a resolução dos nomes `api`, `web`, `mcp` e `runner` entre os serviços do compose.
+- **Runner aparece em outras redes**: o Coolify pode anexar a própria rede a todos os serviços, desfazendo a separação `edge`/`sandbox`. O firewall por uid continua valendo; confirmar com o `selftest`.
+- **Runner unhealthy**: ver `docker logs` do runner. `AVISO — sem cgroup v2` = host sem cgroup v2 delegável; o resto do site continua no ar (o gateway não depende do runner).
+
+## Desenvolvimento local
+
+```sh
+cp .env.example .env   # ajustar: DATABASE_URL/REDIS_URL locais e RUNNER_SHARED_SECRET
+npm run local:up       # sobe tudo + Postgres + Redis; gateway em http://localhost:8080
+docker compose -f docker-compose.yml -f docker-compose.local.yml exec runner node dist/selftest.js
+npm run local:down
+```
+
+Para o local, o `.env` usa:
+
+```
+DATABASE_URL=postgresql://portus:portus@postgres:5432/portus
+REDIS_URL=redis://redis:6379
+RUNNER_SHARED_SECRET=local-dev-secret
+```
+
+## Notas
+
+- `npm ci` funciona: o contexto de build é a raiz, onde está o `package-lock.json`.
+- npm 12 bloqueia install scripts fora de `allowScripts` (raiz do `package.json`). Ao atualizar `prisma`, `@prisma/*` ou `argon2`, rodar `npm install-scripts approve <pkg>`.
+- Next.js não pode ter rotas em `/api`: o gateway manda `/api/*` para a api. O health do web é `/healthz`.

@@ -1,0 +1,28 @@
+{
+  "name": "portus",
+  "version": "0.1.0",
+  "private": true,
+  "workspaces": [
+    "packages/*",
+    "apps/*"
+  ],
+  "scripts": {
+    "build": "npm run build -w @portus/shared && npm run build -w @portus/api -w @portus/mcp -w @portus/runner -w @portus/web",
+    "typecheck": "npm run typecheck --workspaces --if-present",
+    "local:up": "docker compose -f docker-compose.yml -f docker-compose.local.yml up --build -d",
+    "local:down": "docker compose -f docker-compose.yml -f docker-compose.local.yml down"
+  },
+  "engines": {
+    "node": ">=24"
+  },
+  "devDependencies": {
+    "@types/node": "^24.19.4",
+    "typescript": "^5.9.3"
+  },
+  "allowScripts": {
+    "@prisma/client@6.19.3": true,
+    "@prisma/engines@6.19.3": true,
+    "argon2@0.45.2": true,
+    "prisma@6.19.3": true
+  }
+}

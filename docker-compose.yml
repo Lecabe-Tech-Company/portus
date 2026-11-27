@@ -1,0 +1,97 @@
+# Resource "App" do Coolify. Postgres e Redis são resources separados (ver DEPLOY.md).
+# Só o serviço `gateway` recebe domínio no Coolify: https://portus.lecabe.com.br
+
+services:
+  gateway:
+    build: { context: ., target: gateway }
+    expose: ["80"]
+    # service_started: uma falha do runner/mcp não pode derrubar / e /api.
+    depends_on:
+      web: { condition: service_started }
+      api: { condition: service_started }
+      mcp: { condition: service_started }
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:80/healthz"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+    networks: [edge]
+    restart: unless-stopped
+
+  web:
+    build: { context: ., target: web }
+    expose: ["3000"]
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3000/healthz').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+    networks: [edge]
+    restart: unless-stopped
+
+  api:
+    build: { context: ., target: api }
+    expose: ["3001"]
+    environment:
+      DATABASE_URL: ${DATABASE_URL:?}
+      REDIS_URL: ${REDIS_URL:?}
+      APP_URL: ${APP_URL:-https://portus.lecabe.com.br}
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3001/api/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+      interval: 15s
+      timeout: 5s
+      retries: 10
+      start_period: 30s
+    networks: [edge]
+    restart: unless-stopped
+
+  mcp:
+    build: { context: ., target: mcp }
+    expose: ["3002"]
+    environment:
+      RUNNER_URL: http://runner:3003
+      RUNNER_SHARED_SECRET: ${RUNNER_SHARED_SECRET:?}
+    depends_on:
+      runner: { condition: service_started }
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3002/mcp/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+    networks: [edge, sandbox]
+    restart: unless-stopped
+
+  runner:
+    build: { context: ., target: runner }
+    expose: ["3003"]
+    environment:
+      RUNNER_SHARED_SECRET: ${RUNNER_SHARED_SECRET:?}
+      # CIDRs extras bloqueados para os jails, ex. o IP público do host: 203.0.113.10/32
+      RUNNER_DENY_EXTRA: ${RUNNER_DENY_EXTRA:-}
+    # Teto do container inteiro (rede de segurança além dos limites por processo).
+    mem_limit: ${RUNNER_MEM_LIMIT:-4g}
+    memswap_limit: ${RUNNER_MEM_LIMIT:-4g}
+    cpus: ${RUNNER_CPUS:-2}
+    pids_limit: 4096
+    # Necessário para o nsjail (namespaces) e para o firewall por uid (iptables). Só neste serviço.
+    cap_add: [SYS_ADMIN, NET_ADMIN]
+    security_opt:
+      - seccomp=unconfined
+      - apparmor=unconfined
+    volumes:
+      - runner-installs:/var/lib/portus/inst
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3003/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+    # Fora da rede `edge`: o runner só fala com o mcp.
+    networks: [sandbox]
+    restart: unless-stopped
+
+networks:
+  edge: {}
+  sandbox: {}
+
+volumes:
+  runner-installs: {}

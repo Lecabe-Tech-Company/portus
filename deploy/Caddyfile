@@ -1,0 +1,39 @@
+# Gateway do Portus. O Traefik do Coolify termina o TLS e entrega HTTP aqui.
+{
+	admin off
+	auto_https off
+	servers {
+		# Confia no X-Forwarded-For só quando vem de rede privada (Traefik).
+		trusted_proxies static private_ranges
+		client_ip_headers X-Forwarded-For
+	}
+}
+
+:80 {
+	encode zstd gzip
+
+	header {
+		Strict-Transport-Security "max-age=31536000; includeSubDomains"
+		X-Content-Type-Options nosniff
+		Referrer-Policy strict-origin-when-cross-origin
+		X-Frame-Options DENY
+		-Server
+	}
+
+	@api path /api /api/*
+	handle @api {
+		reverse_proxy api:3001
+	}
+
+	@mcp path /mcp /mcp/*
+	handle @mcp {
+		# Streamable HTTP/SSE: sem buffer.
+		reverse_proxy mcp:3002 {
+			flush_interval -1
+		}
+	}
+
+	handle {
+		reverse_proxy web:3000
+	}
+}

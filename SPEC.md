@@ -1,0 +1,346 @@
+# SPEC — Portus
+
+> **Produto:** Portus (`https://portus.lecabe.com.br`) — SaaS público que agrega servidores MCP de cada usuário e os expõe a agentes por um único endpoint MCP com duas tools.
+> **Versão:** 0.1.0 · **Data:** 2026-11-27 · **Estado:** rascunho para revisão do dono
+> **Modelo de desenvolvimento:** Spec Driven Development — este documento é a fonte da verdade.
+> Divergência entre código e SPEC: **o código está errado**, ou a SPEC é atualizada primeiro (com registro em §14).
+> **Referência visual e de stack:** `Workspace/TimeTracking` (mesma estrutura, outra paleta).
+
+---
+
+## Sumário
+
+1. [Visão e objetivos](#1-visão-e-objetivos)
+2. [Escopo da v1 e fora de escopo](#2-escopo-da-v1-e-fora-de-escopo)
+3. [Glossário](#3-glossário)
+4. [Atores e permissões](#4-atores-e-permissões)
+5. [Modelo de domínio](#5-modelo-de-domínio)
+6. [Casos de uso (CU)](#6-casos-de-uso-cu)
+7. [Regras de negócio (RN)](#7-regras-de-negócio-rn)
+8. [Interface MCP do hub](#8-interface-mcp-do-hub)
+9. [Execução de MCPs e segurança](#9-execução-de-mcps-e-segurança)
+10. [Stack e arquitetura](#10-stack-e-arquitetura)
+11. [Design e UX](#11-design-e-ux)
+12. [Requisitos não funcionais](#12-requisitos-não-funcionais)
+13. [Plano de entrega (fases)](#13-plano-de-entrega-fases)
+14. [Registro de decisões (ADR)](#14-registro-de-decisões-adr)
+15. [Perguntas em aberto](#15-perguntas-em-aberto)
+
+---
+
+## 1. Visão e objetivos
+
+Agentes (Claude, Cursor, etc.) sofrem com contexto inflado quando dezenas de MCPs são conectados direto: cada tool de cada servidor entra no prompt.
+
+O Portus resolve isso. O usuário instala seus MCPs **uma vez** no hub e conecta o agente a **um único endpoint** (`https://portus.lecabe.com.br/mcp`) que expõe só duas tools:
+
+- `list_mcp_tools` — descoberta progressiva dos MCPs e tools liberados;
+- `call_mcp_tool` — executa uma tool de um MCP liberado.
+
+Objetivos:
+
+1. Reduzir o contexto do agente a 2 tools, independente de quantos MCPs o usuário tenha.
+2. Escopo fino: cada credencial de acesso (token ou grant OAuth) libera só as instalações escolhidas.
+3. Suportar MCPs stdio (`npx`, `uvx`, GitHub), Streamable HTTP e SSE.
+4. Catálogo compartilhado de templates pré-configurados, moderado.
+5. Segurança de SaaS multi-tenant hostil: código de um usuário nunca alcança dados de outro.
+
+---
+
+## 2. Escopo da v1 e fora de escopo
+
+### Na v1
+
+- Registro com email + senha, confirmação por email (Resend), MFA TOTP.
+- Instalações de MCP: stdio (de template aprovado), Streamable HTTP, SSE.
+- Autenticação upstream: headers estáticos e OAuth upstream.
+- Catálogo de templates com fila de aprovação por admin (público ou privado).
+- Credenciais de acesso: tokens manuais e grants OAuth 2.1 (DCR + PKCE), com escopo por instalação.
+- Endpoint MCP do hub com `list_mcp_tools` e `call_mcp_tool`.
+- Log de auditoria de chamadas (só metadados, 30 dias).
+- Painel admin: moderação de templates e usuários.
+- Exclusão e exportação de conta (LGPD).
+- UI em pt-BR.
+
+### Fora da v1
+
+- Cobrança, planos e pagamento.
+- Escopo por tool individual (o modelo já prevê, a UI não expõe).
+- Repasse de resources, prompts e sampling dos MCPs de destino.
+- Runtimes além de Node e Python/uv (sem Docker, sem binários arbitrários).
+- Etapa de build customizada para repos GitHub.
+- Login social e passkeys.
+- i18n além de pt-BR (textos já centralizados).
+
+---
+
+## 3. Glossário
+
+| Termo | Definição |
+|-------|-----------|
+| **Template** | Item do catálogo: transport, comando ou URL, versão fixada e schema dos campos de config. Nunca contém valores de segredo. |
+| **Instalação** | Template (ou URL remota) + valores de config/segredos de um usuário. Tem slug único por usuário (ex. `github-pessoal`). |
+| **Credencial de acesso** (`AccessGrant`) | Token manual ou grant OAuth que um agente usa para falar com `/mcp`. Libera um conjunto de instalações. |
+| **Runner** | Serviço que executa processos stdio em sandbox. |
+| **Upstream** | O MCP de destino que o hub chama em nome do usuário. |
+| **Cache de tools** | Resultado de `tools/list` de uma instalação, guardado no banco. |
+
+---
+
+## 4. Atores e permissões
+
+| Ator | Pode |
+|------|------|
+| **Visitante** | Registrar-se, ver o catálogo público. |
+| **Usuário** | Gerenciar suas instalações, credenciais, logs; submeter templates; excluir/exportar a conta. |
+| **Admin** | Tudo do usuário + aprovar/rejeitar templates, suspender usuários, cadastrar clients OAuth upstream. MFA obrigatório. |
+| **Agente** | Chamar `/mcp` com uma credencial válida; só vê instalações do escopo dela. |
+
+---
+
+## 5. Modelo de domínio
+
+```
+User 1──* Installation *──0..1 Template
+User 1──* AccessGrant *──* Installation   (via AccessGrantInstallation)
+User 1──* Template (autor)
+Installation 1──1 ToolCache
+Installation 1──0..1 UpstreamOAuthToken
+AccessGrant 1──* CallLog
+```
+
+### Entidades
+
+**User**
+`id`, `email` (único), `emailVerifiedAt`, `passwordHash` (argon2id), `role` (`user`|`admin`), `mfaSecret` (cifrado), `mfaEnabledAt`, `recoveryCodes` (hashes), `suspendedAt`, `createdAt`.
+
+**Template**
+`id`, `authorId`, `name`, `slug`, `description`, `transport` (`stdio`|`http`|`sse`), `runtime` (`node`|`python`|null), `command`, `args[]`, `packageRef` (versão exata: `pkg@1.4.2` ou `github:owner/repo#<sha>`), `url` (remotos), `configSchema` (JSON: campos, tipo, obrigatório, `secret: bool`, destino `env`|`header`|`arg`), `upstreamAuth` (`none`|`headers`|`oauth`), `oauthClientId`/`oauthClientSecret` (cifrado, opcional, cadastro do admin), `visibility` (`public`|`private`), `status` (`pending`|`approved`|`rejected`), `reviewedBy`, `reviewNote`, `supersedesId` (versão anterior), `createdAt`.
+
+**Installation**
+`id`, `userId`, `templateId` (null para remota livre), `slug` (único por usuário), `name`, `transport`, `url`, `config` (JSON cifrado AES-256-GCM), `status` (`ok`|`error`|`needs_auth`|`disabled`), `lastError`, `createdAt`.
+
+**ToolCache**
+`installationId`, `tools` (JSON: nome, descrição, `inputSchema`), `refreshedAt`.
+
+**UpstreamOAuthToken**
+`installationId`, `accessToken`, `refreshToken` (cifrados), `expiresAt`, `clientRegistration` (DCR, cifrado).
+
+**AccessGrant**
+`id`, `userId`, `type` (`token`|`oauth`), `name`, `tokenPrefix` (`prt_xxxx`, para exibição), `tokenHash` (SHA-256), `oauthClientId`, `lastUsedAt`, `expiresAt`, `revokedAt`, `createdAt`.
+
+**AccessGrantInstallation**
+`grantId`, `installationId`, `allowedTools` (JSON, `null` = todas; v1 sempre `null`).
+
+**CallLog**
+`id`, `grantId`, `installationId`, `tool`, `status` (`ok`|`tool_error`|`timeout`|`denied`|`upstream_error`), `durationMs`, `requestBytes`, `responseBytes`, `createdAt`. Sem payload.
+
+---
+
+## 6. Casos de uso (CU)
+
+- **CU-01 Registrar conta.** Email + senha → email de confirmação via Resend → link de uso único (24h). Login só após confirmar.
+- **CU-02 Login.** Email + senha → se MFA ativo, código TOTP ou recovery code. Sessão em cookie httpOnly.
+- **CU-03 Ativar MFA.** QR TOTP → confirmar código → exibir 10 recovery codes uma vez.
+- **CU-04 Instalar do catálogo.** Escolher template aprovado → preencher o formulário gerado do `configSchema` → definir slug → hub conecta, roda `tools/list`, grava cache → `status=ok`. Se `upstreamAuth=oauth`, abre o fluxo OAuth upstream antes.
+- **CU-05 Instalar MCP remoto livre.** Informar URL (HTTP/SSE) + headers opcionais ou OAuth → mesmo fluxo de conexão e cache. Não passa por moderação.
+- **CU-06 Submeter template stdio.** Informar runtime, comando, `packageRef` com versão exata, `configSchema`, visibilidade → `status=pending`. Ao submeter uma instalação existente, o sistema pergunta se o usuário permite compartilhar no catálogo público.
+- **CU-07 Moderar template (admin).** Ver comando, pacote, versão, autor → aprovar ou rejeitar com nota. Aprovado `private` fica visível só para o autor.
+- **CU-08 Nova versão de template.** Nova submissão com `supersedesId` → após aprovação, instalações do template antigo mostram "nova versão disponível"; o usuário migra manualmente.
+- **CU-09 Atualizar cache de tools.** Botão "Atualizar", notificação `tools/list_changed` ou job a cada 24h.
+- **CU-10 Criar token.** Nome, validade opcional, instalações liberadas → token `prt_...` exibido uma vez.
+- **CU-11 Conectar agente via OAuth.** Cliente MCP faz DCR + PKCE no hub → usuário loga (com MFA) → tela de consentimento lista instalações para marcar → cria `AccessGrant type=oauth`.
+- **CU-12 Gerenciar credenciais.** Lista única de tokens e grants OAuth: editar escopo, revogar, ver último uso.
+- **CU-13 Ver logs.** Lista filtrável de `CallLog` por credencial, instalação, status, período.
+- **CU-14 Excluir conta.** Confirmação por senha + MFA → encerra processos, apaga instalações, segredos, grants, logs; templates públicos aprovados ficam anonimizados.
+- **CU-15 Exportar dados.** JSON com perfil, instalações (sem segredos), credenciais (sem hash), templates, logs.
+
+---
+
+## 7. Regras de negócio (RN)
+
+- **RN-01** Só templates `approved` podem ser instalados. Stdio só existe via template aprovado (público ou privado).
+- **RN-02** Todo template stdio fixa versão exata. `latest`, ranges e refs de branch são rejeitados na submissão.
+- **RN-03** Template nunca guarda valores de campos `secret`. Compartilhar publica só a estrutura.
+- **RN-04** Slug de instalação: `^[a-z0-9-]{2,40}$`, único por usuário.
+- **RN-05** Token: 32 bytes aleatórios, prefixo `prt_`, guardado só como SHA-256. Exibido uma vez.
+- **RN-06** Credencial só alcança instalações do próprio dono e do seu escopo. Fora disso: erro `denied`, logado.
+- **RN-07** Excluir uma instalação remove-a de todos os escopos.
+- **RN-08** Segredos e tokens upstream: AES-256-GCM, chave mestra em `ENCRYPTION_KEY` (env). Nunca retornados pela API após gravados.
+- **RN-09** Admin sem MFA ativo não acessa o painel admin.
+- **RN-10** Sem quotas na v1: instalações, credenciais, chamadas e processos stdio por usuário são ilimitados. Continuam valendo os limites de segurança: rate limit de login (RN-13), limites de CPU/RAM/PIDs/tempo por processo e idle-kill (§9.1).
+- **RN-11** Log de chamadas: só metadados, retenção 30 dias.
+- **RN-12** Usuário suspenso: credenciais param de funcionar e processos são encerrados.
+- **RN-13** Login: rate limit por IP e por email; bloqueio progressivo após falhas.
+
+---
+
+## 8. Interface MCP do hub
+
+Endpoint: `POST/GET https://portus.lecabe.com.br/mcp` — Streamable HTTP.
+
+Autenticação (qualquer uma):
+
+- `Authorization: Bearer prt_...` (token manual);
+- OAuth 2.1 com o hub como authorization server: metadata em `/.well-known/oauth-authorization-server` e `/.well-known/oauth-protected-resource`, DCR, PKCE obrigatório.
+
+`instructions` do servidor: explica que o agente deve chamar `list_mcp_tools` primeiro e depois `call_mcp_tool`.
+
+### `list_mcp_tools`
+
+| Entrada | Saída |
+|---------|-------|
+| `{}` | Lista de instalações do escopo: `slug`, `name`, `status`, e para cada tool `name` + descrição curta (1ª frase, ≤160 chars). |
+| `{ mcp }` | Tools daquela instalação com descrição completa e `inputSchema`. |
+| `{ mcp, tool }` | Só aquela tool, completa. |
+
+Lê do `ToolCache`, nunca sobe processo.
+
+### `call_mcp_tool`
+
+Entrada: `{ mcp: string, tool: string, arguments?: object }`.
+
+- Valida escopo (RN-06) e existência da tool no cache.
+- Repassa `tools/call` ao upstream; devolve `content` e `isError` do destino sem alteração.
+- Timeout 60s → `isError: true` com mensagem clara.
+- Gera `CallLog`.
+
+---
+
+## 9. Execução de MCPs e segurança
+
+### Transports
+
+- **stdio**: executado no serviço `runner` (§9.1).
+- **Streamable HTTP / SSE**: o serviço `mcp` conecta direto ao upstream com o client do MCP SDK, injetando headers ou o token OAuth upstream.
+
+### 9.1 Runner e sandbox
+
+- Imagem com Node 24 (`npx`) e Python + `uv` (`uvx`).
+- Cada instalação stdio = **um processo persistente**, iniciado na primeira chamada, compartilhado entre as credenciais do mesmo usuário, encerrado após **10 min ocioso**; reinício com backoff se cair.
+- Cada processo roda em **nsjail**: FS efêmero por instalação, sem acesso ao FS de outros, limites de CPU/RAM/PIDs/tempo, usuário sem privilégio, só os env vars daquela instalação.
+- Rede: internet permitida; bloqueados RFC1918, loopback, link-local (`169.254.0.0/16`, inclui metadata `169.254.169.254`) e a rede interna do compose.
+- Cada instalação ganha um uid próprio na faixa `20000–29999`. O jail compartilha a rede do runner (sem namespace de rede) e o firewall é por uid: `iptables`/`ip6tables` com `-m owner` rejeitam as faixas acima, exceto o DNS do Docker (`127.0.0.11`). `RUNNER_DENY_EXTRA` bloqueia CIDRs extras, como o IP público do host.
+- Limites por processo via cgroup v2 (o entrypoint delega `/sys/fs/cgroup/jails`): memória 512 MB sem swap, 128 PIDs, 500 ms de CPU/s; configuráveis por env. Teto do container: `mem_limit`/`cpus`/`pids_limit` no compose.
+- Teste de escape: `node dist/selftest.js` no runner (ver DEPLOY.md). 16/16 em Docker local em 2026-11-27.
+- Pendências da fase 4: (1) sem filtro seccomp dentro do jail e o container é `seccomp=unconfined`, então o processo tem toda a superfície de syscalls; (2) jails compartilham o namespace de rede do runner, então sockets UNIX abstratos ficam alcançáveis entre instalações.
+- Cache de pacotes (`npm`, `uv`) por versão fixada, somente leitura para os processos.
+- `mcp` ↔ `runner`: HTTP interno com segredo compartilhado; `runner` não tem acesso a Postgres.
+
+### 9.2 OAuth upstream
+
+1. Descoberta via metadata do upstream.
+2. Tenta Dynamic Client Registration.
+3. Sem DCR: usa `client_id`/`secret` cadastrados pelo admin no template.
+4. Redireciona o usuário; callback em `/api/oauth/upstream/callback`; tokens cifrados; refresh automático. Falha de refresh → `status=needs_auth`.
+
+### 9.3 Outros controles
+
+- Senhas argon2id; sessão em cookie `httpOnly`, `Secure`, `SameSite=Lax`; CSRF token nas mutações.
+- Headers de segurança e CSP no Caddy/Next.
+- Requisições a URLs remotas fornecidas pelo usuário também bloqueiam IPs internos (anti-SSRF), validado após resolução DNS.
+
+---
+
+## 10. Stack e arquitetura
+
+Mesma stack do Time Tracking:
+
+- **web**: Next.js 15 (standalone) + Tailwind 4 + Radix + lucide-react.
+- **api**: NestJS 11 + Prisma 6 + PostgreSQL + Redis (ioredis, filas BullMQ para jobs de cache e limpeza).
+- **mcp**: Express + `@modelcontextprotocol/sdk` (server para o agente, client para os upstreams).
+- **runner**: Node + nsjail.
+- Email: Resend.
+
+### Deploy no Coolify
+
+Três resources:
+
+1. **App** — Docker Compose deste repo.
+2. **PostgreSQL** — resource gerenciado.
+3. **Redis** — resource gerenciado.
+
+```
+                 https://portus.lecabe.com.br
+                        │
+                 ┌──────▼──────┐
+                 │ gateway     │ Caddy :80  (único serviço com domínio)
+                 └─┬────┬────┬─┘
+          /        │    │/api│ /mcp, /.well-known/*
+           ┌───────▼┐ ┌─▼──────┐ ┌▼───────┐
+           │ web    │ │ api    │ │ mcp    │──HTTP interno──▶ runner
+           │ :3000  │ │ :3001  │ │ :3002  │                  (nsjail)
+           └────────┘ └───┬────┘ └───┬────┘
+                          └─ Postgres, Redis ─┘
+```
+
+- Monorepo npm workspaces: `apps/web`, `apps/api`, `apps/mcp`, `apps/runner`, `packages/shared` (tipos, schemas zod).
+- Um `Dockerfile` multi-stage na raiz com um `target` por serviço (`web`, `api`, `mcp`, `runner`, `gateway`); o `docker-compose.yml` builda cada serviço a partir dele.
+- api usa `globalPrefix('api')`; mcp escuta em `/mcp`; nenhum rewrite de path no gateway.
+- Migrations: `prisma migrate deploy` no start da api.
+- `runner` roda com `cap_add: [SYS_ADMIN, NET_ADMIN]` e `security_opt: [seccomp=unconfined, apparmor=unconfined]`, só nele. Validado em Docker local (2026-11-27); falta validar no host do Coolify. nsjail 3.6 é compilado do fonte (não há pacote Debian).
+
+### Variáveis de ambiente principais
+
+`DATABASE_URL`, `REDIS_URL`, `APP_URL`, `JWT_SECRET`/`SESSION_SECRET`, `ENCRYPTION_KEY`, `RESEND_API_KEY`, `RUNNER_SHARED_SECRET`.
+
+---
+
+## 11. Design e UX
+
+- Mesma estrutura do Time Tracking (`TimeTracking/design-system/timetracking/MASTER.md`): layout, sidebar, componentes, densidade.
+- Muda a paleta: primária violeta/índigo `#6D5EF5`, neutros frios; light e dark.
+- Regra do dono: ui-ux-pro-max + app Lecio como referência; usabilidade primeiro.
+- Telas: Login/Registro/MFA · Instalações · Catálogo · Credenciais (tokens + OAuth) · Logs · Configurações da conta · Admin (moderação, usuários) · Consentimento OAuth.
+- Cada credencial mostra snippet de configuração pronto (Claude, Cursor, genérico).
+
+---
+
+## 12. Requisitos não funcionais
+
+- `list_mcp_tools` p95 < 150 ms (cache).
+- Overhead do hub em `call_mcp_tool` p95 < 100 ms (excluindo upstream e cold start).
+- Cold start stdio aceito até 15 s; mostrado no log.
+- Health checks: `/api/health`, `/mcp/health`, runner interno.
+- Logs estruturados JSON, sem segredos.
+- Testes: unit + e2e da api; testes de integração do mcp com MCP fake stdio e HTTP; teste de escape do sandbox (acesso a rede interna e FS de outra instalação devem falhar).
+
+---
+
+## 13. Plano de entrega (fases)
+
+0. **Fundação**: monorepo, Dockerfile, compose, Caddy, health checks, deploy vazio no Coolify; validar nsjail no host.
+1. **Contas**: registro, confirmação Resend, login, MFA, rate limit.
+2. **Instalações remotas**: HTTP/SSE com headers, cache de tools.
+3. **Credenciais + endpoint MCP**: tokens, `list_mcp_tools`, `call_mcp_tool`, logs.
+4. **Runner stdio**: sandbox, ciclo de vida, templates, catálogo, moderação.
+5. **OAuth**: hub como authorization server; OAuth upstream.
+6. **Conta e admin**: exclusão/exportação, painel admin.
+
+---
+
+## 14. Registro de decisões (ADR)
+
+| # | Decisão | Motivo |
+|---|---------|--------|
+| ADR-01 | Um compose no Coolify + Postgres + Redis | Simplicidade operacional. |
+| ADR-02 | Gateway Caddy no compose | Roteamento de path versionado e previsível. |
+| ADR-03 | SaaS público, tratado como multi-tenant hostil | Decisão do dono. |
+| ADR-04 | Stdio só via template aprovado, em nsjail | `npx` livre é execução de código arbitrário. |
+| ADR-05 | Versão de pacote sempre fixada | Evita supply chain via update. |
+| ADR-06 | Template ≠ Instalação; várias instalações por template | Contas diferentes do mesmo serviço. |
+| ADR-07 | Escopo por instalação inteira na v1 | Simplicidade; `allowedTools` reservado. |
+| ADR-08 | `list_mcp_tools` com descoberta progressiva | Contexto mínimo no agente. |
+| ADR-09 | Token manual + OAuth unificados em `AccessGrant` | Uma lista, uma revogação. |
+| ADR-10 | Só tools na v1 | Escopo. |
+| ADR-11 | Log sem payload, 30 dias | Payload pode carregar dados de terceiros. |
+| ADR-12 | Sem cobrança na v1 | Decisão do dono. |
+| ADR-13 | Stack do Time Tracking | Reuso e familiaridade. |
+| ADR-14 | Nome Portus, domínio `portus.lecabe.com.br`, prefixo de token `prt_` | Padrão latino dos produtos Lecabe (Pretium, Scripta). |
+| ADR-15 | Sem quotas na v1 | Decisão do dono. Risco aceito: um usuário pode subir muitos processos stdio; só o idle-kill e os limites por processo contêm. |
+
+---
+
+## 15. Perguntas em aberto
+
+- Host do Coolify permite as capabilities do nsjail? Passou em Docker local; rodar `selftest` após o primeiro deploy. Plano B: `privileged` no runner ou gVisor (`runsc`).
