@@ -14,9 +14,9 @@ import {
 } from '@plugway/core';
 
 export const INSTRUCTIONS = `Plugway é um hub de MCPs. Em vez de expor centenas de tools, ele expõe duas:
-1. list_mcp_tools: descubra o que está disponível. Sem argumentos, lista os MCPs liberados para esta credencial com o nome e um resumo de cada tool. Com "mcp", devolve o schema completo das tools daquele MCP (filtre com "tool" ou "query").
+1. list_mcp_tools: descubra tools. Passe "query" com a intenção (ex.: "criar issue no github") e receba as tools mais relevantes, já com inputSchema. Sem argumentos, lista só os MCPs liberados. Com "mcp", lista as tools daquele MCP.
 2. call_mcp_tool: executa uma tool de um MCP: { mcp, tool, arguments }.
-Fluxo recomendado: list_mcp_tools() -> list_mcp_tools({ mcp }) para ler o inputSchema -> call_mcp_tool.`;
+Fluxo recomendado (2 chamadas): list_mcp_tools({ query }) -> call_mcp_tool.`;
 
 interface ScopeEntry {
   id: string;
@@ -50,17 +50,50 @@ function summary(text: string | undefined, max = 160) {
   return first.length > max ? `${first.slice(0, max - 1)}…` : first;
 }
 
+// JSON sem indentação: o leitor é um LLM, e espaços custam tokens.
 function json(value: unknown): CallToolResult {
-  return { content: [{ type: 'text', text: JSON.stringify(value, null, 2) }] };
+  return { content: [{ type: 'text', text: JSON.stringify(value) }] };
+}
+
+/** Acima disso a visão geral mostra só a contagem, não os nomes. */
+const NAMES_IN_OVERVIEW = 25;
+const DEFAULT_LIMIT = 5;
+
+function norm(s: string) {
+  return s.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
+}
+
+/** Termos da busca (ignora palavras curtas), também quebrando snake/camel/kebab. */
+function terms(q: string) {
+  return [...new Set(norm(q).split(/[^a-z0-9]+/).filter((w) => w.length > 2))];
+}
+
+/**
+ * Relevância de uma tool para a busca: termos no nome valem mais que na descrição;
+ * nome/descrição do MCP ajudam a desempatar. 0 = não casa.
+ */
+function score(t: CachedTool, e: ScopeEntry, words: string[], raw: string) {
+  const name = norm(t.name).replace(/[_-]+/g, ' ');
+  const desc = norm(t.description ?? '');
+  const ctx = norm(`${e.slug} ${e.name} ${e.description}`);
+  let s = 0;
+  let hit = 0;
+  for (const w of words) {
+    const stem = w.length > 5 ? w.slice(0, -2) : w; // "produtos" casa "produto"
+    let m = 0;
+    if (name.includes(stem)) m += 5;
+    if (desc.includes(stem)) m += 2;
+    if (ctx.includes(stem)) m += 1;
+    if (m) hit++;
+    s += m;
+  }
+  if (norm(t.name) === norm(raw.trim())) s += 20;
+  // Prefere tools que cobrem mais termos da busca.
+  return hit ? s * (hit / words.length) : 0;
 }
 
 function fail(text: string): CallToolResult {
   return { content: [{ type: 'text', text }], isError: true };
-}
-
-function matches(t: CachedTool, q: string) {
-  const s = q.toLowerCase();
-  return t.name.toLowerCase().includes(s) || (t.description ?? '').toLowerCase().includes(s);
 }
 
 export function buildHubServer(ctx: { grantId: string; userId: string }) {
@@ -71,18 +104,43 @@ export function buildHubServer(ctx: { grantId: string; userId: string }) {
     {
       title: 'Listar tools dos MCPs',
       description:
-        'Lista os MCPs liberados para esta credencial e suas tools. Sem argumentos: visão geral (nome + resumo de cada tool). ' +
-        'Com "mcp": schema completo das tools daquele MCP. "tool" filtra uma tool exata; "query" busca por nome/descrição.',
+        'Descobre tools dos MCPs liberados. Melhor caminho: passe "query" descrevendo a intenção (ex.: "listar produtos do estoque"); ' +
+        'volta as tools mais relevantes de todos os MCPs, já com inputSchema, prontas para call_mcp_tool. ' +
+        'Sem argumentos: só a lista de MCPs com contagem de tools. Com "mcp": schemas das tools daquele MCP ("tool" = nome exato).',
       inputSchema: {
-        mcp: z.string().optional().describe('Slug do MCP (ex.: "github"). Omitir para a visão geral.'),
+        query: z.string().optional().describe('Intenção em linguagem natural ou palavras-chave. Busca em todos os MCPs (ou só em "mcp").'),
+        mcp: z.string().optional().describe('Slug do MCP (ex.: "github"). Restringe a busca ou lista as tools dele.'),
         tool: z.string().optional().describe('Nome exato de uma tool dentro do MCP.'),
-        query: z.string().optional().describe('Texto para filtrar tools por nome ou descrição.'),
+        limit: z.number().int().min(1).max(50).optional().describe(`Máximo de tools na busca (padrão ${DEFAULT_LIMIT}).`),
       },
       annotations: { readOnlyHint: true },
     },
-    async ({ mcp, tool, query }) => {
+    async ({ mcp, tool, query, limit }) => {
       const entries = await scope(ctx.grantId);
       if (!entries.length) return fail('Nenhum MCP liberado para esta credencial. Edite o escopo em Credenciais no Plugway.');
+
+      const pool = mcp ? entries.filter((e) => e.slug === mcp) : entries;
+      if (mcp && !pool.length) return fail(`MCP "${mcp}" não está liberado. Disponíveis: ${entries.map((e) => e.slug).join(', ')}`);
+
+      if (query?.trim() && !tool) {
+        const words = terms(query);
+        const ranked = pool
+          .flatMap((e) => e.tools.map((t) => ({ e, t, s: words.length ? score(t, e, words, query) : 0 })))
+          .filter((r) => r.s > 0)
+          .sort((a, b) => b.s - a.s)
+          .slice(0, limit ?? DEFAULT_LIMIT);
+        if (!ranked.length) {
+          return json({
+            results: [],
+            hint: 'Nada casou. Tente outras palavras, ou list_mcp_tools() para ver os MCPs.',
+            mcps: pool.map((e) => ({ mcp: e.slug, name: e.name, description: summary(e.description, 120) })),
+          });
+        }
+        return json({
+          results: ranked.map(({ e, t }) => ({ mcp: e.slug, tool: t.name, description: t.description, inputSchema: t.inputSchema })),
+          next: 'Chame call_mcp_tool({ mcp, tool, arguments }) seguindo o inputSchema.',
+        });
+      }
 
       if (!mcp) {
         return json({
@@ -90,18 +148,17 @@ export function buildHubServer(ctx: { grantId: string; userId: string }) {
             mcp: e.slug,
             name: e.name,
             status: e.status,
-            ...(e.description ? { description: summary(e.description, 240) } : {}),
-            tools: e.tools.filter((t) => !query || matches(t, query)).map((t) => ({ name: t.name, summary: summary(t.description) })),
+            ...(e.description ? { description: summary(e.description, 200) } : {}),
+            tool_count: e.tools.length,
+            ...(e.tools.length <= NAMES_IN_OVERVIEW ? { tools: e.tools.map((t) => t.name) } : {}),
           })),
-          next: 'Chame list_mcp_tools({ mcp }) para ver o inputSchema antes de call_mcp_tool.',
+          next: 'Use list_mcp_tools({ query: "<o que você quer fazer>" }) para receber as tools certas com schema.',
         });
       }
 
-      const entry = entries.find((e) => e.slug === mcp);
-      if (!entry) return fail(`MCP "${mcp}" não está liberado. Disponíveis: ${entries.map((e) => e.slug).join(', ')}`);
+      const entry = pool[0];
       let tools = entry.tools;
       if (tool) tools = tools.filter((t) => t.name === tool);
-      else if (query) tools = tools.filter((t) => matches(t, query));
       if (tool && !tools.length) return fail(`Tool "${tool}" não existe em "${mcp}". Use list_mcp_tools({ mcp: "${mcp}" }).`);
       return json({ mcp: entry.slug, name: entry.name, status: entry.status, tools });
     },
