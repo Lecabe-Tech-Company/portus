@@ -26,8 +26,17 @@
 	}
 
 	# Authorization server OAuth do hub (apps/mcp).
-	@oauth path /.well-known/oauth-authorization-server* /.well-known/oauth-protected-resource* /authorize /token /register /revoke
+	@oauth path /.well-known/oauth-authorization-server* /.well-known/oauth-protected-resource* /authorize /token /revoke
 	handle @oauth {
+		reverse_proxy mcp:3002
+	}
+
+	# DCR (RFC 7591) é só POST; GET /register continua sendo a página de cadastro do web.
+	@dcr {
+		method POST OPTIONS
+		path /register
+	}
+	handle @dcr {
 		reverse_proxy mcp:3002
 	}
 

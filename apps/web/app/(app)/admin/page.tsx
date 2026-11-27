@@ -1,0 +1,266 @@
+'use client';
+
+import Link from 'next/link';
+import { useState } from 'react';
+import { ShieldAlert } from 'lucide-react';
+import { toast } from 'react-toastify';
+import { ErrorState } from '@/components/empty-state';
+import { PageHeader } from '@/components/page-header';
+import { Panel, PanelHead, Stat } from '@/components/panel';
+import { TRANSPORT_LABEL } from '@/components/status';
+import { Badge, StatusBadge } from '@/components/ui/badge';
+import { Button } from '@/components/ui/button';
+import { confirmAction } from '@/components/ui/confirm-dialog';
+import { Dialog, DialogBody, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
+import { FormField } from '@/components/ui/form-field';
+import { Input } from '@/components/ui/input';
+import { Skeleton } from '@/components/ui/skeleton';
+import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
+import { Textarea } from '@/components/ui/textarea';
+import { api, errorMessage } from '@/lib/api';
+import { useMe } from '@/lib/auth';
+import { formatDate, useApi } from '@/lib/hooks';
+import type { AdminUser, Template } from '@/lib/types';
+
+type Stats = { users: number; installations: number; pendingTemplates: number; calls24h: number };
+
+function ReviewDialog({ t, action, onClose, onDone }: { t: Template; action: 'approve' | 'reject'; onClose: () => void; onDone: () => void }) {
+  const [note, setNote] = useState('');
+  const [busy, setBusy] = useState(false);
+  async function submit() {
+    setBusy(true);
+    try {
+      await api.post(`/admin/templates/${t.id}/${action}`, { note: note || undefined });
+      toast.success(action === 'approve' ? 'Aprovado.' : 'Recusado.');
+      onDone();
+    } catch (err) {
+      toast.error(errorMessage(err));
+    }
+    setBusy(false);
+  }
+  return (
+    <Dialog open onOpenChange={(v) => !v && onClose()}>
+      <DialogContent size="sm">
+        <DialogHeader>
+          <div>
+            <DialogTitle>{action === 'approve' ? `Aprovar ${t.name}?` : `Recusar ${t.name}?`}</DialogTitle>
+            <DialogDescription className="code-block break-all">{t.packageRef ?? t.url}</DialogDescription>
+          </div>
+        </DialogHeader>
+        <DialogBody>
+          <FormField id="note" label="Nota para o autor" required={action === 'reject'} optional={action === 'approve'}>
+            <Textarea rows={3} value={note} onChange={(e) => setNote(e.target.value)} />
+          </FormField>
+        </DialogBody>
+        <DialogFooter>
+          <Button variant="outline" onClick={onClose}>Cancelar</Button>
+          <Button variant={action === 'reject' ? 'destructive' : 'default'} loading={busy} disabled={action === 'reject' && !note.trim()} onClick={submit}>
+            {action === 'approve' ? 'Aprovar' : 'Recusar'}
+          </Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+function OAuthClientDialog({ t, onClose, onDone }: { t: Template; onClose: () => void; onDone: () => void }) {
+  const [f, setF] = useState({ clientId: '', clientSecret: '', scopes: t.oauthScopes ?? '' });
+  const [busy, setBusy] = useState(false);
+  async function submit() {
+    setBusy(true);
+    try {
+      await api.patch(`/admin/templates/${t.id}/oauth-client`, { clientId: f.clientId || null, clientSecret: f.clientSecret || undefined, scopes: f.scopes || undefined });
+      toast.success('App OAuth salvo.');
+      onDone();
+    } catch (err) {
+      toast.error(errorMessage(err));
+    }
+    setBusy(false);
+  }
+  return (
+    <Dialog open onOpenChange={(v) => !v && onClose()}>
+      <DialogContent size="md">
+        <DialogHeader>
+          <div>
+            <DialogTitle>App OAuth de {t.name}</DialogTitle>
+            <DialogDescription>
+              Usado por todos que instalarem este MCP sem trazer o próprio client. Cadastre no provedor a URL de callback{' '}
+              <code className="code-block">/api/oauth/upstream/callback</code> do Portus.
+            </DialogDescription>
+          </div>
+        </DialogHeader>
+        <DialogBody className="grid gap-4">
+          <p className="text-[12.5px] text-[var(--muted)]">{t.hasStaticOAuthClient ? 'Já existe um client configurado. Salvar substitui. Client ID vazio remove.' : 'Nenhum client configurado: usuários dependem de DCR ou do próprio app.'}</p>
+          <FormField id="a-cid" label="Client ID">
+            <Input className="code-block" value={f.clientId} onChange={(e) => setF({ ...f, clientId: e.target.value })} />
+          </FormField>
+          <FormField id="a-sec" label="Client secret" optional>
+            <Input type="password" className="code-block" value={f.clientSecret} onChange={(e) => setF({ ...f, clientSecret: e.target.value })} />
+          </FormField>
+          <FormField id="a-scopes" label="Escopos padrão" optional>
+            <Input className="code-block" value={f.scopes} onChange={(e) => setF({ ...f, scopes: e.target.value })} />
+          </FormField>
+        </DialogBody>
+        <DialogFooter>
+          <Button variant="outline" onClick={onClose}>Cancelar</Button>
+          <Button loading={busy} onClick={submit}>Salvar</Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+const TSTATUS = { pending: ['warning', 'Em revisão'], approved: ['positive', 'Aprovado'], rejected: ['destructive', 'Recusado'] } as const;
+
+function Templates() {
+  const [status, setStatus] = useState<'pending' | 'approved' | 'rejected' | ''>('pending');
+  const { data, error, loading, reload } = useApi<Template[]>(`/admin/templates${status ? `?status=${status}` : ''}`);
+  const [review, setReview] = useState<{ t: Template; action: 'approve' | 'reject' } | null>(null);
+  const [oauth, setOauth] = useState<Template | null>(null);
+  return (
+    <Panel>
+      <PanelHead title="Templates" description="Confira pacote, versão exata e campos antes de aprovar.">
+        <select aria-label="Status" className="h-8 rounded-[var(--radius-control)] border border-[var(--border)] bg-white px-2 text-[13px]" value={status} onChange={(e) => setStatus(e.target.value as typeof status)}>
+          <option value="pending">Em revisão</option>
+          <option value="approved">Aprovados</option>
+          <option value="rejected">Recusados</option>
+          <option value="">Todos</option>
+        </select>
+      </PanelHead>
+      {error && <div className="p-5"><ErrorState message={error} onRetry={reload} /></div>}
+      {loading && <div className="p-5"><Skeleton className="h-32" /></div>}
+      {data && !data.length && <p className="px-5 py-8 text-center text-[13px] text-[var(--muted)]">Nada por aqui.</p>}
+      <ul className="divide-y divide-[var(--border)]">
+        {data?.map((t) => {
+          const [tone, label] = TSTATUS[t.status];
+          return (
+            <li key={t.id} className="grid gap-2 px-5 py-4">
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="text-[14px] font-medium text-[var(--title)]">{t.name}</span>
+                <span className="code-block text-[11.5px] text-[var(--muted)]">{t.slug}</span>
+                <StatusBadge tone={tone} label={label} />
+                <Badge variant="outline">{TRANSPORT_LABEL[t.transport]}</Badge>
+                {t.visibility === 'private' && <Badge variant="neutral">Privado</Badge>}
+                {t.supersedesId && <Badge variant="info">Nova versão</Badge>}
+                {t.upstreamAuth === 'oauth' && <Badge variant={t.hasStaticOAuthClient ? 'positive' : 'warning'}>OAuth {t.hasStaticOAuthClient ? 'com app' : 'sem app'}</Badge>}
+              </div>
+              <code className="code-block break-all text-[12px] text-[var(--title)]">{t.packageRef ?? t.url}{t.args.length ? ` ${t.args.join(' ')}` : ''}</code>
+              {t.description && <p className="text-[12.5px] text-[var(--muted)]">{t.description}</p>}
+              {t.configSchema.length > 0 && (
+                <p className="flex flex-wrap gap-1">
+                  {t.configSchema.map((c) => (
+                    <span key={c.key} className="code-block rounded border border-[var(--border)] px-1.5 text-[11px]">{c.target}:{c.name || c.key}{c.secret ? ' · segredo' : ''}</span>
+                  ))}
+                </p>
+              )}
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <span className="text-[12px] text-[var(--placeholder)]">
+                  {t.author ? `${t.author.name} · ${t.author.email ?? ''}` : 'Portus'} · {formatDate(t.createdAt)}
+                </span>
+                <span className="flex gap-2">
+                  {t.upstreamAuth === 'oauth' && <Button size="sm" variant="outline" onClick={() => setOauth(t)}>App OAuth</Button>}
+                  {t.status !== 'rejected' && <Button size="sm" variant="destructive-outline" onClick={() => setReview({ t, action: 'reject' })}>Recusar</Button>}
+                  {t.status !== 'approved' && <Button size="sm" onClick={() => setReview({ t, action: 'approve' })}>Aprovar</Button>}
+                </span>
+              </div>
+            </li>
+          );
+        })}
+      </ul>
+      {review && <ReviewDialog {...review} onClose={() => setReview(null)} onDone={() => { setReview(null); void reload(); }} />}
+      {oauth && <OAuthClientDialog t={oauth} onClose={() => setOauth(null)} onDone={() => { setOauth(null); void reload(); }} />}
+    </Panel>
+  );
+}
+
+function Users() {
+  const me = useMe();
+  const [q, setQ] = useState('');
+  const { data, reload } = useApi<AdminUser[]>(`/admin/users${q ? `?q=${encodeURIComponent(q)}` : ''}`);
+  async function toggle(u: AdminUser) {
+    const suspend = !u.suspendedAt;
+    if (suspend) {
+      const ok = await confirmAction({ title: `Suspender ${u.email}?`, description: 'Sessões e MCPs em execução são encerrados. As credenciais param de funcionar.', destructive: true, confirmLabel: 'Suspender' });
+      if (!ok) return;
+    }
+    try {
+      await api.post(`/admin/users/${u.id}/${suspend ? 'suspend' : 'unsuspend'}`);
+      await reload();
+    } catch (err) {
+      toast.error(errorMessage(err));
+    }
+  }
+  return (
+    <Panel>
+      <PanelHead title="Usuários">
+        <Input aria-label="Buscar usuário" placeholder="Nome ou email" className="w-56" value={q} onChange={(e) => setQ(e.target.value)} />
+      </PanelHead>
+      <ul className="divide-y divide-[var(--border)]">
+        {data?.map((u) => (
+          <li key={u.id} className="flex flex-wrap items-center gap-3 px-5 py-3 text-[13px]">
+            <div className="min-w-0 flex-1">
+              <p className="flex items-center gap-2 font-medium text-[var(--title)]">
+                {u.name}
+                {u.role === 'admin' && <Badge variant="info">admin</Badge>}
+                {u.suspendedAt && <Badge variant="destructive">suspenso</Badge>}
+                {!u.emailVerifiedAt && <Badge variant="warning">email pendente</Badge>}
+                {u.mfaEnabledAt && <Badge variant="positive">MFA</Badge>}
+              </p>
+              <p className="text-[12.5px] text-[var(--muted)]">{u.email}</p>
+            </div>
+            <span className="tabular text-[12px] text-[var(--muted)]">{u.installations} MCPs · {u.grants} credenciais</span>
+            <span className="text-[12px] text-[var(--placeholder)]">{formatDate(u.createdAt, false)}</span>
+            {u.id !== me.id && (
+              <Button size="sm" variant={u.suspendedAt ? 'outline' : 'destructive-outline'} onClick={() => toggle(u)}>
+                {u.suspendedAt ? 'Reativar' : 'Suspender'}
+              </Button>
+            )}
+          </li>
+        ))}
+      </ul>
+    </Panel>
+  );
+}
+
+export default function AdminPage() {
+  const me = useMe();
+  const stats = useApi<Stats>(me.role === 'admin' && me.mfaEnabled ? '/admin/stats' : null);
+
+  if (me.role !== 'admin') return <ErrorState message="Somente administradores." />;
+  if (!me.mfaEnabled) {
+    return (
+      <>
+        <PageHeader title="Admin" />
+        <Panel className="flex flex-wrap items-center gap-3 p-5 text-[13.5px]">
+          <ShieldAlert className="h-5 w-5 text-[var(--warning)]" aria-hidden="true" />
+          <span className="flex-1">Ative a verificação em duas etapas para acessar o painel admin.</span>
+          <Button asChild><Link href="/settings#mfa">Ativar MFA</Link></Button>
+        </Panel>
+      </>
+    );
+  }
+
+  return (
+    <>
+      <PageHeader title="Admin" description="Moderação do catálogo e gestão de usuários." />
+      {stats.data && (
+        <Panel className="mb-5">
+          <div className="grid grid-cols-2 md:grid-cols-4 md:divide-x divide-[var(--border)]">
+            <Stat label="Usuários" value={stats.data.users} />
+            <Stat label="Instalações" value={stats.data.installations} />
+            <Stat label="Templates em revisão" value={stats.data.pendingTemplates} tone={stats.data.pendingTemplates ? 'danger' : undefined} />
+            <Stat label="Chamadas (24 h)" value={stats.data.calls24h} />
+          </div>
+        </Panel>
+      )}
+      <Tabs defaultValue="templates">
+        <TabsList>
+          <TabsTrigger value="templates">Templates</TabsTrigger>
+          <TabsTrigger value="users">Usuários</TabsTrigger>
+        </TabsList>
+        <TabsContent value="templates" className="mt-5"><Templates /></TabsContent>
+        <TabsContent value="users" className="mt-5"><Users /></TabsContent>
+      </Tabs>
+    </>
+  );
+}

@@ -234,6 +234,14 @@ Entrada: `{ mcp: string, tool: string, arguments?: object }`.
 3. Sem DCR: usa `client_id`/`secret` cadastrados pelo admin no template.
 4. Redireciona o usuário; callback em `/api/oauth/upstream/callback`; tokens cifrados; refresh automático. Falha de refresh → `status=needs_auth`.
 
+Ordem de escolha do client OAuth, por instalação:
+
+1. **App do próprio usuário**: client ID/secret informados na instalação (secret cifrado com `ENCRYPTION_KEY`, nunca devolvido pela API). Para provedores sem DCR em que o admin não cadastrou app.
+2. **App do template**: cadastrado pelo admin em Admin → Templates → App OAuth.
+3. **DCR**: registro dinâmico no authorization server do upstream, guardado por instalação.
+
+Controles: PKCE S256 sempre; `state` aleatório de uso único, amarrado à sessão e com expiração de 10 min; `redirect_uri` fixo; `resource` (RFC 8707) enviado quando o upstream anuncia; escopos padrão do template, sobrescrevíveis por instalação. A UI mostra a URL de callback para o usuário cadastrar no provedor.
+
 ### 9.3 Outros controles
 
 - Senhas argon2id; sessão em cookie `httpOnly`, `Secure`, `SameSite=Lax`; CSRF token nas mutações.
@@ -247,7 +255,7 @@ Entrada: `{ mcp: string, tool: string, arguments?: object }`.
 Mesma stack do Time Tracking:
 
 - **web**: Next.js 15 (standalone) + Tailwind 4 + Radix + lucide-react.
-- **api**: NestJS 11 + Prisma 6 + PostgreSQL + Redis (ioredis, filas BullMQ para jobs de cache e limpeza).
+- **api**: NestJS 11 + Prisma 6 + PostgreSQL + Redis (ioredis: rate limit e cache). Jobs periódicos (limpeza de logs, sessões, pedidos OAuth expirados) com `@nestjs/schedule` no próprio processo da api, sem BullMQ.
 - **mcp**: Express + `@modelcontextprotocol/sdk` (server para o agente, client para os upstreams).
 - **runner**: Node + nsjail.
 - Email: Resend.
@@ -292,7 +300,9 @@ Três resources:
 - Muda a paleta: primária violeta/índigo `#6D5EF5`, neutros frios; light e dark.
 - Regra do dono: ui-ux-pro-max + app Lecio como referência; usabilidade primeiro.
 - Telas: Login/Registro/MFA · Instalações · Catálogo · Credenciais (tokens + OAuth) · Logs · Configurações da conta · Admin (moderação, usuários) · Consentimento OAuth.
-- Cada credencial mostra snippet de configuração pronto (Claude, Cursor, genérico).
+- Cada credencial mostra snippet de configuração pronto (Claude Code, Claude Desktop, Cursor, VS Code, Codex, genérico).
+- Referência de produto: mcpmarket.com/hub. Espelhado: landing escura com hero de terminal e seções por feature com mockups do produto; login/registro em split com painel de marca; catálogo em cards com busca e filtro por tipo; "Conectar por URL" para MCP remoto; snippets por cliente; saúde por MCP (Saudável/Atenção/Instável) no painel de uso.
+- App em light, flat, hairlines, Geist; landing e painel de marca em dark (`.ink`).
 
 ---
 
@@ -337,6 +347,9 @@ Três resources:
 | ADR-12 | Sem cobrança na v1 | Decisão do dono. |
 | ADR-13 | Stack do Time Tracking | Reuso e familiaridade. |
 | ADR-14 | Nome Portus, domínio `portus.lecabe.com.br`, prefixo de token `prt_` | Padrão latino dos produtos Lecabe (Pretium, Scripta). |
+| ADR-16 | Jobs com `@nestjs/schedule` em vez de BullMQ | Volume da v1 não justifica fila; um processo a menos. |
+| ADR-17 | OAuth upstream: app do usuário > app do template > DCR | Cobre provedores sem DCR sem depender do admin. |
+| ADR-18 | DCR do hub (`POST /register`) roteado só em POST no Caddy | `GET /register` é a página de cadastro do web. |
 | ADR-15 | Sem quotas na v1 | Decisão do dono. Risco aceito: um usuário pode subir muitos processos stdio; só o idle-kill e os limites por processo contêm. |
 
 ---

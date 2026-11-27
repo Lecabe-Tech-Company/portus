@@ -1,0 +1,268 @@
+@import "tailwindcss";
+
+@theme {
+  --font-sans: var(--font-geist-sans), ui-sans-serif, system-ui, -apple-system, 'Segoe UI', sans-serif;
+  --font-mono: var(--font-geist-mono), ui-monospace, 'SFMono-Regular', monospace;
+
+  /* Nomes shadcn/ui (bg-primary, text-muted-foreground…). Vivem no namespace --color-*,
+     então não colidem com as variáveis legadas abaixo (ex.: var(--muted) continua sendo cor de texto). */
+  --color-background: var(--background);
+  --color-foreground: var(--title);
+  --color-card: var(--surface);
+  --color-card-foreground: var(--title);
+  --color-popover: var(--surface);
+  --color-popover-foreground: var(--title);
+  --color-primary: var(--accent);
+  --color-primary-foreground: #ffffff;
+  --color-secondary: var(--surface-muted);
+  --color-secondary-foreground: var(--title);
+  --color-muted: var(--surface-muted);
+  --color-muted-foreground: var(--muted);
+  --color-accent: var(--surface-muted);
+  --color-accent-foreground: var(--title);
+  --color-destructive: var(--danger);
+  --color-border: var(--border);
+  --color-input: var(--border);
+  --color-ring: var(--accent);
+  --color-highlight: var(--highlight);
+}
+
+/*
+ * Tokens globais. Paleta Portus: violeta #6D5EF5 (ação), ciano #22D3EE (destaque em fundo escuro),
+ * vermelho #C2410C/#B42318 (perigo/atenção). Mesma geometria do Time Tracking.
+ * A interface é neutra; a cor aparece só em ação, estado ativo e dado.
+ */
+:root {
+  color-scheme: light;
+
+  /* Superfícies */
+  --background: #ffffff;
+  --surface: #ffffff;
+  --surface-muted: #f4f4f5;
+  --surface-footer: #fafafa;
+  --surface-identity: #f4f4f5;
+  --selection: #f4f4f5;
+  --sidebar: #fafafa;
+  --sidebar-active: #f0f0f1;
+  --border: #e4e4e7;
+  --border-strong: #d4d4d8;
+  --overlay: rgba(9, 9, 11, 0.5);
+
+  /* Texto */
+  --title: #09090b;
+  --text: #27272a;
+  --muted: #71717a;
+  --muted-light: #71717a;
+  --placeholder: #a1a1aa;
+
+  /* Ação */
+  --accent: #6D5EF5;
+  --accent-hover: #5B4BE8;
+  --accent-light: #8B7FF8;
+  --accent-mid: #5B4BE8;
+  --accent-strong: #4A3BD1;
+  --accent-soft: #F3F1FF;
+  --accent-sky: #E4E0FE;
+  --focus-ring: rgba(109, 94, 245, 0.22);
+  --highlight: #22D3EE;
+
+  /* Semântica — sempre com texto ou ícone; a cor só reforça */
+  --positive: #15803D;
+  --positive-soft: #EFFAF3;
+  --positive-border: #CDEBD8;
+  --warning: #B45309;
+  --warning-soft: #fdf3ec;
+  --warning-border: #f3d6c2;
+  --danger: #B42318;
+  --danger-hover: #912018;
+  --danger-soft: #fbefef;
+  --danger-border: #edcaca;
+  --info: #52525b;
+  --info-soft: #f4f4f5;
+  --info-border: #e4e4e7;
+  --success: #15803D;
+
+  /* Marcadores (legado) */
+  --marker-peach: #B45309;
+  --marker-mint: #15803D;
+  --marker-pink: #6D5EF5;
+  --marker-sky: #22D3EE;
+
+  /* Gráficos */
+  --chart-1: #6D5EF5;
+  --chart-2: #22D3EE;
+  --chart-3: #B42318;
+  --chart-4: #F59E0B;
+  --chart-5: #71717a;
+  --chart-6: #15803D;
+  --chart-grid: #f0f0f1;
+
+  /* Geometria: sem sombra em nenhum lugar. */
+  --shadow-soft: none;
+  --shadow-card: none;
+  --shadow-control: none;
+  --shadow-pop: none;
+  --shadow-modal: none;
+  --radius-card: 12px;
+  --radius-modal: 16px;
+  --radius-control: 8px;
+  --radius-field: 8px;
+  --control-height: 32px;
+  --sidebar-width: 256px;
+  --sidebar-width-collapsed: 64px;
+  --auth-input-bg: #ffffff;
+  --font-heading: var(--font-sans);
+}
+
+html { scroll-padding-top: 4rem; }
+
+* { box-sizing: border-box; }
+
+body {
+  margin: 0;
+  background: var(--background);
+  color: var(--text);
+  font-family: var(--font-sans);
+  font-size: 14px;
+  line-height: 1.45;
+  -webkit-font-smoothing: antialiased;
+}
+
+button, input, select, textarea { font: inherit; }
+
+::selection { background: var(--accent-sky); }
+
+.tabular { font-variant-numeric: tabular-nums; }
+
+/* Seção plana (não é cartão): só uma linha fina no topo separa blocos. Cartão fica para modais. */
+.surface-card {
+  background: transparent;
+  border: 0;
+  border-top: 1px solid var(--border);
+  border-radius: 0;
+}
+
+/* Cabeçalho de bloco: título + descrição, hairline embaixo. */
+.card-head {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 56px;
+  padding: 12px 20px;
+  border-bottom: 1px solid var(--border);
+}
+
+.card-body { padding: 20px; }
+
+/* Lista agrupada: linhas separadas por hairline (perfil de cliente / configurações). */
+.settings-row {
+  display: flex;
+  width: 100%;
+  align-items: center;
+  gap: 12px;
+  padding: 14px 20px;
+  text-align: left;
+  transition: background-color 120ms ease;
+}
+
+.settings-row + .settings-row { border-top: 1px solid var(--border); }
+.settings-row:hover { background: var(--surface-muted); }
+
+/* Rótulo de grupo curto em caixa alta (WORKFLOW, FIRST NAME…). */
+.eyebrow {
+  font-size: 11px;
+  font-weight: 500;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+
+/* Descrição de tracking: HTML simples, com margens contidas para caber numa linha de lista. */
+.rich-text > :first-child { margin-top: 0; }
+.rich-text > :last-child { margin-bottom: 0; }
+.rich-text p { margin: 0 0 4px; }
+.rich-text ul, .rich-text ol { margin: 0 0 4px; padding-left: 18px; }
+.rich-text ul { list-style: disc; }
+.rich-text ol { list-style: decimal; }
+.rich-text li { margin: 0; }
+.rich-text a { color: var(--accent); text-decoration: underline; }
+.rich-text strong, .rich-text b { font-weight: 600; }
+
+.nav-active {
+  background: var(--sidebar-active);
+  color: var(--accent);
+  border-color: var(--border);
+}
+
+/* Toasts: mesmo cartão branco, borda e tipografia do produto. */
+.Toastify__toast {
+  border: 1px solid var(--border);
+  border-radius: var(--radius-card);
+  color: var(--text);
+  font-family: var(--font-sans);
+  font-size: 14px;
+  min-height: 52px;
+}
+.Toastify__progress-bar--success { background: var(--positive); }
+.Toastify__progress-bar--error { background: var(--danger); }
+.Toastify__progress-bar--info { background: var(--accent); }
+.Toastify__toast-icon svg { width: 18px; height: 18px; }
+:root {
+  --toastify-color-success: var(--positive);
+  --toastify-color-error: var(--danger);
+  --toastify-color-info: var(--accent);
+  --toastify-color-warning: var(--warning);
+}
+
+@keyframes fade-in { from { opacity: 0; } to { opacity: 1; } }
+@keyframes dialog-in { from { opacity: 0; transform: scale(0.98); } to { opacity: 1; transform: scale(1); } }
+@keyframes sheet-left { from { transform: translateX(-100%); } to { transform: translateX(0); } }
+@keyframes sheet-right { from { transform: translateX(100%); } to { transform: translateX(0); } }
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+}
+
+@keyframes float {
+  0%, 100% { transform: translateY(0); }
+  50% { transform: translateY(-8px); }
+}
+
+/* ---------- Portus: superfícies escuras (hero da landing, painel do login) ---------- */
+.ink {
+  --ink: #0B0A1A;
+  background: var(--ink);
+  color: #E9E7F5;
+}
+
+/* Grade de pontos com brilho violeta: o "dither" da marca. */
+.dot-grid {
+  background-image:
+    radial-gradient(circle at 1px 1px, rgba(167, 159, 255, 0.22) 1px, transparent 0);
+  background-size: 22px 22px;
+}
+.glow-violet {
+  background:
+    radial-gradient(60% 50% at 50% 0%, rgba(109, 94, 245, 0.45), transparent 70%),
+    radial-gradient(40% 40% at 85% 30%, rgba(34, 211, 238, 0.16), transparent 70%);
+}
+.fade-bottom { mask-image: linear-gradient(to bottom, black 55%, transparent); }
+
+.code-block {
+  font-family: var(--font-mono);
+  font-size: 12.5px;
+  line-height: 1.65;
+}
+
+/* Bloco de seção da landing: eyebrow + H2 terminado em ponto. */
+.section-title {
+  font-size: clamp(26px, 3.4vw, 38px);
+  line-height: 1.12;
+  letter-spacing: -0.03em;
+  font-weight: 600;
+  color: var(--title);
+}

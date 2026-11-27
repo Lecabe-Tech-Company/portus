@@ -34,6 +34,9 @@ Um único `Dockerfile` na raiz; cada serviço do compose escolhe seu `target`.
    - `REDIS_URL` = URL interna do passo 3
    - `APP_URL` = `https://portus.lecabe.com.br`
    - `RUNNER_SHARED_SECRET` = `openssl rand -hex 32`
+   - `ENCRYPTION_KEY` = `openssl rand -base64 32` — cifra segredos dos MCPs e tokens OAuth. **Perder ou trocar esta chave invalida todos os segredos salvos.**
+   - `ADMIN_EMAILS` = emails que viram admin ao se cadastrar (separados por vírgula). Admin precisa ativar MFA para abrir o painel.
+   - `RESEND_API_KEY` e `MAIL_FROM` — confirmação de email e reset de senha. Sem a chave, os links saem só no log da api.
    - `RUNNER_DENY_EXTRA` = `<IP público do servidor>/32` — sem isso, os jails alcançam o painel do Coolify (:8000), SSH e portas publicadas do host
    - opcionais: `RUNNER_MEM_LIMIT` (padrão `4g`), `RUNNER_CPUS` (`2`), `RUNNER_JAIL_MEM_MB` (`512`), `RUNNER_JAIL_PIDS` (`128`), `RUNNER_JAIL_CPU_MS` (`500`)
 8. **Deploy**.
@@ -53,6 +56,16 @@ Um único `Dockerfile` na raiz; cada serviço do compose escolhe seu `target`.
     ```sh
     SELFTEST_DENY="<ip-postgres>:5432,<ip-redis>:6379,<ip-api>:3001,<ip-publico-host>:8000,<ip-publico-host>:22,169.254.169.254:80" node dist/selftest.js
     ```
+
+## OAuth de MCPs de terceiros
+
+Para provedores sem Dynamic Client Registration, crie um app OAuth no provedor com a URL de callback:
+
+```
+https://portus.lecabe.com.br/api/oauth/upstream/callback
+```
+
+Depois cadastre client ID/secret em Admin → Templates → **App OAuth** (vale para todos os usuários do template). Usuários também podem usar o próprio app na tela da instalação.
 
 ## Privilégios do runner
 

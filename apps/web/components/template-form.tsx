@@ -1,0 +1,206 @@
+'use client';
+
+import { useState } from 'react';
+import { Plus, Trash2 } from 'lucide-react';
+import { toast } from 'react-toastify';
+import { Button, IconButton } from '@/components/ui/button';
+import { Checkbox } from '@/components/ui/checkbox';
+import { Dialog, DialogBody, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
+import { FormField } from '@/components/ui/form-field';
+import { Input } from '@/components/ui/input';
+import { Textarea } from '@/components/ui/textarea';
+import { api, errorMessage, fieldErrors } from '@/lib/api';
+import { slugify } from '@/lib/hooks';
+import type { ConfigField, Template, Transport, UpstreamAuth } from '@/lib/types';
+
+const select = 'h-8 w-full rounded-[var(--radius-control)] border border-[var(--border)] bg-white px-2 text-[13px]';
+
+const EMPTY_FIELD: ConfigField = { key: '', label: '', description: '', required: true, secret: true, target: 'env', name: '' };
+
+/** Envio de um MCP para o catálogo (ou nova versão de um existente via `base`). */
+export function TemplateDialog({ open, onOpenChange, base, onSaved }: { open: boolean; onOpenChange: (v: boolean) => void; base?: Template | null; onSaved: () => void }) {
+  const [f, setF] = useState({
+    name: base?.name ?? '',
+    slug: base?.slug ?? '',
+    description: base?.description ?? '',
+    transport: (base?.transport ?? 'stdio') as Transport,
+    runtime: (base?.runtime ?? 'node') as 'node' | 'python',
+    command: base?.command ?? '',
+    args: (base?.args ?? []).join(' '),
+    packageRef: base?.packageRef ?? '',
+    url: base?.url ?? '',
+    upstreamAuth: (base?.upstreamAuth ?? 'none') as UpstreamAuth,
+    oauthScopes: base?.oauthScopes ?? '',
+    visibility: base?.visibility ?? 'public',
+  });
+  const [fields, setFields] = useState<ConfigField[]>(base?.configSchema ?? []);
+  const [errors, setErrors] = useState<Record<string, string>>({});
+  const [saving, setSaving] = useState(false);
+  const set = <K extends keyof typeof f>(k: K, v: (typeof f)[K]) => setF((s) => ({ ...s, [k]: v }));
+  const stdio = f.transport === 'stdio';
+
+  async function save(e: React.FormEvent) {
+    e.preventDefault();
+    setSaving(true);
+    setErrors({});
+    const body = {
+      name: f.name,
+      slug: f.slug,
+      description: f.description,
+      transport: f.transport,
+      ...(stdio
+        ? { runtime: f.runtime, packageRef: f.packageRef, command: f.command || undefined, args: f.args.trim() ? f.args.trim().split(/\s+/) : [] }
+        : { url: f.url, upstreamAuth: f.upstreamAuth, oauthScopes: f.upstreamAuth === 'oauth' ? f.oauthScopes || undefined : undefined }),
+      configSchema: fields.filter((c) => c.key).map((c) => ({ ...c, name: c.name || (c.target === 'arg' ? '' : c.key) })),
+      visibility: f.visibility,
+      ...(base ? { supersedesId: base.id } : {}),
+    };
+    try {
+      const t = await api.post<Template>('/templates', body);
+      toast.success(t.status === 'approved' ? 'Publicado no catálogo.' : 'Enviado para revisão. Você já pode instalar.');
+      onSaved();
+    } catch (err) {
+      setErrors(fieldErrors(err));
+      toast.error(errorMessage(err));
+    }
+    setSaving(false);
+  }
+
+  return (
+    <Dialog open={open} onOpenChange={onOpenChange}>
+      <DialogContent size="lg">
+        <form onSubmit={save} noValidate className="flex min-h-0 flex-col">
+          <DialogHeader>
+            <div>
+              <DialogTitle>{base ? `Nova versão de ${base.name}` : 'Enviar MCP'}</DialogTitle>
+              <DialogDescription>Pacotes passam por revisão antes de ficarem públicos. Use sempre versão exata.</DialogDescription>
+            </div>
+          </DialogHeader>
+          <DialogBody className="grid gap-4">
+            <div className="grid gap-4 sm:grid-cols-2">
+              <FormField id="t-name" label="Nome" required error={errors.name}>
+                <Input value={f.name} onChange={(e) => { set('name', e.target.value); if (!base) set('slug', slugify(e.target.value)); }} />
+              </FormField>
+              <FormField id="t-slug" label="Slug" required error={errors.slug}>
+                <Input className="code-block" value={f.slug} disabled={Boolean(base)} onChange={(e) => set('slug', e.target.value.toLowerCase())} />
+              </FormField>
+            </div>
+            <FormField id="t-desc" label="Descrição" optional error={errors.description}>
+              <Textarea rows={2} value={f.description} onChange={(e) => set('description', e.target.value)} />
+            </FormField>
+            <div className="grid gap-4 sm:grid-cols-2">
+              <FormField id="t-transport" label="Tipo">
+                <select className={select} value={f.transport} onChange={(e) => set('transport', e.target.value as Transport)}>
+                  <option value="stdio">Pacote (npx / uvx)</option>
+                  <option value="http">Remoto · Streamable HTTP</option>
+                  <option value="sse">Remoto · SSE</option>
+                </select>
+              </FormField>
+              <FormField id="t-vis" label="Visibilidade">
+                <select className={select} value={f.visibility} onChange={(e) => set('visibility', e.target.value as 'public' | 'private')}>
+                  <option value="public">Público (após aprovação)</option>
+                  <option value="private">Só para mim</option>
+                </select>
+              </FormField>
+            </div>
+            {stdio ? (
+              <>
+                <div className="grid gap-4 sm:grid-cols-[160px_1fr]">
+                  <FormField id="t-runtime" label="Runtime" error={errors.runtime}>
+                    <select className={select} value={f.runtime} onChange={(e) => set('runtime', e.target.value as 'node' | 'python')}>
+                      <option value="node">Node (npx)</option>
+                      <option value="python">Python (uvx)</option>
+                    </select>
+                  </FormField>
+                  <FormField
+                    id="t-pkg"
+                    label="Pacote com versão"
+                    required
+                    hint={f.runtime === 'node' ? 'pacote@1.2.3 ou github:dono/repo#<sha de 40>' : 'pacote==1.2.3 ou git+https://github.com/dono/repo@<sha>'}
+                    error={errors.packageRef}
+                  >
+                    <Input className="code-block" value={f.packageRef} onChange={(e) => set('packageRef', e.target.value.trim())} />
+                  </FormField>
+                </div>
+                <div className="grid gap-4 sm:grid-cols-2">
+                  {f.runtime === 'python' && (
+                    <FormField id="t-cmd" label="Executável" optional hint="Se diferente do nome do pacote." error={errors.command}>
+                      <Input className="code-block" value={f.command} onChange={(e) => set('command', e.target.value)} />
+                    </FormField>
+                  )}
+                  <FormField id="t-args" label="Argumentos fixos" optional hint="Separados por espaço." error={errors.args}>
+                    <Input className="code-block" value={f.args} onChange={(e) => set('args', e.target.value)} />
+                  </FormField>
+                </div>
+              </>
+            ) : (
+              <>
+                <FormField id="t-url" label="URL" required error={errors.url}>
+                  <Input className="code-block" placeholder="https://mcp.exemplo.com/mcp" value={f.url} onChange={(e) => set('url', e.target.value)} />
+                </FormField>
+                <div className="grid gap-4 sm:grid-cols-2">
+                  <FormField id="t-auth" label="Autenticação" error={errors.upstreamAuth}>
+                    <select className={select} value={f.upstreamAuth} onChange={(e) => set('upstreamAuth', e.target.value as UpstreamAuth)}>
+                      <option value="none">Nenhuma</option>
+                      <option value="headers">Headers (campos abaixo)</option>
+                      <option value="oauth">OAuth</option>
+                    </select>
+                  </FormField>
+                  {f.upstreamAuth === 'oauth' && (
+                    <FormField id="t-scopes" label="Escopos padrão" optional error={errors.oauthScopes}>
+                      <Input className="code-block" value={f.oauthScopes} onChange={(e) => set('oauthScopes', e.target.value)} />
+                    </FormField>
+                  )}
+                </div>
+              </>
+            )}
+
+            <div className="grid gap-2">
+              <div className="flex items-center justify-between">
+                <p className="text-[13px] font-medium text-[var(--title)]">Campos de configuração</p>
+                <Button type="button" variant="outline" size="sm" onClick={() => setFields([...fields, { ...EMPTY_FIELD, target: stdio ? 'env' : 'header' }])}>
+                  <Plus /> Campo
+                </Button>
+              </div>
+              <p className="text-[12.5px] text-[var(--muted)]">O que cada usuário preenche ao instalar (API keys, URLs de banco…).</p>
+              {errors.configSchema && <p className="text-[12.5px] text-[var(--danger)]">{errors.configSchema}</p>}
+              {fields.map((c, i) => {
+                const upd = (patch: Partial<ConfigField>) => setFields(fields.map((x, j) => (j === i ? { ...x, ...patch } : x)));
+                return (
+                  <div key={i} className="grid gap-2 rounded-[var(--radius-control)] border border-[var(--border)] p-3">
+                    <div className="grid gap-2 sm:grid-cols-[1fr_1fr_120px_auto]">
+                      <Input aria-label="Chave" placeholder="GITHUB_TOKEN" className="code-block" value={c.key} onChange={(e) => upd({ key: e.target.value.replace(/[^\w]/g, '') })} />
+                      <Input aria-label="Rótulo" placeholder="Token do GitHub" value={c.label} onChange={(e) => upd({ label: e.target.value })} />
+                      <select aria-label="Destino" className={select} value={c.target} onChange={(e) => upd({ target: e.target.value as ConfigField['target'] })}>
+                        {stdio ? <option value="env">Env var</option> : <option value="header">Header</option>}
+                        {stdio && <option value="arg">Argumento</option>}
+                      </select>
+                      <IconButton type="button" aria-label="Remover campo" onClick={() => setFields(fields.filter((_, j) => j !== i))}>
+                        <Trash2 />
+                      </IconButton>
+                    </div>
+                    <div className="grid gap-2 sm:grid-cols-[1fr_auto_auto] sm:items-center">
+                      <Input
+                        aria-label="Nome no destino"
+                        className="code-block"
+                        placeholder={c.target === 'arg' ? '--token (vazio = posicional)' : c.target === 'header' ? 'X-API-Key' : 'Nome da env (padrão: a chave)'}
+                        value={c.name}
+                        onChange={(e) => upd({ name: e.target.value })}
+                      />
+                      <label className="flex items-center gap-2 text-[12.5px]"><Checkbox checked={c.required} onCheckedChange={(v) => upd({ required: Boolean(v) })} /> Obrigatório</label>
+                      <label className="flex items-center gap-2 text-[12.5px]"><Checkbox checked={c.secret} onCheckedChange={(v) => upd({ secret: Boolean(v) })} /> Segredo</label>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          </DialogBody>
+          <DialogFooter>
+            <Button type="button" variant="outline" onClick={() => onOpenChange(false)}>Cancelar</Button>
+            <Button type="submit" loading={saving}>Enviar</Button>
+          </DialogFooter>
+        </form>
+      </DialogContent>
+    </Dialog>
+  );
+}

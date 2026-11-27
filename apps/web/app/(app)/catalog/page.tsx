@@ -1,0 +1,167 @@
+'use client';
+
+import Link from 'next/link';
+import { useMemo, useState } from 'react';
+import { BookOpen, Download, Globe, Package, Search } from 'lucide-react';
+import { EmptyState, ErrorState } from '@/components/empty-state';
+import { PageHeader } from '@/components/page-header';
+import { Panel } from '@/components/panel';
+import { TRANSPORT_LABEL } from '@/components/status';
+import { TemplateDialog } from '@/components/template-form';
+import { Badge, StatusBadge } from '@/components/ui/badge';
+import { Button } from '@/components/ui/button';
+import { Input } from '@/components/ui/input';
+import { Skeleton } from '@/components/ui/skeleton';
+import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
+import { formatDate, useApi } from '@/lib/hooks';
+import type { Template } from '@/lib/types';
+
+function TemplateCard({ t }: { t: Template }) {
+  const Icon = t.transport === 'stdio' ? Package : Globe;
+  const required = t.configSchema.filter((c) => c.required).length;
+  return (
+    <Panel className="flex flex-col">
+      <div className="flex flex-1 flex-col p-5">
+        <div className="flex items-start gap-3">
+          <span className="grid h-9 w-9 shrink-0 place-items-center rounded-lg border border-[var(--border)]">
+            <Icon className="h-4 w-4 text-[var(--title)]" aria-hidden="true" strokeWidth={1.75} />
+          </span>
+          <div className="min-w-0 flex-1">
+            <p className="truncate text-[14.5px] font-semibold text-[var(--title)]">{t.name}</p>
+            <p className="code-block truncate text-[11.5px] text-[var(--muted)]">{t.packageRef ?? t.url}</p>
+          </div>
+        </div>
+        <p className="mt-3 line-clamp-3 flex-1 text-[13px] leading-5 text-[var(--muted)]">{t.description || 'Sem descrição.'}</p>
+        <div className="mt-4 flex flex-wrap gap-1.5">
+          <Badge variant="outline">{TRANSPORT_LABEL[t.transport]}</Badge>
+          {t.upstreamAuth === 'oauth' && <Badge variant="info">OAuth</Badge>}
+          {required > 0 && <Badge variant="warning">{required} obrigatório{required > 1 ? 's' : ''}</Badge>}
+          {t.visibility === 'private' && <Badge variant="neutral">Privado</Badge>}
+          {t.status === 'pending' && <Badge variant="warning">Em revisão</Badge>}
+        </div>
+      </div>
+      <div className="flex items-center justify-between border-t border-[var(--border)] bg-[var(--surface-footer)] px-5 py-3">
+        <span className="flex items-center gap-1 text-[12px] text-[var(--muted)]">
+          <Download className="h-3.5 w-3.5" aria-hidden="true" /> {t.installCount}
+          {t.author && <span className="ml-2 truncate">por {t.author.name}</span>}
+        </span>
+        <Button asChild size="sm">
+          <Link href={`/installations/new?template=${t.id}`}>Instalar</Link>
+        </Button>
+      </div>
+    </Panel>
+  );
+}
+
+const STATUS = { pending: ['warning', 'Em revisão'], approved: ['positive', 'Aprovado'], rejected: ['destructive', 'Recusado'] } as const;
+
+export default function CatalogPage() {
+  const catalog = useApi<Template[]>('/catalog');
+  const mine = useApi<Template[]>('/templates/mine');
+  const [q, setQ] = useState('');
+  const [kind, setKind] = useState<'all' | 'stdio' | 'remote'>('all');
+  const [dialog, setDialog] = useState<{ base: Template | null } | null>(null);
+
+  const list = useMemo(() => {
+    const s = q.trim().toLowerCase();
+    return (catalog.data ?? []).filter(
+      (t) =>
+        (kind === 'all' || (kind === 'stdio' ? t.transport === 'stdio' : t.transport !== 'stdio')) &&
+        (!s || `${t.name} ${t.slug} ${t.description} ${t.packageRef ?? ''}`.toLowerCase().includes(s)),
+    );
+  }, [catalog.data, q, kind]);
+
+  return (
+    <>
+      <PageHeader title="Catálogo" description="MCPs revisados pela equipe e pela comunidade, com versão fixada.">
+        <Button variant="outline" asChild>
+          <Link href="/installations/new?source=remote">Conectar por URL</Link>
+        </Button>
+        <Button onClick={() => setDialog({ base: null })}>Enviar MCP</Button>
+      </PageHeader>
+
+      <Tabs defaultValue="all">
+        <TabsList>
+          <TabsTrigger value="all">Catálogo</TabsTrigger>
+          <TabsTrigger value="mine">Meus envios{mine.data?.length ? ` (${mine.data.length})` : ''}</TabsTrigger>
+        </TabsList>
+
+        <TabsContent value="all" className="mt-5">
+          <div className="mb-5 flex flex-wrap gap-2">
+            <div className="relative min-w-60 flex-1">
+              <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-[var(--placeholder)]" aria-hidden="true" />
+              <Input aria-label="Buscar MCP" placeholder="Buscar por nome, pacote ou descrição" className="pl-8" value={q} onChange={(e) => setQ(e.target.value)} />
+            </div>
+            <select aria-label="Tipo" className="h-8 rounded-[var(--radius-control)] border border-[var(--border)] bg-white px-2 text-[13px]" value={kind} onChange={(e) => setKind(e.target.value as typeof kind)}>
+              <option value="all">Todos os tipos</option>
+              <option value="stdio">Pacotes</option>
+              <option value="remote">Remotos</option>
+            </select>
+          </div>
+          {catalog.error && <ErrorState message={catalog.error} onRetry={catalog.reload} />}
+          {catalog.loading && (
+            <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+              {Array.from({ length: 6 }, (_, i) => <Skeleton key={i} className="h-52" />)}
+            </div>
+          )}
+          {catalog.data && !list.length && (
+            <Panel>
+              <EmptyState
+                icon={BookOpen}
+                title={q ? 'Nada encontrado' : 'Catálogo vazio'}
+                description={q ? 'Tente outro termo ou envie o MCP que você procura.' : 'Envie o primeiro MCP para começar.'}
+                action={q ? <Button variant="outline" onClick={() => setQ('')}>Limpar busca</Button> : <Button onClick={() => setDialog({ base: null })}>Enviar MCP</Button>}
+              />
+            </Panel>
+          )}
+          <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+            {list.map((t) => <TemplateCard key={t.id} t={t} />)}
+          </div>
+        </TabsContent>
+
+        <TabsContent value="mine" className="mt-5">
+          {mine.data && !mine.data.length && (
+            <Panel>
+              <EmptyState icon={Package} title="Nenhum envio" description="MCPs que você enviar aparecem aqui com o status da revisão." />
+            </Panel>
+          )}
+          {mine.data && mine.data.length > 0 && (
+            <Panel>
+              <ul className="divide-y divide-[var(--border)]">
+                {mine.data.map((t) => {
+                  const [tone, label] = STATUS[t.status];
+                  return (
+                    <li key={t.id} className="flex flex-wrap items-center gap-3 px-5 py-3.5">
+                      <div className="min-w-0 flex-1">
+                        <p className="text-[13.5px] font-medium text-[var(--title)]">{t.name}</p>
+                        <p className="code-block truncate text-[11.5px] text-[var(--muted)]">{t.packageRef ?? t.url}</p>
+                        {t.reviewNote && <p className="mt-1 text-[12.5px] text-[var(--text)]">Nota da revisão: {t.reviewNote}</p>}
+                      </div>
+                      <span className="text-[12px] text-[var(--placeholder)]">{formatDate(t.createdAt)}</span>
+                      <StatusBadge tone={tone} label={label} />
+                      <Button size="sm" variant="outline" onClick={() => setDialog({ base: t })}>Nova versão</Button>
+                    </li>
+                  );
+                })}
+              </ul>
+            </Panel>
+          )}
+        </TabsContent>
+      </Tabs>
+
+      {dialog && (
+        <TemplateDialog
+          key={dialog.base?.id ?? 'new'}
+          open
+          base={dialog.base}
+          onOpenChange={(v) => !v && setDialog(null)}
+          onSaved={() => {
+            setDialog(null);
+            void catalog.reload();
+            void mine.reload();
+          }}
+        />
+      )}
+    </>
+  );
+}

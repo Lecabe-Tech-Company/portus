@@ -1,0 +1,151 @@
+export type Role = 'user' | 'admin';
+
+export interface Me {
+  id: string;
+  email: string;
+  name: string;
+  role: Role;
+  emailVerified: boolean;
+  mfaEnabled: boolean;
+  createdAt: string;
+}
+
+export type Transport = 'stdio' | 'http' | 'sse';
+export type UpstreamAuth = 'none' | 'headers' | 'oauth';
+export type InstallationStatus = 'pending' | 'ok' | 'error' | 'needs_auth' | 'disabled';
+
+export interface ConfigField {
+  key: string;
+  label: string;
+  description?: string;
+  required: boolean;
+  secret: boolean;
+  target: 'env' | 'header' | 'arg';
+  name: string;
+}
+
+export interface Template {
+  id: string;
+  name: string;
+  slug: string;
+  description: string;
+  transport: Transport;
+  runtime: 'node' | 'python' | null;
+  command: string | null;
+  args: string[];
+  packageRef: string | null;
+  url: string | null;
+  configSchema: ConfigField[];
+  upstreamAuth: UpstreamAuth;
+  oauthScopes: string | null;
+  visibility: 'public' | 'private';
+  status: 'pending' | 'approved' | 'rejected';
+  reviewNote: string | null;
+  reviewedAt: string | null;
+  supersedesId: string | null;
+  createdAt: string;
+  author: { id: string; name: string; email?: string } | null;
+  installCount: number;
+  hasStaticOAuthClient: boolean;
+}
+
+export interface Tool {
+  name: string;
+  description?: string;
+  inputSchema?: { properties?: Record<string, { type?: string; description?: string }>; required?: string[] };
+  annotations?: { readOnlyHint?: boolean; destructiveHint?: boolean };
+}
+
+export interface InstallationSummary {
+  id: string;
+  slug: string;
+  name: string;
+  transport: Transport;
+  url: string | null;
+  upstreamAuth: UpstreamAuth;
+  status: InstallationStatus;
+  lastError: string | null;
+  template: Pick<Template, 'id' | 'name' | 'slug' | 'transport' | 'runtime' | 'packageRef' | 'status'> | null;
+  toolCount: number;
+  toolsRefreshedAt: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface InstallationDetail extends Omit<InstallationSummary, 'template'> {
+  template: Pick<Template, 'id' | 'name' | 'slug' | 'transport' | 'runtime' | 'packageRef' | 'configSchema' | 'upstreamAuth'> | null;
+  config: { values: Record<string, string | null>; secretKeysSet: string[]; headers: { name: string; valueSet: boolean }[] };
+  oauth: {
+    callbackUrl: string;
+    clientId: string | null;
+    hasClientSecret: boolean;
+    scopes: string | null;
+    templateClient: boolean;
+    defaultScopes: string | null;
+    connected: boolean;
+    expiresAt: string | null;
+  } | null;
+  tools: Tool[];
+  newerVersion: { id: string; packageRef: string | null; url: string | null; createdAt: string } | null;
+}
+
+export interface Grant {
+  id: string;
+  type: 'token' | 'oauth';
+  name: string;
+  tokenPrefix: string;
+  clientName: string | null;
+  lastUsedAt: string | null;
+  expiresAt: string | null;
+  revokedAt: string | null;
+  createdAt: string;
+  installations: { id: string; slug: string; name: string; status: InstallationStatus }[];
+}
+
+export type CallStatus = 'ok' | 'tool_error' | 'timeout' | 'denied' | 'upstream_error';
+
+export interface CallLog {
+  id: string;
+  grantId: string | null;
+  grantName: string | null;
+  installationId: string | null;
+  mcp: string;
+  tool: string;
+  status: CallStatus;
+  durationMs: number;
+  requestBytes: number;
+  responseBytes: number;
+  error: string | null;
+  createdAt: string;
+}
+
+export interface Usage {
+  days: number;
+  totals: { calls: number; errors: number; errorRate: number; p50Ms: number; p95Ms: number };
+  byDay: { day: string; calls: number; errors: number }[];
+  topTools: { mcp: string; tool: string; calls: number; errors: number }[];
+  byMcp: { mcp: string; calls: number; errors: number; avgMs: number }[];
+  installations: Partial<Record<InstallationStatus, number>>;
+  activeGrants: number;
+}
+
+export interface Session {
+  id: string;
+  ip: string | null;
+  userAgent: string | null;
+  createdAt: string;
+  lastSeenAt: string;
+}
+
+export interface AdminUser {
+  id: string;
+  email: string;
+  name: string;
+  role: Role;
+  emailVerifiedAt: string | null;
+  mfaEnabledAt: string | null;
+  suspendedAt: string | null;
+  createdAt: string;
+  installations: number;
+  grants: number;
+}
