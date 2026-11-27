@@ -2,7 +2,7 @@
 
 import Link from 'next/link';
 import { useMemo, useState } from 'react';
-import { BookOpen, Download, Globe, Package, Search } from 'lucide-react';
+import { BookOpen, Check, Download, Globe, Package, Search } from 'lucide-react';
 import { EmptyState, ErrorState } from '@/components/empty-state';
 import { PageHeader } from '@/components/page-header';
 import { Panel } from '@/components/panel';
@@ -14,9 +14,18 @@ import { Input } from '@/components/ui/input';
 import { Skeleton } from '@/components/ui/skeleton';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { formatDate, useApi } from '@/lib/hooks';
-import type { Template } from '@/lib/types';
+import { cn } from '@/lib/utils';
+import type { InstallationSummary, Template } from '@/lib/types';
 
-function TemplateCard({ t }: { t: Template }) {
+type Owned = 'all' | 'installed' | 'available';
+const OWNED_LABEL: Record<Owned, string> = { all: 'Todos', installed: 'Instalados', available: 'Não instalados' };
+
+/** Instalação do usuário que usa este template (mesmo id ou outra versão do mesmo slug). */
+function installedOf(installs: InstallationSummary[] | null | undefined, t: Template) {
+  return installs?.find((i) => i.template && (i.template.id === t.id || i.template.slug === t.slug)) ?? null;
+}
+
+function TemplateCard({ t, installed }: { t: Template; installed: InstallationSummary | null }) {
   const Icon = t.transport === 'stdio' ? Package : Globe;
   const required = t.configSchema.filter((c) => c.required).length;
   return (
@@ -27,7 +36,14 @@ function TemplateCard({ t }: { t: Template }) {
             <Icon className="h-4 w-4 text-[var(--title)]" aria-hidden="true" strokeWidth={1.75} />
           </span>
           <div className="min-w-0 flex-1">
-            <p className="truncate text-[14.5px] font-semibold text-[var(--title)]">{t.name}</p>
+            <p className="flex items-center gap-2 text-[14.5px] font-semibold text-[var(--title)]">
+              <span className="truncate">{t.name}</span>
+              {installed && (
+                <Badge variant="positive" className="shrink-0 gap-1">
+                  <Check className="h-3 w-3" aria-hidden="true" strokeWidth={2.5} /> Instalado
+                </Badge>
+              )}
+            </p>
             <p className="code-block truncate text-[11.5px] text-[var(--muted)]">{t.packageRef ?? t.url}</p>
           </div>
         </div>
@@ -45,9 +61,20 @@ function TemplateCard({ t }: { t: Template }) {
           <Download className="h-3.5 w-3.5" aria-hidden="true" /> {t.installCount}
           {t.author && <span className="ml-2 truncate">por {t.author.name}</span>}
         </span>
-        <Button asChild size="sm">
-          <Link href={`/installations/new?template=${t.id}`}>Instalar</Link>
-        </Button>
+        {installed ? (
+          <span className="flex gap-1.5">
+            <Button asChild size="sm" variant="ghost">
+              <Link href={`/installations/new?template=${t.id}`} title="Instalar de novo, com outra configuração">Outra</Link>
+            </Button>
+            <Button asChild size="sm" variant="outline">
+              <Link href={`/installations/${installed.id}`}>Abrir</Link>
+            </Button>
+          </span>
+        ) : (
+          <Button asChild size="sm">
+            <Link href={`/installations/new?template=${t.id}`}>Instalar</Link>
+          </Button>
+        )}
       </div>
     </Panel>
   );
@@ -58,18 +85,31 @@ const STATUS = { pending: ['warning', 'Em revisão'], approved: ['positive', 'Ap
 export default function CatalogPage() {
   const catalog = useApi<Template[]>('/catalog');
   const mine = useApi<Template[]>('/templates/mine');
+  const installs = useApi<InstallationSummary[]>('/installations');
+  const [owned, setOwned] = useState<Owned>('all');
   const [q, setQ] = useState('');
   const [kind, setKind] = useState<'all' | 'stdio' | 'remote'>('all');
   const [dialog, setDialog] = useState<{ base: Template | null } | null>(null);
 
+  const withInstall = useMemo(
+    () => (catalog.data ?? []).map((t) => ({ t, installed: installedOf(installs.data, t) })),
+    [catalog.data, installs.data],
+  );
+  const ownedCount = useMemo(() => {
+    const installed = withInstall.filter((x) => x.installed).length;
+    return { all: withInstall.length, installed, available: withInstall.length - installed };
+  }, [withInstall]);
+
   const list = useMemo(() => {
     const s = q.trim().toLowerCase();
-    return (catalog.data ?? []).filter(
-      (t) =>
+    return withInstall.filter(
+      ({ t, installed }) =>
+        (owned === 'all' || (owned === 'installed') === Boolean(installed)) &&
         (kind === 'all' || (kind === 'stdio' ? t.transport === 'stdio' : t.transport !== 'stdio')) &&
         (!s || `${t.name} ${t.slug} ${t.description} ${t.packageRef ?? ''}`.toLowerCase().includes(s)),
     );
-  }, [catalog.data, q, kind]);
+  }, [withInstall, q, kind, owned]);
+  const filtering = Boolean(q) || owned !== 'all' || kind !== 'all';
 
   return (
     <>
@@ -97,6 +137,23 @@ export default function CatalogPage() {
               <option value="stdio">Pacotes</option>
               <option value="remote">Remotos</option>
             </select>
+            <div role="radiogroup" aria-label="Filtrar por instalação" className="flex h-8 rounded-[var(--radius-control)] border border-[var(--border)] bg-white p-0.5">
+              {(Object.keys(OWNED_LABEL) as Owned[]).map((o) => (
+                <button
+                  key={o}
+                  type="button"
+                  role="radio"
+                  aria-checked={owned === o}
+                  onClick={() => setOwned(o)}
+                  className={cn(
+                    'cursor-pointer rounded-[calc(var(--radius-control)-2px)] px-2.5 text-[12.5px] font-medium transition-colors focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-[var(--focus-ring)]',
+                    owned === o ? 'bg-[var(--accent-soft)] text-[var(--accent-strong)]' : 'text-[var(--text)] hover:bg-[var(--surface-muted)]',
+                  )}
+                >
+                  {OWNED_LABEL[o]} <span className="tabular text-[var(--muted)]">{ownedCount[o]}</span>
+                </button>
+              ))}
+            </div>
           </div>
           {catalog.error && <ErrorState message={catalog.error} onRetry={catalog.reload} />}
           {catalog.loading && (
@@ -108,14 +165,20 @@ export default function CatalogPage() {
             <Panel>
               <EmptyState
                 icon={BookOpen}
-                title={q ? 'Nada encontrado' : 'Catálogo vazio'}
-                description={q ? 'Tente outro termo ou envie o MCP que você procura.' : 'Envie o primeiro MCP para começar.'}
-                action={q ? <Button variant="outline" onClick={() => setQ('')}>Limpar busca</Button> : <Button onClick={() => setDialog({ base: null })}>Enviar MCP</Button>}
+                title={filtering ? 'Nada encontrado' : 'Catálogo vazio'}
+                description={filtering ? 'Mude os filtros ou envie o MCP que você procura.' : 'Envie o primeiro MCP para começar.'}
+                action={
+                  filtering ? (
+                    <Button variant="outline" onClick={() => { setQ(''); setOwned('all'); setKind('all'); }}>Limpar filtros</Button>
+                  ) : (
+                    <Button onClick={() => setDialog({ base: null })}>Enviar MCP</Button>
+                  )
+                }
               />
             </Panel>
           )}
           <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-            {list.map((t) => <TemplateCard key={t.id} t={t} />)}
+            {list.map(({ t, installed }) => <TemplateCard key={t.id} t={t} installed={installed} />)}
           </div>
         </TabsContent>
 

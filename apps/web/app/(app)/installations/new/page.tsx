@@ -17,7 +17,7 @@ import { Input } from '@/components/ui/input';
 import { Skeleton } from '@/components/ui/skeleton';
 import { api, errorMessage, fieldErrors } from '@/lib/api';
 import { slugify, useApi } from '@/lib/hooks';
-import type { Template, UpstreamAuth } from '@/lib/types';
+import type { InstallationSummary, Template, UpstreamAuth } from '@/lib/types';
 import { cn } from '@/lib/utils';
 
 const EMPTY_OAUTH: OAuthClientValue = { clientId: '', clientSecret: '', scopes: '' };
@@ -46,6 +46,7 @@ function NewInstallation() {
   const router = useRouter();
   const params = useSearchParams();
   const catalog = useApi<Template[]>('/catalog');
+  const installs = useApi<InstallationSummary[]>('/installations');
   const [source, setSource] = useState<'template' | 'remote'>(params.get('source') === 'remote' ? 'remote' : 'template');
   const [query, setQuery] = useState('');
   const [templateId, setTemplateId] = useState<string | null>(params.get('template'));
@@ -152,6 +153,7 @@ function NewInstallation() {
                         {t.name}
                         {t.status === 'pending' && <Badge variant="warning">Em revisão</Badge>}
                         {t.upstreamAuth === 'oauth' && <Badge variant="outline">OAuth</Badge>}
+                        {installs.data?.some((i) => i.template && (i.template.id === t.id || i.template.slug === t.slug)) && <Badge variant="positive">Instalado</Badge>}
                       </span>
                       <span className="block truncate text-[12.5px] text-[var(--muted)]">{t.description || t.packageRef || t.url}</span>
                     </span>

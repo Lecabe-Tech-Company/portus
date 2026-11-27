@@ -1,20 +1,58 @@
 'use client';
 
 import Link from 'next/link';
-import { useEffect } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { toast } from 'react-toastify';
-import { Globe, Package, Plug } from 'lucide-react';
+import { Globe, Package, Plug, Search } from 'lucide-react';
 import { EmptyState, ErrorState } from '@/components/empty-state';
 import { PageHeader } from '@/components/page-header';
-import { Panel } from '@/components/panel';
-import { InstallationStatusBadge, TRANSPORT_LABEL } from '@/components/status';
+import { INSTALLATION_STATUS_LABEL, InstallationStatusBadge } from '@/components/status';
 import { Button } from '@/components/ui/button';
+import { Input } from '@/components/ui/input';
 import { Skeleton } from '@/components/ui/skeleton';
 import { relativeTime, useApi } from '@/lib/hooks';
-import type { InstallationSummary } from '@/lib/types';
+import { cn } from '@/lib/utils';
+import type { InstallationStatus, InstallationSummary } from '@/lib/types';
+
+/** Quantos cards entram por vez ao rolar. */
+const PAGE = 24;
+const FILTERS: (InstallationStatus | 'all')[] = ['all', 'ok', 'error', 'needs_auth', 'pending', 'disabled'];
+
+function McpTile({ i }: { i: InstallationSummary }) {
+  const Icon = i.transport === 'stdio' ? Package : Globe;
+  const failing = Boolean(i.lastError) && i.status !== 'ok';
+  return (
+    <Link
+      href={`/installations/${i.id}`}
+      className="flex h-full flex-col gap-3 rounded-[var(--radius-card)] border border-[var(--border)] bg-white p-4 transition-colors hover:border-[var(--accent)] focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-[var(--focus-ring)]"
+    >
+      <div className="flex items-start gap-3">
+        <span className="grid h-9 w-9 shrink-0 place-items-center rounded-lg bg-[var(--surface-muted)]">
+          <Icon className="h-4 w-4 text-[var(--title)]" aria-hidden="true" strokeWidth={1.75} />
+        </span>
+        <span className="min-w-0 flex-1">
+          <span className="block truncate text-[14px] font-medium text-[var(--title)]">{i.name}</span>
+          <span className="code-block block truncate text-[11.5px] text-[var(--muted)]">{i.slug}</span>
+        </span>
+        <InstallationStatusBadge status={i.status} />
+      </div>
+      <p className={cn('line-clamp-2 min-h-10 text-[12.5px] leading-5', failing ? 'text-[var(--danger)]' : 'code-block break-all text-[var(--muted)]')}>
+        {failing ? i.lastError : (i.template?.packageRef ?? i.url)}
+      </p>
+      <p className="mt-auto flex items-center justify-between text-[12px] text-[var(--muted)]">
+        <span className="tabular font-medium text-[var(--title)]">{i.toolCount} tools</span>
+        <span>atualizado {relativeTime(i.toolsRefreshedAt)}</span>
+      </p>
+    </Link>
+  );
+}
 
 export default function InstallationsPage() {
   const { data, error, loading, reload } = useApi<InstallationSummary[]>('/installations', { pollMs: 15000 });
+  const [q, setQ] = useState('');
+  const [status, setStatus] = useState<InstallationStatus | 'all'>('all');
+  const [shown, setShown] = useState(PAGE);
+  const sentinel = useRef<HTMLDivElement>(null);
 
   // Retorno do callback OAuth com erro (o provedor recusou ou o state expirou).
   useEffect(() => {
@@ -25,6 +63,35 @@ export default function InstallationsPage() {
     }
   }, []);
 
+  const counts = useMemo(() => {
+    const c: Partial<Record<InstallationStatus, number>> = {};
+    for (const i of data ?? []) c[i.status] = (c[i.status] ?? 0) + 1;
+    return c;
+  }, [data]);
+
+  const filtered = useMemo(() => {
+    const term = q.trim().toLowerCase();
+    return (data ?? []).filter(
+      (i) =>
+        (status === 'all' || i.status === status) &&
+        (!term || `${i.name} ${i.slug} ${i.template?.packageRef ?? ''} ${i.url ?? ''}`.toLowerCase().includes(term)),
+    );
+  }, [data, q, status]);
+
+  useEffect(() => setShown(PAGE), [q, status]);
+
+  // Infinite scroll: mais cards quando o fim da grade se aproxima da tela.
+  const hasMore = shown < filtered.length;
+  useEffect(() => {
+    const el = sentinel.current;
+    if (!el || !hasMore) return;
+    const io = new IntersectionObserver((entries) => {
+      if (entries[0]?.isIntersecting) setShown((n) => n + PAGE);
+    }, { rootMargin: '400px' });
+    io.observe(el);
+    return () => io.disconnect();
+  }, [hasMore, shown]);
+
   return (
     <>
       <PageHeader
@@ -33,61 +100,67 @@ export default function InstallationsPage() {
         action={{ label: 'Instalar MCP', href: '/installations/new' }}
       />
       {error && <ErrorState message={error} onRetry={reload} />}
-      {loading && <Skeleton className="h-56 w-full" />}
+      {loading && (
+        <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3 2xl:grid-cols-4">
+          {Array.from({ length: 6 }, (_, k) => (
+            <Skeleton key={k} className="h-36" />
+          ))}
+        </div>
+      )}
       {data && !data.length && (
-        <Panel>
-          <EmptyState
-            icon={Plug}
-            title="Nenhum MCP ainda"
-            description="Instale do catálogo ou conecte um MCP remoto por URL."
-            action={
-              <Button asChild>
-                <Link href="/installations/new">Instalar o primeiro</Link>
-              </Button>
-            }
-          />
-        </Panel>
+        <EmptyState
+          icon={Plug}
+          title="Nenhum MCP ainda"
+          description="Instale do catálogo ou conecte um MCP remoto por URL."
+          action={
+            <Button asChild>
+              <Link href="/installations/new">Instalar o primeiro</Link>
+            </Button>
+          }
+        />
       )}
       {data && data.length > 0 && (
-        <Panel>
-          <ul className="divide-y divide-[var(--border)]">
-            {data.map((i) => {
-              const Icon = i.transport === 'stdio' ? Package : Globe;
-              return (
+        <>
+          <div className="mb-4 flex flex-wrap items-center gap-2">
+            <div className="relative w-full sm:w-64">
+              <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-[var(--placeholder)]" aria-hidden="true" />
+              <Input type="search" aria-label="Buscar MCP" placeholder="Buscar por nome, slug ou pacote" className="pl-8" value={q} onChange={(e) => setQ(e.target.value)} />
+            </div>
+            <div role="radiogroup" aria-label="Filtrar por status" className="flex flex-wrap gap-1.5">
+              {FILTERS.filter((f) => f === 'all' || counts[f]).map((f) => (
+                <button
+                  key={f}
+                  type="button"
+                  role="radio"
+                  aria-checked={status === f}
+                  onClick={() => setStatus(f)}
+                  className={cn(
+                    'h-8 rounded-full border px-3 text-[12.5px] font-medium transition-colors focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-[var(--focus-ring)]',
+                    status === f
+                      ? 'border-[var(--accent)] bg-[var(--accent-soft)] text-[var(--accent-strong)]'
+                      : 'border-[var(--border)] bg-white text-[var(--text)] hover:bg-[var(--surface-muted)]',
+                  )}
+                >
+                  {f === 'all' ? 'Todos' : INSTALLATION_STATUS_LABEL[f]}{' '}
+                  <span className="tabular text-[var(--muted)]">{f === 'all' ? data.length : counts[f]}</span>
+                </button>
+              ))}
+            </div>
+          </div>
+
+          {filtered.length ? (
+            <ul className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3 2xl:grid-cols-4">
+              {filtered.slice(0, shown).map((i) => (
                 <li key={i.id}>
-                  <Link
-                    href={`/installations/${i.id}`}
-                    className="flex items-center gap-4 px-5 py-3.5 transition-colors hover:bg-[var(--surface-muted)] focus-visible:bg-[var(--surface-muted)] focus-visible:outline-none"
-                  >
-                    <span className="grid h-9 w-9 shrink-0 place-items-center rounded-lg border border-[var(--border)] bg-white">
-                      <Icon className="h-4 w-4 text-[var(--title)]" aria-hidden="true" strokeWidth={1.75} />
-                    </span>
-                    <span className="min-w-0 flex-1">
-                      <span className="flex items-center gap-2">
-                        <span className="truncate text-[14px] font-medium text-[var(--title)]">{i.name}</span>
-                        <span className="code-block text-[11.5px] text-[var(--muted)]">{i.slug}</span>
-                      </span>
-                      <span className="mt-0.5 block truncate text-[12.5px] text-[var(--muted)]">
-                        {i.lastError && i.status !== 'ok' ? (
-                          <span className="text-[var(--danger)]">{i.lastError}</span>
-                        ) : (
-                          <>
-                            {TRANSPORT_LABEL[i.transport]} · {i.template?.packageRef ?? i.url}
-                          </>
-                        )}
-                      </span>
-                    </span>
-                    <span className="hidden shrink-0 text-right text-[12px] text-[var(--muted)] sm:block">
-                      <span className="tabular block font-medium text-[var(--title)]">{i.toolCount} tools</span>
-                      atualizado {relativeTime(i.toolsRefreshedAt)}
-                    </span>
-                    <InstallationStatusBadge status={i.status} />
-                  </Link>
+                  <McpTile i={i} />
                 </li>
-              );
-            })}
-          </ul>
-        </Panel>
+              ))}
+            </ul>
+          ) : (
+            <p className="py-10 text-center text-[13px] text-[var(--muted)]">Nenhum MCP com esse filtro.</p>
+          )}
+          {hasMore && <div ref={sentinel} aria-hidden="true" className="h-10" />}
+        </>
       )}
     </>
   );

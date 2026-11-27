@@ -9,6 +9,10 @@ const installation: Record<InstallationStatus, { tone: StatusTone; label: string
   disabled: { tone: 'neutral', label: 'Desativado' },
 };
 
+export const INSTALLATION_STATUS_LABEL = Object.fromEntries(
+  Object.entries(installation).map(([k, v]) => [k, v.label]),
+) as Record<InstallationStatus, string>;
+
 export function InstallationStatusBadge({ status }: { status: InstallationStatus }) {
   const s = installation[status];
   return <StatusBadge tone={s.tone} label={s.label} />;
