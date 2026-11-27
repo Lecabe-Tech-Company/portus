@@ -5,15 +5,23 @@ services:
     ports: ["8080:80"]
 
   api:
-    environment:
+    environment: &localenv
       DATABASE_URL: postgresql://portus:portus@postgres:5432/portus
       REDIS_URL: redis://redis:6379
+      APP_URL: http://localhost:8080
+    depends_on:
+      postgres: { condition: service_healthy }
+      redis: { condition: service_healthy }
+
+  mcp:
+    environment: *localenv
     depends_on:
       postgres: { condition: service_healthy }
       redis: { condition: service_healthy }
 
   postgres:
     image: postgres:17-alpine
+    ports: ["127.0.0.1:5433:5432"]
     environment:
       POSTGRES_USER: portus
       POSTGRES_PASSWORD: portus

@@ -157,8 +157,8 @@ export async function callUpstreamTool(inst: LoadedInstallation, name: string, a
   if (inst.transport === 'stdio') {
     return runnerRpc<CallToolResult>(inst, 'tools/call', { name, arguments: args });
   }
-  const client = await remotePool.get(inst);
   try {
+    const client = await remotePool.get(inst);
     return (await client.callTool({ name, arguments: args }, undefined, { timeout: CALL_TIMEOUT_MS })) as CallToolResult;
   } catch (err) {
     if (err instanceof UnauthorizedError) throw new NeedsAuthError();
@@ -183,7 +183,7 @@ export async function refreshToolCache(installationId: string) {
     });
     return prisma.installation.update({ where: { id: installationId }, data: { status: 'ok', lastError: null } });
   } catch (err) {
-    const needsAuth = err instanceof NeedsAuthError;
+    const needsAuth = err instanceof NeedsAuthError || err instanceof UnauthorizedError;
     return prisma.installation.update({
       where: { id: installationId },
       data: {

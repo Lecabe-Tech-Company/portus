@@ -12,6 +12,7 @@
     "@portus/core": "^0.1.0",
     "@portus/shared": "^0.1.0",
     "express": "^5.2.1",
+    "ioredis": "^5.11.1",
     "zod": "^3.25.76"
   },
   "devDependencies": {

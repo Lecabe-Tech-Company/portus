@@ -67,14 +67,14 @@ export function workDir(installId: string) {
  * - FS: /usr e /etc somente leitura, /tmp efêmero, /work = diretório da instalação.
  * - Env: só o que vier em spec.env (nada do runner vaza).
  */
-export function spawnJailed(spec: JailSpec): ChildProcess {
+export function jailArgs(spec: JailSpec): string[] {
   if (spec.uid < JAIL_UID_MIN || spec.uid > JAIL_UID_MAX) throw new Error('uid fora da faixa');
   const dir = workDir(spec.installId);
   mkdirSync(dir, { recursive: true, mode: 0o700 });
   chownSync(dir, spec.uid, spec.uid);
 
   const env = { HOME: '/work', PATH: JAIL_PATH, ...spec.env };
-  const nsArgs = [
+  return [
     '--mode', 'o',
     '--quiet',
     '--disable_clone_newnet',
@@ -105,6 +105,10 @@ export function spawnJailed(spec: JailSpec): ChildProcess {
     spec.command,
     ...spec.args,
   ];
+}
+
+export function spawnJailed(spec: JailSpec): ChildProcess {
+  const nsArgs = jailArgs(spec);
   // env vazio: nada do runner (ex. RUNNER_SHARED_SECRET) chega ao nsjail nem ao jail.
   return spawn(NSJAIL_BIN, nsArgs, { stdio: ['pipe', 'pipe', 'pipe'], env: {} });
 }

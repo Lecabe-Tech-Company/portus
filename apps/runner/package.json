@@ -9,6 +9,7 @@
     "selftest": "node dist/selftest.js"
   },
   "dependencies": {
+    "@modelcontextprotocol/sdk": "^1.32.2",
     "@portus/shared": "^0.1.0",
     "express": "^5.2.1"
   },

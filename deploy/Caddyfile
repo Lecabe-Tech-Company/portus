@@ -25,6 +25,12 @@
 		reverse_proxy api:3001
 	}
 
+	# Authorization server OAuth do hub (apps/mcp).
+	@oauth path /.well-known/oauth-authorization-server* /.well-known/oauth-protected-resource* /authorize /token /register /revoke
+	handle @oauth {
+		reverse_proxy mcp:3002
+	}
+
 	@mcp path /mcp /mcp/*
 	handle @mcp {
 		# Streamable HTTP/SSE: sem buffer.

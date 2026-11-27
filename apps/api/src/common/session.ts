@@ -9,7 +9,7 @@ import {
 } from '@nestjs/common';
 import { Reflector } from '@nestjs/core';
 import type { Request, Response } from 'express';
-import { prisma, randomToken, sha256, type User } from '@portus/core';
+import { env, prisma, randomToken, sha256, type User } from '@portus/core';
 
 export const SESSION_COOKIE = 'portus_session';
 const SESSION_DAYS = 30;
@@ -32,7 +32,7 @@ export async function createSession(req: Request, res: Response, user: User, mfa
   });
   res.cookie(SESSION_COOKIE, token, {
     httpOnly: true,
-    secure: process.env.NODE_ENV === 'production',
+    secure: env.appUrl.startsWith('https://'),
     sameSite: 'lax',
     path: '/',
     maxAge: ttl,

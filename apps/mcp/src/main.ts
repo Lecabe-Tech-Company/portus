@@ -1,7 +1,18 @@
 import express from 'express';
+import { Redis } from 'ioredis';
+import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/streamableHttp.js';
+import { mcpAuthRouter, getOAuthProtectedResourceMetadataUrl } from '@modelcontextprotocol/sdk/server/auth/router.js';
+import { requireBearerAuth } from '@modelcontextprotocol/sdk/server/auth/middleware/bearerAuth.js';
 import { healthReport } from '@portus/shared';
+import { env } from '@portus/core';
+import { buildHubServer } from './hub';
+import { PortusOAuthProvider } from './oauth-provider';
 
-const RUNNER_URL = process.env.RUNNER_URL ?? 'http://runner:3003';
+const redis = new Redis(env.redisUrl, { maxRetriesPerRequest: 2 });
+const provider = new PortusOAuthProvider(redis);
+const issuer = new URL(env.appUrl);
+const mcpUrl = new URL('/mcp', env.appUrl);
+
 const app = express();
 app.disable('x-powered-by');
 app.set('trust proxy', 'loopback, uniquelocal');
@@ -9,17 +20,65 @@ app.set('trust proxy', 'loopback, uniquelocal');
 app.get('/mcp/health', async (_req, res) => {
   let runner: { ok: boolean; error?: string };
   try {
-    const r = await fetch(`${RUNNER_URL}/health`, { signal: AbortSignal.timeout(3000) });
+    const r = await fetch(`${env.runnerUrl}/health`, { signal: AbortSignal.timeout(3000) });
     runner = r.ok ? { ok: true } : { ok: false, error: `HTTP ${r.status}` };
   } catch (err) {
     runner = { ok: false, error: err instanceof Error ? err.message : String(err) };
   }
-  const report = healthReport('mcp', { runner });
+  const report = healthReport('mcp', {
+    runner,
+    redis: await redis.ping().then(
+      () => ({ ok: true }),
+      (err: Error) => ({ ok: false, error: err.message }),
+    ),
+  });
   res.status(report.status === 'ok' ? 200 : 503).json(report);
 });
 
-// Endpoint MCP do hub (list_mcp_tools / call_mcp_tool) entra na fase 3 (SPEC §8).
+// Authorization server OAuth 2.1 (SPEC §8.2): /authorize, /token, /register, /revoke e metadados .well-known.
+app.use(
+  mcpAuthRouter({
+    provider,
+    issuerUrl: issuer,
+    baseUrl: issuer,
+    resourceServerUrl: mcpUrl,
+    resourceName: 'Portus',
+    serviceDocumentationUrl: new URL('/docs', env.appUrl),
+    scopesSupported: [],
+    clientRegistrationOptions: { clientSecretExpirySeconds: 0 },
+  }),
+);
+
+const bearer = requireBearerAuth({
+  verifier: provider,
+  resourceMetadataUrl: getOAuthProtectedResourceMetadataUrl(mcpUrl),
+});
+
+// Endpoint do hub: Streamable HTTP sem sessão (cada request cria server + transport).
+app.post('/mcp', express.json({ limit: '4mb' }), bearer, async (req, res) => {
+  const extra = req.auth?.extra as { grantId: string; userId: string };
+  const server = buildHubServer({ grantId: extra.grantId, userId: extra.userId });
+  const transport = new StreamableHTTPServerTransport({ sessionIdGenerator: undefined, enableJsonResponse: true });
+  res.on('close', () => {
+    void transport.close();
+    void server.close();
+  });
+  try {
+    await server.connect(transport);
+    await transport.handleRequest(req, res, req.body);
+  } catch (err) {
+    console.error('mcp request', err);
+    if (!res.headersSent) res.status(500).json({ jsonrpc: '2.0', error: { code: -32603, message: 'Erro interno' }, id: null });
+  }
+});
+
+// Modo stateless: sem stream GET nem DELETE de sessão.
+const notAllowed: express.RequestHandler = (_req, res) => {
+  res.status(405).set('Allow', 'POST').json({ jsonrpc: '2.0', error: { code: -32000, message: 'Método não permitido' }, id: null });
+};
+app.get('/mcp', notAllowed);
+app.delete('/mcp', notAllowed);
 
 const port = Number(process.env.PORT ?? 3002);
-const server = app.listen(port, '0.0.0.0', () => console.log(`mcp listening on ${port}`));
-process.on('SIGTERM', () => server.close(() => process.exit(0)));
+const httpServer = app.listen(port, '0.0.0.0', () => console.log(`mcp listening on ${port}`));
+process.on('SIGTERM', () => httpServer.close(() => process.exit(0)));

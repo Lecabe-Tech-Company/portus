@@ -18,6 +18,7 @@ RUN apt-get update \
  && rm -rf /var/lib/apt/lists/*
 COPY package.json package-lock.json ./
 COPY packages/shared/package.json packages/shared/
+COPY packages/core/package.json packages/core/
 COPY apps/api/package.json apps/api/
 COPY apps/mcp/package.json apps/mcp/
 COPY apps/runner/package.json apps/runner/
@@ -27,13 +28,13 @@ RUN npm ci --include=dev --no-audit --no-fund
 # ---------------------------------------------------------------- build
 FROM deps AS build
 COPY . .
-RUN npx -w @portus/api prisma generate && npm run build
+RUN npx -w @portus/core prisma generate && npm run build
 
 # ---------------------------------------------------------------- prod-deps (sem dev)
 FROM deps AS prod-deps
 RUN npm prune --omit=dev --no-audit --no-fund
-COPY apps/api/prisma apps/api/prisma
-RUN npx -w @portus/api prisma generate
+COPY packages/core/prisma packages/core/prisma
+RUN npx -w @portus/core prisma generate
 
 # ---------------------------------------------------------------- runtime comum dos serviços Node
 FROM base AS node-runtime
@@ -42,16 +43,18 @@ COPY --from=prod-deps /repo/node_modules ./node_modules
 COPY --from=build /repo/package.json ./
 COPY --from=build /repo/packages/shared/package.json packages/shared/
 COPY --from=build /repo/packages/shared/dist packages/shared/dist
+COPY --from=build /repo/packages/core/package.json packages/core/
+COPY --from=build /repo/packages/core/dist packages/core/dist
+COPY --from=build /repo/packages/core/prisma packages/core/prisma
 
 # ---------------------------------------------------------------- api
 FROM node-runtime AS api
 COPY --from=build /repo/apps/api/package.json apps/api/
-COPY --from=build /repo/apps/api/prisma apps/api/prisma
 COPY --from=build /repo/apps/api/dist apps/api/dist
 WORKDIR /repo/apps/api
 USER node
 EXPOSE 3001
-CMD ["sh", "-c", "npx prisma migrate deploy && exec node dist/main.js"]
+CMD ["sh", "-c", "npx prisma migrate deploy --schema ../../packages/core/prisma/schema.prisma && exec node dist/main.js"]
 
 # ---------------------------------------------------------------- mcp
 FROM node-runtime AS mcp

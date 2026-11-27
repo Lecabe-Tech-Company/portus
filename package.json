@@ -7,7 +7,7 @@
     "apps/*"
   ],
   "scripts": {
-    "build": "npm run build -w @portus/shared && npm run build -w @portus/api -w @portus/mcp -w @portus/runner -w @portus/web",
+    "build": "npm run build -w @portus/shared -w @portus/core && npm run build -w @portus/api -w @portus/mcp -w @portus/runner -w @portus/web",
     "typecheck": "npm run typecheck --workspaces --if-present",
     "local:up": "docker compose -f docker-compose.yml -f docker-compose.local.yml up --build -d",
     "local:down": "docker compose -f docker-compose.yml -f docker-compose.local.yml down"

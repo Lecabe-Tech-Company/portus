@@ -36,19 +36,30 @@ services:
       DATABASE_URL: ${DATABASE_URL:?}
       REDIS_URL: ${REDIS_URL:?}
       APP_URL: ${APP_URL:-https://portus.lecabe.com.br}
+      ENCRYPTION_KEY: ${ENCRYPTION_KEY:?}
+      RUNNER_URL: http://runner:3003
+      RUNNER_SHARED_SECRET: ${RUNNER_SHARED_SECRET:?}
+      RESEND_API_KEY: ${RESEND_API_KEY:-}
+      MAIL_FROM: ${MAIL_FROM:-Portus <no-reply@lecabe.com.br>}
+      ADMIN_EMAILS: ${ADMIN_EMAILS:-}
     healthcheck:
       test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3001/api/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
       interval: 15s
       timeout: 5s
       retries: 10
       start_period: 30s
-    networks: [edge]
+    # sandbox: a api também fala com o runner (atualizar tools, parar processos).
+    networks: [edge, sandbox]
     restart: unless-stopped
 
   mcp:
     build: { context: ., target: mcp }
     expose: ["3002"]
     environment:
+      DATABASE_URL: ${DATABASE_URL:?}
+      REDIS_URL: ${REDIS_URL:?}
+      APP_URL: ${APP_URL:-https://portus.lecabe.com.br}
+      ENCRYPTION_KEY: ${ENCRYPTION_KEY:?}
       RUNNER_URL: http://runner:3003
       RUNNER_SHARED_SECRET: ${RUNNER_SHARED_SECRET:?}
     depends_on:
