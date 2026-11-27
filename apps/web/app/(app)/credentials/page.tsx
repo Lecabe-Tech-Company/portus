@@ -243,7 +243,7 @@ export default function CredentialsPage() {
       )}
 
       <Panel className="mt-5">
-        <PanelHead title="Conectar sem token (OAuth)" description="Clientes com OAuth abrem o Portus para você escolher os MCPs na tela de consentimento." />
+        <PanelHead title="Conectar sem token (OAuth)" description="Clientes com OAuth abrem o Plugway para você escolher os MCPs na tela de consentimento." />
         <div className="p-5">
           <ClientSnippets initial="claude" />
         </div>

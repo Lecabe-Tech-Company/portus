@@ -6,7 +6,7 @@ services:
 
   api:
     environment: &localenv
-      DATABASE_URL: postgresql://portus:portus@postgres:5432/portus
+      DATABASE_URL: postgresql://plugway:plugway@postgres:5432/plugway
       REDIS_URL: redis://redis:6379
       APP_URL: http://localhost:8080
     depends_on:
@@ -23,11 +23,11 @@ services:
     image: postgres:17-alpine
     ports: ["127.0.0.1:5433:5432"]
     environment:
-      POSTGRES_USER: portus
-      POSTGRES_PASSWORD: portus
-      POSTGRES_DB: portus
+      POSTGRES_USER: plugway
+      POSTGRES_PASSWORD: plugway
+      POSTGRES_DB: plugway
     healthcheck:
-      test: ["CMD", "pg_isready", "-U", "portus"]
+      test: ["CMD", "pg_isready", "-U", "plugway"]
       interval: 5s
       retries: 10
     networks: [edge]

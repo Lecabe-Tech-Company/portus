@@ -78,7 +78,7 @@ function Consent() {
       </FormField>
       <p className="flex items-start gap-2 text-[12.5px] text-[var(--muted)]">
         <ShieldCheck className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[var(--positive)]" aria-hidden="true" />
-        O cliente recebe um token de 1 hora, renovável. Seus segredos dos MCPs nunca saem do Portus.
+        O cliente recebe um token de 1 hora, renovável. Seus segredos dos MCPs nunca saem do Plugway.
       </p>
       <div className="flex justify-end gap-2">
         <Button variant="outline" size="lg" onClick={() => decide('deny')} loading={busy === 'deny'} disabled={Boolean(busy)}>Negar</Button>

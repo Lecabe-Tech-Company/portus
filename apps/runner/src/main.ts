@@ -1,6 +1,6 @@
 import { timingSafeEqual } from 'node:crypto';
 import express from 'express';
-import { healthReport } from '@portus/shared';
+import { healthReport } from '@plugway/shared';
 import { spawnJailed, cgroupReady, JAIL_UID_MIN, JAIL_UID_MAX } from './jail';
 import { CALL_TIMEOUT_MS, StdioPool, type StdioSpec } from './pool';
 

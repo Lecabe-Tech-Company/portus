@@ -17,33 +17,33 @@ const LABEL: Record<ClientId, string> = {
 };
 
 export function mcpEndpoint() {
-  if (typeof window === 'undefined') return 'https://portus.lecabe.com.br/mcp';
+  if (typeof window === 'undefined') return 'https://plugway.lecabe.com.br/mcp';
   return `${window.location.origin}/mcp`;
 }
 
 function snippet(client: ClientId, url: string, token?: string) {
-  const t = token ?? 'prt_SEU_TOKEN';
+  const t = token ?? 'plw_SEU_TOKEN';
   switch (client) {
     case 'claude-code':
       return token
-        ? `claude mcp add --transport http portus ${url} \\\n  --header "Authorization: Bearer ${t}"`
-        : `claude mcp add --transport http portus ${url}\n# Depois rode /mcp no Claude Code e autorize no navegador (OAuth).`;
+        ? `claude mcp add --transport http plugway ${url} \\\n  --header "Authorization: Bearer ${t}"`
+        : `claude mcp add --transport http plugway ${url}\n# Depois rode /mcp no Claude Code e autorize no navegador (OAuth).`;
     case 'claude':
-      return `Configurações → Conectores → Adicionar conector personalizado\n\nNome: Portus\nURL:  ${url}\n\nO Claude abre o Portus para você escolher quais MCPs liberar (OAuth).`;
+      return `Configurações → Conectores → Adicionar conector personalizado\n\nNome: Plugway\nURL:  ${url}\n\nO Claude abre o Plugway para você escolher quais MCPs liberar (OAuth).`;
     case 'cursor':
       return JSON.stringify(
-        { mcpServers: { portus: token ? { url, headers: { Authorization: `Bearer ${t}` } } : { url } } },
+        { mcpServers: { plugway: token ? { url, headers: { Authorization: `Bearer ${t}` } } : { url } } },
         null,
         2,
       );
     case 'vscode':
       return JSON.stringify(
-        { servers: { portus: { type: 'http', url, ...(token ? { headers: { Authorization: `Bearer ${t}` } } : {}) } } },
+        { servers: { plugway: { type: 'http', url, ...(token ? { headers: { Authorization: `Bearer ${t}` } } : {}) } } },
         null,
         2,
       );
     case 'codex':
-      return `# ~/.codex/config.toml\n[mcp_servers.portus]\nurl = "${url}"\nbearer_token_env_var = "PORTUS_TOKEN"\n\n# no shell:\nexport PORTUS_TOKEN=${t}`;
+      return `# ~/.codex/config.toml\n[mcp_servers.plugway]\nurl = "${url}"\nbearer_token_env_var = "PLUGWAY_TOKEN"\n\n# no shell:\nexport PLUGWAY_TOKEN=${t}`;
     case 'other':
       return `Transporte: Streamable HTTP\nURL:        ${url}\nHeader:     Authorization: Bearer ${t}\n\nSem suporte a HTTP? Use a ponte stdio:\nnpx -y mcp-remote ${url} --header "Authorization: Bearer ${t}"`;
   }
@@ -57,7 +57,7 @@ const FILE_HINT: Partial<Record<ClientId, string>> = {
 /** "Um comando, todo cliente": instruções de conexão por cliente. */
 export function ClientSnippets({ token, initial = 'claude-code', className }: { token?: string; initial?: ClientId; className?: string }) {
   const [client, setClient] = useState<ClientId>(initial);
-  const [url, setUrl] = useState('https://portus.lecabe.com.br/mcp');
+  const [url, setUrl] = useState('https://plugway.lecabe.com.br/mcp');
   useEffect(() => setUrl(mcpEndpoint()), []);
   return (
     <div className={className}>

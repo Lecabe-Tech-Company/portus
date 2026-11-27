@@ -85,7 +85,7 @@ function OAuthClientDialog({ t, onClose, onDone }: { t: Template; onClose: () =>
             <DialogTitle>App OAuth de {t.name}</DialogTitle>
             <DialogDescription>
               Usado por todos que instalarem este MCP sem trazer o próprio client. Cadastre no provedor a URL de callback{' '}
-              <code className="code-block">/api/oauth/upstream/callback</code> do Portus.
+              <code className="code-block">/api/oauth/upstream/callback</code> do Plugway.
             </DialogDescription>
           </div>
         </DialogHeader>
@@ -155,7 +155,7 @@ function Templates() {
               )}
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <span className="text-[12px] text-[var(--placeholder)]">
-                  {t.author ? `${t.author.name} · ${t.author.email ?? ''}` : 'Portus'} · {formatDate(t.createdAt)}
+                  {t.author ? `${t.author.name} · ${t.author.email ?? ''}` : 'Plugway'} · {formatDate(t.createdAt)}
                 </span>
                 <span className="flex gap-2">
                   {t.upstreamAuth === 'oauth' && <Button size="sm" variant="outline" onClick={() => setOauth(t)}>App OAuth</Button>}

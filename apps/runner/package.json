@@ -1,5 +1,5 @@
 {
-  "name": "@portus/runner",
+  "name": "@plugway/runner",
   "version": "0.1.0",
   "private": true,
   "scripts": {
@@ -10,7 +10,7 @@
   },
   "dependencies": {
     "@modelcontextprotocol/sdk": "^1.32.2",
-    "@portus/shared": "^0.1.0",
+    "@plugway/shared": "^0.1.0",
     "express": "^5.2.1"
   },
   "devDependencies": {

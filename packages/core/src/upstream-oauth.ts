@@ -36,7 +36,7 @@ export function verifyUpstreamState(state: string): { installationId: string; us
 }
 
 /**
- * OAuth upstream (SPEC §9.2): o Portus é cliente OAuth do MCP remoto em nome do usuário.
+ * OAuth upstream (SPEC §9.2): o Plugway é cliente OAuth do MCP remoto em nome do usuário.
  * Tokens, registro DCR e code verifier ficam cifrados em UpstreamOAuthToken.
  */
 export class InstallationOAuthProvider implements OAuthClientProvider {
@@ -59,7 +59,7 @@ export class InstallationOAuthProvider implements OAuthClientProvider {
 
   get clientMetadata(): OAuthClientMetadata {
     return {
-      client_name: 'Portus',
+      client_name: 'Plugway',
       client_uri: env.appUrl,
       redirect_uris: [this.redirectUrl],
       grant_types: ['authorization_code', 'refresh_token'],

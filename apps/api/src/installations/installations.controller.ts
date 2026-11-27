@@ -1,7 +1,7 @@
 import { Body, Controller, Delete, Get, HttpCode, Param, ParseUUIDPipe, Patch, Post, Query, Req, Res } from '@nestjs/common';
 import type { Response } from 'express';
 import { z } from 'zod';
-import { env, type User } from '@portus/core';
+import { env, type User } from '@plugway/core';
 import { CurrentUser, Public, readSession, type AuthedRequest } from '../common/session';
 import { ZodPipe } from '../common/zod';
 import { InstallationsService, type CreateInstallation } from './installations.service';

@@ -3,13 +3,13 @@ import { Redis } from 'ioredis';
 import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/streamableHttp.js';
 import { mcpAuthRouter, getOAuthProtectedResourceMetadataUrl } from '@modelcontextprotocol/sdk/server/auth/router.js';
 import { requireBearerAuth } from '@modelcontextprotocol/sdk/server/auth/middleware/bearerAuth.js';
-import { healthReport } from '@portus/shared';
-import { env } from '@portus/core';
+import { healthReport } from '@plugway/shared';
+import { env } from '@plugway/core';
 import { buildHubServer } from './hub';
-import { PortusOAuthProvider } from './oauth-provider';
+import { PlugwayOAuthProvider } from './oauth-provider';
 
 const redis = new Redis(env.redisUrl, { maxRetriesPerRequest: 2 });
-const provider = new PortusOAuthProvider(redis);
+const provider = new PlugwayOAuthProvider(redis);
 const issuer = new URL(env.appUrl);
 const mcpUrl = new URL('/mcp', env.appUrl);
 
@@ -42,7 +42,7 @@ app.use(
     issuerUrl: issuer,
     baseUrl: issuer,
     resourceServerUrl: mcpUrl,
-    resourceName: 'Portus',
+    resourceName: 'Plugway',
     serviceDocumentationUrl: new URL('/docs', env.appUrl),
     scopesSupported: [],
     clientRegistrationOptions: { clientSecretExpirySeconds: 0 },

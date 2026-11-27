@@ -1,6 +1,6 @@
 import { BadRequestException, Body, Controller, Delete, Get, HttpCode, NotFoundException, Param, ParseUUIDPipe, Patch, Post } from '@nestjs/common';
 import { z } from 'zod';
-import { newAccessToken, prisma, type Prisma, type User } from '@portus/core';
+import { newAccessToken, prisma, type Prisma, type User } from '@plugway/core';
 import { CurrentUser } from '../common/session';
 import { ZodPipe } from '../common/zod';
 

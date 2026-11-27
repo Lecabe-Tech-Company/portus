@@ -1,5 +1,5 @@
 # Resource "App" do Coolify. Postgres e Redis são resources separados (ver DEPLOY.md).
-# Só o serviço `gateway` recebe domínio no Coolify: https://portus.lecabe.com.br
+# Só o serviço `gateway` recebe domínio no Coolify: https://plugway.lecabe.com.br
 
 services:
   gateway:
@@ -35,12 +35,12 @@ services:
     environment:
       DATABASE_URL: ${DATABASE_URL:?}
       REDIS_URL: ${REDIS_URL:?}
-      APP_URL: ${APP_URL:-https://portus.lecabe.com.br}
+      APP_URL: ${APP_URL:-https://plugway.lecabe.com.br}
       ENCRYPTION_KEY: ${ENCRYPTION_KEY:?}
       RUNNER_URL: http://runner:3003
       RUNNER_SHARED_SECRET: ${RUNNER_SHARED_SECRET:?}
       RESEND_API_KEY: ${RESEND_API_KEY:-}
-      MAIL_FROM: ${MAIL_FROM:-Portus <no-reply@lecabe.com.br>}
+      MAIL_FROM: ${MAIL_FROM:-Plugway <no-reply@lecabe.com.br>}
       ADMIN_EMAILS: ${ADMIN_EMAILS:-}
     healthcheck:
       test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3001/api/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
@@ -58,7 +58,7 @@ services:
     environment:
       DATABASE_URL: ${DATABASE_URL:?}
       REDIS_URL: ${REDIS_URL:?}
-      APP_URL: ${APP_URL:-https://portus.lecabe.com.br}
+      APP_URL: ${APP_URL:-https://plugway.lecabe.com.br}
       ENCRYPTION_KEY: ${ENCRYPTION_KEY:?}
       RUNNER_URL: http://runner:3003
       RUNNER_SHARED_SECRET: ${RUNNER_SHARED_SECRET:?}
@@ -90,7 +90,7 @@ services:
       - seccomp=unconfined
       - apparmor=unconfined
     volumes:
-      - runner-installs:/var/lib/portus/inst
+      - runner-installs:/var/lib/plugway/inst
     healthcheck:
       test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3003/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
       interval: 15s

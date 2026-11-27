@@ -10,7 +10,7 @@ import {
   type IssuedCode,
   type PendingAuthorization,
   type User,
-} from '@portus/core';
+} from '@plugway/core';
 import { CurrentUser } from '../common/session';
 import { RedisService } from '../common/redis.service';
 import { ZodPipe } from '../common/zod';
@@ -21,7 +21,7 @@ const approveSchema = z.object({
   name: z.string().trim().min(1).max(80).optional(),
 });
 
-/** Tela de consentimento do OAuth do Portus (SPEC §8.2). O AS em apps/mcp cria o pedido e troca o code. */
+/** Tela de consentimento do OAuth do Plugway (SPEC §8.2). O AS em apps/mcp cria o pedido e troca o code. */
 @Controller('oauth/requests')
 export class ConsentController {
   constructor(private readonly redis: RedisService) {}

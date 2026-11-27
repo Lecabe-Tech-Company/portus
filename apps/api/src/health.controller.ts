@@ -1,7 +1,7 @@
 import { Controller, Get, HttpCode, Res } from '@nestjs/common';
 import type { Response } from 'express';
-import { healthReport } from '@portus/shared';
-import { prisma } from '@portus/core';
+import { healthReport } from '@plugway/shared';
+import { prisma } from '@plugway/core';
 import { Public } from './common/session';
 import { RedisService } from './common/redis.service';
 

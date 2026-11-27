@@ -1,6 +1,6 @@
 import { BadRequestException, Body, Controller, Get, HttpCode, NotFoundException, Param, ParseUUIDPipe, Patch, Post, Query } from '@nestjs/common';
 import { z } from 'zod';
-import { encrypt, prisma, stopStdio, type TemplateStatus, type User } from '@portus/core';
+import { encrypt, prisma, stopStdio, type TemplateStatus, type User } from '@plugway/core';
 import { AdminOnly, CurrentUser } from '../common/session';
 import { ZodPipe } from '../common/zod';
 import { publicTemplate, templateSelect } from '../catalog/catalog.controller';

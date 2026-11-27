@@ -1,5 +1,5 @@
 {
-  "name": "@portus/shared",
+  "name": "@plugway/shared",
   "version": "0.1.0",
   "private": true,
   "type": "commonjs",

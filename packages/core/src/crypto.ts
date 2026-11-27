@@ -50,9 +50,9 @@ export function safeEqual(a: string, b: string): boolean {
   return ba.length === bb.length && timingSafeEqual(ba, bb);
 }
 
-/** Token de credencial: prt_<43 chars>. Guardado só como SHA-256 (RN-05). */
+/** Token de credencial: plw_<43 chars>. Guardado só como SHA-256 (RN-05). */
 export function newAccessToken(kind: 'token' | 'oauth' | 'refresh' = 'token') {
-  const prefix = kind === 'token' ? 'prt_' : kind === 'oauth' ? 'prt_oa_' : 'prt_rt_';
+  const prefix = kind === 'token' ? 'plw_' : kind === 'oauth' ? 'plw_oa_' : 'plw_rt_';
   const token = prefix + randomToken(32);
   return { token, hash: sha256(token), display: token.slice(0, prefix.length + 6) };
 }

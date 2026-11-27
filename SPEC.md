@@ -1,6 +1,6 @@
-# SPEC — Portus
+# SPEC — Plugway
 
-> **Produto:** Portus (`https://portus.lecabe.com.br`) — SaaS público que agrega servidores MCP de cada usuário e os expõe a agentes por um único endpoint MCP com duas tools.
+> **Produto:** Plugway (`https://plugway.lecabe.com.br`) — SaaS público que agrega servidores MCP de cada usuário e os expõe a agentes por um único endpoint MCP com duas tools.
 > **Versão:** 0.1.0 · **Data:** 2026-11-27 · **Estado:** rascunho para revisão do dono
 > **Modelo de desenvolvimento:** Spec Driven Development — este documento é a fonte da verdade.
 > Divergência entre código e SPEC: **o código está errado**, ou a SPEC é atualizada primeiro (com registro em §14).
@@ -32,7 +32,7 @@
 
 Agentes (Claude, Cursor, etc.) sofrem com contexto inflado quando dezenas de MCPs são conectados direto: cada tool de cada servidor entra no prompt.
 
-O Portus resolve isso. O usuário instala seus MCPs **uma vez** no hub e conecta o agente a **um único endpoint** (`https://portus.lecabe.com.br/mcp`) que expõe só duas tools:
+O Plugway resolve isso. O usuário instala seus MCPs **uma vez** no hub e conecta o agente a **um único endpoint** (`https://plugway.lecabe.com.br/mcp`) que expõe só duas tools:
 
 - `list_mcp_tools` — descoberta progressiva dos MCPs e tools liberados;
 - `call_mcp_tool` — executa uma tool de um MCP liberado.
@@ -127,7 +127,7 @@ AccessGrant 1──* CallLog
 `installationId`, `accessToken`, `refreshToken` (cifrados), `expiresAt`, `clientRegistration` (DCR, cifrado).
 
 **AccessGrant**
-`id`, `userId`, `type` (`token`|`oauth`), `name`, `tokenPrefix` (`prt_xxxx`, para exibição), `tokenHash` (SHA-256), `oauthClientId`, `lastUsedAt`, `expiresAt`, `revokedAt`, `createdAt`.
+`id`, `userId`, `type` (`token`|`oauth`), `name`, `tokenPrefix` (`plw_xxxx`, para exibição), `tokenHash` (SHA-256), `oauthClientId`, `lastUsedAt`, `expiresAt`, `revokedAt`, `createdAt`.
 
 **AccessGrantInstallation**
 `grantId`, `installationId`, `allowedTools` (JSON, `null` = todas; v1 sempre `null`).
@@ -148,7 +148,7 @@ AccessGrant 1──* CallLog
 - **CU-07 Moderar template (admin).** Ver comando, pacote, versão, autor → aprovar ou rejeitar com nota. Aprovado `private` fica visível só para o autor.
 - **CU-08 Nova versão de template.** Nova submissão com `supersedesId` → após aprovação, instalações do template antigo mostram "nova versão disponível"; o usuário migra manualmente.
 - **CU-09 Atualizar cache de tools.** Botão "Atualizar", notificação `tools/list_changed` ou job a cada 24h.
-- **CU-10 Criar token.** Nome, validade opcional, instalações liberadas → token `prt_...` exibido uma vez.
+- **CU-10 Criar token.** Nome, validade opcional, instalações liberadas → token `plw_...` exibido uma vez.
 - **CU-11 Conectar agente via OAuth.** Cliente MCP faz DCR + PKCE no hub → usuário loga (com MFA) → tela de consentimento lista instalações para marcar → cria `AccessGrant type=oauth`.
 - **CU-12 Gerenciar credenciais.** Lista única de tokens e grants OAuth: editar escopo, revogar, ver último uso.
 - **CU-13 Ver logs.** Lista filtrável de `CallLog` por credencial, instalação, status, período.
@@ -163,7 +163,7 @@ AccessGrant 1──* CallLog
 - **RN-02** Todo template stdio fixa versão exata. `latest`, ranges e refs de branch são rejeitados na submissão.
 - **RN-03** Template nunca guarda valores de campos `secret`. Compartilhar publica só a estrutura.
 - **RN-04** Slug de instalação: `^[a-z0-9-]{2,40}$`, único por usuário.
-- **RN-05** Token: 32 bytes aleatórios, prefixo `prt_`, guardado só como SHA-256. Exibido uma vez.
+- **RN-05** Token: 32 bytes aleatórios, prefixo `plw_`, guardado só como SHA-256. Exibido uma vez.
 - **RN-06** Credencial só alcança instalações do próprio dono e do seu escopo. Fora disso: erro `denied`, logado.
 - **RN-07** Excluir uma instalação remove-a de todos os escopos.
 - **RN-08** Segredos e tokens upstream: AES-256-GCM, chave mestra em `ENCRYPTION_KEY` (env). Nunca retornados pela API após gravados.
@@ -177,11 +177,11 @@ AccessGrant 1──* CallLog
 
 ## 8. Interface MCP do hub
 
-Endpoint: `POST/GET https://portus.lecabe.com.br/mcp` — Streamable HTTP.
+Endpoint: `POST/GET https://plugway.lecabe.com.br/mcp` — Streamable HTTP.
 
 Autenticação (qualquer uma):
 
-- `Authorization: Bearer prt_...` (token manual);
+- `Authorization: Bearer plw_...` (token manual);
 - OAuth 2.1 com o hub como authorization server: metadata em `/.well-known/oauth-authorization-server` e `/.well-known/oauth-protected-resource`, DCR, PKCE obrigatório.
 
 `instructions` do servidor: explica que o agente deve chamar `list_mcp_tools` primeiro e depois `call_mcp_tool`.
@@ -269,7 +269,7 @@ Três resources:
 3. **Redis** — resource gerenciado.
 
 ```
-                 https://portus.lecabe.com.br
+                 https://plugway.lecabe.com.br
                         │
                  ┌──────▼──────┐
                  │ gateway     │ Caddy :80  (único serviço com domínio)
@@ -346,7 +346,7 @@ Três resources:
 | ADR-11 | Log sem payload, 30 dias | Payload pode carregar dados de terceiros. |
 | ADR-12 | Sem cobrança na v1 | Decisão do dono. |
 | ADR-13 | Stack do Time Tracking | Reuso e familiaridade. |
-| ADR-14 | Nome Portus, domínio `portus.lecabe.com.br`, prefixo de token `prt_` | Padrão latino dos produtos Lecabe (Pretium, Scripta). |
+| ADR-14 | Nome Plugway, domínio `plugway.lecabe.com.br`, prefixo de token `plw_` (OAuth: `plw_oa_`, refresh: `plw_rt_`, client: `plwc_`) | "Portus" colidia com o Portus Gateway (gateway MCP em Rust) e o Portus da SUSE. Plugway = "o caminho por onde tudo se pluga"; sem conflito de software encontrado em nov/2026. |
 | ADR-16 | Jobs com `@nestjs/schedule` em vez de BullMQ | Volume da v1 não justifica fila; um processo a menos. |
 | ADR-17 | OAuth upstream: app do usuário > app do template > DCR | Cobre provedores sem DCR sem depender do admin. |
 | ADR-18 | DCR do hub (`POST /register`) roteado só em POST no Caddy | `GET /register` é a página de cadastro do web. |

@@ -58,6 +58,6 @@ export function verifyTotp(secretB32: string, code: string, now = Date.now()) {
 }
 
 export function totpUri(secretB32: string, email: string) {
-  const label = encodeURIComponent(`Portus:${email}`);
-  return `otpauth://totp/${label}?secret=${secretB32}&issuer=Portus&algorithm=SHA1&digits=6&period=30`;
+  const label = encodeURIComponent(`Plugway:${email}`);
+  return `otpauth://totp/${label}?secret=${secretB32}&issuer=Plugway&algorithm=SHA1&digits=6&period=30`;
 }

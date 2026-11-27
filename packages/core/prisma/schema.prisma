@@ -1,4 +1,4 @@
-// Modelo de domínio do Portus (SPEC §5).
+// Modelo de domínio do Plugway (SPEC §5).
 generator client {
   provider = "prisma-client-js"
 }
@@ -208,7 +208,7 @@ model AccessGrant {
   user             User      @relation(fields: [userId], references: [id], onDelete: Cascade)
   type             GrantType
   name             String
-  /// Início do token para exibição (prt_ab12…).
+  /// Início do token para exibição (plw_ab12…).
   tokenPrefix      String
   /// SHA-256 do token manual ou do access token OAuth atual.
   tokenHash        String    @unique
@@ -239,7 +239,7 @@ model AccessGrantInstallation {
   @@id([grantId, installationId])
 }
 
-/// Clientes OAuth registrados no Portus via Dynamic Client Registration.
+/// Clientes OAuth registrados no Plugway via Dynamic Client Registration.
 model OAuthClient {
   clientId     String   @id
   /// JSON completo do registro (OAuthClientInformationFull).

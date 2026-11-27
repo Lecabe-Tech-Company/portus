@@ -20,7 +20,7 @@ async function request<T>(method: Method, path: string, body?: unknown): Promise
     credentials: 'same-origin',
     headers: {
       // CSRF (SPEC §9.3): a api só aceita mutações com este header.
-      'X-Requested-With': 'portus',
+      'X-Requested-With': 'plugway',
       ...(body !== undefined ? { 'content-type': 'application/json' } : {}),
     },
     body: body !== undefined ? JSON.stringify(body) : undefined,
@@ -44,7 +44,7 @@ export const api = {
 };
 
 export function errorMessage(err: unknown) {
-  return err instanceof ApiError ? err.message : 'Não foi possível conectar ao Portus. Tente de novo.';
+  return err instanceof ApiError ? err.message : 'Não foi possível conectar ao Plugway. Tente de novo.';
 }
 
 export function fieldErrors(err: unknown): Record<string, string> {

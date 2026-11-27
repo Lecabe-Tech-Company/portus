@@ -46,7 +46,7 @@ export function AgentTerminal() {
           <i className="h-2.5 w-2.5 rounded-full bg-white/15" />
           <i className="h-2.5 w-2.5 rounded-full bg-white/15" />
         </span>
-        <span className="code-block text-[11px] text-white/45">agente → portus.lecabe.com.br/mcp</span>
+        <span className="code-block text-[11px] text-white/45">agente → plugway.lecabe.com.br/mcp</span>
         <span className="inline-flex items-center gap-1 text-[11px] text-emerald-300">
           <span className="h-1.5 w-1.5 rounded-full bg-emerald-300" aria-hidden="true" /> conectado
         </span>
@@ -74,7 +74,7 @@ export function AgentTerminal() {
 
 export function InstallationMockup() {
   return (
-    <Frame url="portus.lecabe.com.br/installations/github">
+    <Frame url="plugway.lecabe.com.br/installations/github">
       <div className="flex items-center gap-3 border-b border-[var(--border)] px-5 py-4">
         <span className="grid h-9 w-9 place-items-center rounded-lg bg-[var(--surface-muted)]">
           <Package className="h-4 w-4 text-[var(--title)]" aria-hidden="true" />
@@ -115,12 +115,12 @@ export function InstallationMockup() {
 
 export function CredentialsMockup() {
   return (
-    <Frame url="portus.lecabe.com.br/credentials">
+    <Frame url="plugway.lecabe.com.br/credentials">
       <div className="divide-y divide-[var(--border)]">
         {[
-          { name: 'Claude Code · notebook', prefix: 'prt_9fK2aQ…', mcps: ['github', 'postgres', 'sentry'], type: 'Token', used: 'há 2 min' },
-          { name: 'Claude', prefix: 'prt_oa_X1p…', mcps: ['notion', 'gmail'], type: 'OAuth', used: 'há 1 h' },
-          { name: 'Cursor · CI', prefix: 'prt_Lm0wB…', mcps: ['github'], type: 'Token', used: 'ontem' },
+          { name: 'Claude Code · notebook', prefix: 'plw_9fK2aQ…', mcps: ['github', 'postgres', 'sentry'], type: 'Token', used: 'há 2 min' },
+          { name: 'Claude', prefix: 'plw_oa_X1p…', mcps: ['notion', 'gmail'], type: 'OAuth', used: 'há 1 h' },
+          { name: 'Cursor · CI', prefix: 'plw_Lm0wB…', mcps: ['github'], type: 'Token', used: 'ontem' },
         ].map((g) => (
           <div key={g.name} className="flex items-center gap-3 px-5 py-3.5">
             <span className="grid h-8 w-8 shrink-0 place-items-center rounded-full bg-[var(--accent-soft)] text-[var(--accent-strong)]">
@@ -151,7 +151,7 @@ export function CredentialsMockup() {
 
 export function OAuthMockup() {
   return (
-    <Frame url="portus.lecabe.com.br/installations/linear">
+    <Frame url="plugway.lecabe.com.br/installations/linear">
       <div className="px-5 py-5">
         <div className="flex items-center justify-between">
           <p className="text-[14px] font-semibold text-[var(--title)]">Linear</p>
@@ -227,7 +227,7 @@ export function SandboxMockup() {
     <div className="grid gap-2.5 sm:grid-cols-2">
       {[
         [ShieldCheck, 'Sandbox nsjail', 'Cada MCP de pacote roda isolado, com uid próprio, FS somente leitura e limites de memória, PIDs e CPU.'],
-        [Lock, 'Rede bloqueada para dentro', 'Os processos só saem para a internet pública. Rede interna, metadata de nuvem e o próprio Portus ficam fora.'],
+        [Lock, 'Rede bloqueada para dentro', 'Os processos só saem para a internet pública. Rede interna, metadata de nuvem e o próprio Plugway ficam fora.'],
         [KeyRound, 'Segredos cifrados', 'Tokens, headers e variáveis ficam cifrados com AES-256-GCM e nunca voltam para a tela.'],
         [Package, 'Versões fixadas e revisadas', 'Todo pacote do catálogo tem versão exata e passa por aprovação antes de rodar.'],
       ].map(([Icon, t, d]) => {

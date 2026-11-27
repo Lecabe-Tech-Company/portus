@@ -1,5 +1,5 @@
 import { Controller, Get, Query } from '@nestjs/common';
-import { prisma, type CallStatus, type Prisma, type User } from '@portus/core';
+import { prisma, type CallStatus, type Prisma, type User } from '@plugway/core';
 import { CurrentUser } from '../common/session';
 
 const STATUSES: CallStatus[] = ['ok', 'tool_error', 'timeout', 'denied', 'upstream_error'];

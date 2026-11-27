@@ -9,7 +9,7 @@ const geistSans = Geist({ subsets: ['latin'], variable: '--font-geist-sans', dis
 const geistMono = Geist_Mono({ subsets: ['latin'], variable: '--font-geist-mono', display: 'swap' });
 
 export const metadata: Metadata = {
-  title: { default: 'Portus · Todos os seus MCPs num endpoint só', template: '%s · Portus' },
+  title: { default: 'Plugway · Todos os seus MCPs num endpoint só', template: '%s · Plugway' },
   description:
     'Instale MCPs de npm, PyPI, GitHub ou remotos, libere por credencial e conecte qualquer agente com duas tools: list_mcp_tools e call_mcp_tool.',
   icons: { icon: '/icon.svg' },

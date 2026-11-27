@@ -8,5 +8,5 @@ export default {
   output: 'standalone',
   outputFileTracingRoot: root,
   poweredByHeader: false,
-  transpilePackages: ['@portus/shared'],
+  transpilePackages: ['@plugway/shared'],
 };

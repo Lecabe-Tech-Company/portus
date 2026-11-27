@@ -20,7 +20,7 @@ import {
   type InstallationConfig,
   type Prisma,
   type User,
-} from '@portus/core';
+} from '@plugway/core';
 
 const UID_MIN = 20000;
 const UID_MAX = 29899; // 29900+ reservado ao selftest/healthcheck do runner

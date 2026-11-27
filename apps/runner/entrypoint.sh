@@ -6,31 +6,31 @@ set -eu
 UIDS="20000-29999"
 
 apply_v4() {
-  iptables -N PORTUS_JAIL 2>/dev/null || iptables -F PORTUS_JAIL
+  iptables -N PLUGWAY_JAIL 2>/dev/null || iptables -F PLUGWAY_JAIL
   # DNS embutido do Docker (127.0.0.11, porta aleatória via NAT).
-  iptables -A PORTUS_JAIL -d 127.0.0.11/32 -j RETURN
+  iptables -A PLUGWAY_JAIL -d 127.0.0.11/32 -j RETURN
   for net in 0.0.0.0/8 10.0.0.0/8 100.64.0.0/10 127.0.0.0/8 169.254.0.0/16 172.16.0.0/12 192.168.0.0/16 224.0.0.0/4 240.0.0.0/4; do
-    iptables -A PORTUS_JAIL -d "$net" -j REJECT
+    iptables -A PLUGWAY_JAIL -d "$net" -j REJECT
   done
-  iptables -C OUTPUT -m owner --uid-owner "$UIDS" -j PORTUS_JAIL 2>/dev/null \
-    || iptables -I OUTPUT 1 -m owner --uid-owner "$UIDS" -j PORTUS_JAIL
+  iptables -C OUTPUT -m owner --uid-owner "$UIDS" -j PLUGWAY_JAIL 2>/dev/null \
+    || iptables -I OUTPUT 1 -m owner --uid-owner "$UIDS" -j PLUGWAY_JAIL
 }
 
 apply_v6() {
-  ip6tables -N PORTUS_JAIL 2>/dev/null || ip6tables -F PORTUS_JAIL
+  ip6tables -N PLUGWAY_JAIL 2>/dev/null || ip6tables -F PLUGWAY_JAIL
   for net in ::1/128 ::/128 ::ffff:0:0/96 fc00::/7 fe80::/10 ff00::/8; do
-    ip6tables -A PORTUS_JAIL -d "$net" -j REJECT
+    ip6tables -A PLUGWAY_JAIL -d "$net" -j REJECT
   done
-  ip6tables -C OUTPUT -m owner --uid-owner "$UIDS" -j PORTUS_JAIL 2>/dev/null \
-    || ip6tables -I OUTPUT 1 -m owner --uid-owner "$UIDS" -j PORTUS_JAIL
+  ip6tables -C OUTPUT -m owner --uid-owner "$UIDS" -j PLUGWAY_JAIL 2>/dev/null \
+    || ip6tables -I OUTPUT 1 -m owner --uid-owner "$UIDS" -j PLUGWAY_JAIL
 }
 
 apply_extra() {
   # CIDRs extras, ex. o IP público do próprio host (painel do Coolify, SSH, portas publicadas).
   for net in $(echo "${RUNNER_DENY_EXTRA:-}" | tr ',' ' '); do
     case "$net" in
-      *:*) ip6tables -A PORTUS_JAIL -d "$net" -j REJECT ;;
-      *) iptables -A PORTUS_JAIL -d "$net" -j REJECT ;;
+      *:*) ip6tables -A PLUGWAY_JAIL -d "$net" -j REJECT ;;
+      *) iptables -A PLUGWAY_JAIL -d "$net" -j REJECT ;;
     esac
   done
 }

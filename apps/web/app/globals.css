@@ -28,7 +28,7 @@
 }
 
 /*
- * Tokens globais. Paleta Portus: violeta #6D5EF5 (ação), ciano #22D3EE (destaque em fundo escuro),
+ * Tokens globais. Paleta Plugway: violeta #6D5EF5 (ação), ciano #22D3EE (destaque em fundo escuro),
  * vermelho #C2410C/#B42318 (perigo/atenção). Mesma geometria do Time Tracking.
  * A interface é neutra; a cor aparece só em ação, estado ativo e dado.
  */
@@ -232,7 +232,7 @@ button, input, select, textarea { font: inherit; }
   50% { transform: translateY(-8px); }
 }
 
-/* ---------- Portus: superfícies escuras (hero da landing, painel do login) ---------- */
+/* ---------- Plugway: superfícies escuras (hero da landing, painel do login) ---------- */
 .ink {
   --ink: #0B0A1A;
   background: var(--ink);

@@ -11,9 +11,9 @@ import {
   refreshToolCache,
   type CachedTool,
   type CallStatus,
-} from '@portus/core';
+} from '@plugway/core';
 
-export const INSTRUCTIONS = `Portus é um hub de MCPs. Em vez de expor centenas de tools, ele expõe duas:
+export const INSTRUCTIONS = `Plugway é um hub de MCPs. Em vez de expor centenas de tools, ele expõe duas:
 1. list_mcp_tools: descubra o que está disponível. Sem argumentos, lista os MCPs liberados para esta credencial com o nome e um resumo de cada tool. Com "mcp", devolve o schema completo das tools daquele MCP (filtre com "tool" ou "query").
 2. call_mcp_tool: executa uma tool de um MCP: { mcp, tool, arguments }.
 Fluxo recomendado: list_mcp_tools() -> list_mcp_tools({ mcp }) para ler o inputSchema -> call_mcp_tool.`;
@@ -64,7 +64,7 @@ function matches(t: CachedTool, q: string) {
 }
 
 export function buildHubServer(ctx: { grantId: string; userId: string }) {
-  const server = new McpServer({ name: 'portus', version: '0.1.0' }, { instructions: INSTRUCTIONS });
+  const server = new McpServer({ name: 'plugway', version: '0.1.0' }, { instructions: INSTRUCTIONS });
 
   server.registerTool(
     'list_mcp_tools',
@@ -82,7 +82,7 @@ export function buildHubServer(ctx: { grantId: string; userId: string }) {
     },
     async ({ mcp, tool, query }) => {
       const entries = await scope(ctx.grantId);
-      if (!entries.length) return fail('Nenhum MCP liberado para esta credencial. Edite o escopo em Credenciais no Portus.');
+      if (!entries.length) return fail('Nenhum MCP liberado para esta credencial. Edite o escopo em Credenciais no Plugway.');
 
       if (!mcp) {
         return json({
@@ -148,7 +148,7 @@ export function buildHubServer(ctx: { grantId: string; userId: string }) {
       }
       if (entry.status === 'disabled') {
         await log('denied', 0, 'desativado');
-        return fail(`MCP "${mcp}" está desativado no Portus.`);
+        return fail(`MCP "${mcp}" está desativado no Plugway.`);
       }
       if (entry.status === 'needs_auth') {
         await log('upstream_error', 0, 'needs_auth');

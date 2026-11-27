@@ -65,7 +65,7 @@ export class StdioPool {
       stderr.push(d.toString());
       if (stderr.length > 50) stderr.shift();
     });
-    const client = new Client({ name: 'portus-runner', version: '0.1.0' });
+    const client = new Client({ name: 'plugway-runner', version: '0.1.0' });
     const entry: Entry = { client, fingerprint, stderr, timer: setTimeout(() => undefined, 0) };
     client.onclose = () => {
       if (this.entries.get(id) === entry) {

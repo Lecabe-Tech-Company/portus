@@ -116,7 +116,7 @@ function OAuthPanel({ inst, reload }: { inst: InstallationDetail; reload: () => 
         description={
           o.connected
             ? `Conectado${o.expiresAt ? ` · token renova sozinho (expira ${formatDate(o.expiresAt)})` : ''}`
-            : 'Autorize o Portus a acessar sua conta neste provedor.'
+            : 'Autorize o Plugway a acessar sua conta neste provedor.'
         }
       >
         {o.connected ? (
@@ -150,7 +150,7 @@ function OAuthPanel({ inst, reload }: { inst: InstallationDetail; reload: () => 
             <span className="text-[var(--muted)]">
               Client:{' '}
               <span className="text-[var(--title)]">
-                {o.clientId ? <code className="code-block">{o.clientId}</code> : o.templateClient ? 'app OAuth do Portus' : 'registro dinâmico (DCR)'}
+                {o.clientId ? <code className="code-block">{o.clientId}</code> : o.templateClient ? 'app OAuth do Plugway' : 'registro dinâmico (DCR)'}
               </span>
               {o.scopes && <> · escopos <code className="code-block text-[var(--title)]">{o.scopes}</code></>}
             </span>

@@ -1,4 +1,4 @@
-export const APP_NAME = 'Portus';
+export const APP_NAME = 'Plugway';
 
 export type HealthStatus = 'ok' | 'degraded' | 'down';
 

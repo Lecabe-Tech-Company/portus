@@ -17,7 +17,7 @@ export function useCallbackUrl(fromApi?: string) {
 
 /**
  * Client OAuth próprio (opcional). Necessário para provedores sem registro dinâmico (DCR),
- * como GitHub e Google: o usuário cria um app OAuth lá com a URL de callback do Portus.
+ * como GitHub e Google: o usuário cria um app OAuth lá com a URL de callback do Plugway.
  */
 export function OAuthClientFields({
   value,
@@ -42,8 +42,8 @@ export function OAuthClientFields({
       <div className="rounded-[var(--radius-control)] border border-[var(--border)] bg-[var(--surface-footer)] p-3.5 text-[12.5px] leading-5 text-[var(--text)]">
         <p>
           {templateClient
-            ? 'Este MCP já tem um app OAuth configurado pelo Portus. Preencha abaixo só se quiser usar o seu.'
-            : 'Se o provedor aceitar registro dinâmico (DCR), deixe em branco: o Portus se registra sozinho. GitHub, Google e outros exigem um app OAuth seu.'}
+            ? 'Este MCP já tem um app OAuth configurado pelo Plugway. Preencha abaixo só se quiser usar o seu.'
+            : 'Se o provedor aceitar registro dinâmico (DCR), deixe em branco: o Plugway se registra sozinho. GitHub, Google e outros exigem um app OAuth seu.'}
         </p>
         <p className="mt-2 font-medium text-[var(--title)]">URL de callback para cadastrar no provedor</p>
         <div className="mt-1 flex items-center gap-2">

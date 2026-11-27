@@ -12,7 +12,7 @@ import { InstallationOAuthProvider } from './upstream-oauth';
 
 export const CALL_TIMEOUT_MS = 60_000;
 const IDLE_MS = 10 * 60_000;
-const CLIENT_INFO = { name: 'portus', version: '0.1.0' };
+const CLIENT_INFO = { name: 'plugway', version: '0.1.0' };
 
 export type CachedTool = Pick<Tool, 'name' | 'description' | 'inputSchema' | 'annotations'>;
 export type LoadedInstallation = Installation & { template: Template | null };

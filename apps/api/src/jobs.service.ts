@@ -1,6 +1,6 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { Cron, CronExpression } from '@nestjs/schedule';
-import { prisma, refreshToolCache } from '@portus/core';
+import { prisma, refreshToolCache } from '@plugway/core';
 import { RedisService } from './common/redis.service';
 
 const LOG_RETENTION_DAYS = 30;

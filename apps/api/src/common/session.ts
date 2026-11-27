@@ -9,9 +9,9 @@ import {
 } from '@nestjs/common';
 import { Reflector } from '@nestjs/core';
 import type { Request, Response } from 'express';
-import { env, prisma, randomToken, sha256, type User } from '@portus/core';
+import { env, prisma, randomToken, sha256, type User } from '@plugway/core';
 
-export const SESSION_COOKIE = 'portus_session';
+export const SESSION_COOKIE = 'plugway_session';
 const SESSION_DAYS = 30;
 const PENDING_MFA_MIN = 10;
 
@@ -54,9 +54,9 @@ export function clearSessionCookie(res: Response) {
   res.clearCookie(SESSION_COOKIE, { path: '/' });
 }
 
-const PUBLIC = 'portus:public';
-const ALLOW_PENDING_MFA = 'portus:pendingMfa';
-const ADMIN = 'portus:admin';
+const PUBLIC = 'plugway:public';
+const ALLOW_PENDING_MFA = 'plugway:pendingMfa';
+const ADMIN = 'plugway:admin';
 /** Rota sem login. */
 export const Public = () => SetMetadata(PUBLIC, true);
 /** Rota acessível com login aguardando MFA. */

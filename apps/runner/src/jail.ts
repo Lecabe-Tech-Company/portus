@@ -7,7 +7,7 @@ export const JAIL_UID_MIN = 20000;
 export const JAIL_UID_MAX = 29999;
 const INSIDE_UID = 1000;
 
-export const INSTALL_ROOT = process.env.RUNNER_INSTALL_ROOT ?? '/var/lib/portus/inst';
+export const INSTALL_ROOT = process.env.RUNNER_INSTALL_ROOT ?? '/var/lib/plugway/inst';
 const JAIL_PATH = '/usr/local/bin:/usr/bin:/bin';
 export const NSJAIL_BIN = '/usr/local/bin/nsjail';
 
@@ -80,7 +80,7 @@ export function jailArgs(spec: JailSpec): string[] {
     '--disable_clone_newnet',
     '--user', `${INSIDE_UID}:${spec.uid}:1`,
     '--group', `${INSIDE_UID}:${spec.uid}:1`,
-    '--hostname', 'portus-jail',
+    '--hostname', 'plugway-jail',
     '--cwd', '/work',
     '--time_limit', String(spec.timeLimitSec ?? 0),
     '--rlimit_as', 'inf',

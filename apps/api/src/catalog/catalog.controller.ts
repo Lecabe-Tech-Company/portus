@@ -8,7 +8,7 @@ import {
   validatePackageRef,
   type Prisma,
   type User,
-} from '@portus/core';
+} from '@plugway/core';
 import { CurrentUser } from '../common/session';
 import { ZodPipe } from '../common/zod';
 

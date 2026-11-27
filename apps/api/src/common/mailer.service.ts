@@ -5,7 +5,7 @@ import { Resend } from 'resend';
 export class MailerService {
   private readonly log = new Logger('Mailer');
   private readonly resend = process.env.RESEND_API_KEY ? new Resend(process.env.RESEND_API_KEY) : null;
-  private readonly from = process.env.MAIL_FROM ?? 'Portus <portus@lecabe.com.br>';
+  private readonly from = process.env.MAIL_FROM ?? 'Plugway <plugway@lecabe.com.br>';
 
   async send(to: string, subject: string, text: string, html: string) {
     if (!this.resend) {
@@ -19,7 +19,7 @@ export class MailerService {
 
   async sendAction(to: string, subject: string, intro: string, cta: string, url: string) {
     const html = `<!doctype html><html><body style="font-family:system-ui,sans-serif;color:#27272a;padding:24px">
-<h2 style="color:#6D5EF5;margin:0 0 16px">Portus</h2>
+<h2 style="color:#6D5EF5;margin:0 0 16px">Plugway</h2>
 <p>${intro}</p>
 <p><a href="${url}" style="display:inline-block;background:#6D5EF5;color:#fff;padding:10px 16px;border-radius:8px;text-decoration:none">${cta}</a></p>
 <p style="color:#71717a;font-size:13px">Se o botão não funcionar, copie este link: ${url}</p>

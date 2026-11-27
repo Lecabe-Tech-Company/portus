@@ -35,7 +35,7 @@ import { AuthProvider, useAuth } from '@/lib/auth';
 import type { Me } from '@/lib/types';
 import { cn } from '@/lib/utils';
 
-const STORAGE_KEY = 'portus-sidebar-collapsed';
+const STORAGE_KEY = 'plugway-sidebar-collapsed';
 
 type NavItem = { href: string; label: string; icon: LucideIcon };
 type NavGroup = { label?: string; items: NavItem[] };

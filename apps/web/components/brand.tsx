@@ -1,7 +1,7 @@
 import Link from 'next/link';
 import { cn } from '@/lib/utils';
 
-/** Marca do Portus: um porto onde várias rotas chegam a um ponto só. */
+/** Marca do Plugway: um porto onde várias rotas chegam a um ponto só. */
 export function LogoMark({ className }: { className?: string }) {
   return (
     <svg viewBox="0 0 32 32" aria-hidden="true" className={cn('h-7 w-7', className)}>
@@ -18,7 +18,7 @@ export function Logo({ tone = 'dark', href = '/', className }: { tone?: 'dark' |
     <span className={cn('inline-flex items-center gap-2', className)}>
       <LogoMark />
       <span className={cn('text-[17px] font-semibold tracking-[-0.02em]', tone === 'light' ? 'text-white' : 'text-[var(--title)]')}>
-        Portus
+        Plugway
       </span>
     </span>
   );

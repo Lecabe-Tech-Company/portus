@@ -122,7 +122,7 @@ function npxToolsList(): Promise<[boolean, string]> {
       params: {
         protocolVersion: '2025-06-18',
         capabilities: {},
-        clientInfo: { name: 'portus-selftest', version: '0' },
+        clientInfo: { name: 'plugway-selftest', version: '0' },
       },
     });
   });

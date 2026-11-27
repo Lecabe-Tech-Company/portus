@@ -92,7 +92,7 @@ export default function LoginPage() {
       description="Entre para gerenciar seus MCPs e credenciais."
       footer={
         <>
-          Novo no Portus?{' '}
+          Novo no Plugway?{' '}
           <Link href="/register" className="font-medium text-[var(--accent)] hover:underline">
             Criar conta
           </Link>

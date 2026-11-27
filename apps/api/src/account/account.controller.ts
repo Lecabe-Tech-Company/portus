@@ -2,7 +2,7 @@ import { Body, Controller, Delete, Get, HttpCode, Patch, Res, UnauthorizedExcept
 import type { Response } from 'express';
 import * as argon2 from 'argon2';
 import { z } from 'zod';
-import { prisma, stopStdio, remotePool, type User } from '@portus/core';
+import { prisma, stopStdio, remotePool, type User } from '@plugway/core';
 import { CurrentUser, clearSessionCookie } from '../common/session';
 import { ZodPipe } from '../common/zod';
 import { publicUser } from '../auth/auth.service';
@@ -44,7 +44,7 @@ export class AccountController {
       prisma.template.findMany({ where: { authorId: user.id } }),
       prisma.callLog.findMany({ where: { userId: user.id }, orderBy: { createdAt: 'desc' } }),
     ]);
-    res.setHeader('Content-Disposition', `attachment; filename="portus-export-${new Date().toISOString().slice(0, 10)}.json"`);
+    res.setHeader('Content-Disposition', `attachment; filename="plugway-export-${new Date().toISOString().slice(0, 10)}.json"`);
     return {
       exportedAt: new Date(),
       user: publicUser(user),

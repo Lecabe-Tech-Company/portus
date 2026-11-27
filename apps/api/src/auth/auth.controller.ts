@@ -1,7 +1,7 @@
 import { Body, Controller, Get, HttpCode, Post, Req, Res, UnauthorizedException } from '@nestjs/common';
 import type { Request, Response } from 'express';
 import { z } from 'zod';
-import { prisma, sha256, type User } from '@portus/core';
+import { prisma, sha256, type User } from '@plugway/core';
 import { ZodPipe } from '../common/zod';
 import {
   CurrentUser,

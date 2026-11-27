@@ -54,7 +54,7 @@ function MfaForm() {
 
 export default function MfaPage() {
   return (
-    <AuthLayout title="Verificação em duas etapas" description="Abra seu app autenticador e digite o código do Portus.">
+    <AuthLayout title="Verificação em duas etapas" description="Abra seu app autenticador e digite o código do Plugway.">
       <Suspense>
         <MfaForm />
       </Suspense>

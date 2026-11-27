@@ -10,7 +10,7 @@ import {
   sha256,
   type AuthTokenType,
   type User,
-} from '@portus/core';
+} from '@plugway/core';
 import { MailerService } from '../common/mailer.service';
 import { RedisService } from '../common/redis.service';
 import { newTotpSecret, totpUri, verifyTotp } from './totp';
@@ -92,8 +92,8 @@ export class AuthService {
     const token = await this.issueToken(user.id, 'verify_email', VERIFY_HOURS);
     await this.mailer.sendAction(
       user.email,
-      'Confirme seu email no Portus',
-      `Olá, ${user.name}. Confirme seu email para ativar sua conta no Portus.`,
+      'Confirme seu email no Plugway',
+      `Olá, ${user.name}. Confirme seu email para ativar sua conta no Plugway.`,
       'Confirmar email',
       `${env.appUrl}/verify-email?token=${token}`,
     );
@@ -188,7 +188,7 @@ export class AuthService {
     const token = await this.issueToken(user.id, 'reset_password', RESET_HOURS);
     await this.mailer.sendAction(
       user.email,
-      'Redefinir sua senha do Portus',
+      'Redefinir sua senha do Plugway',
       'Recebemos um pedido para redefinir a senha da sua conta.',
       'Redefinir senha',
       `${env.appUrl}/reset-password?token=${token}`,

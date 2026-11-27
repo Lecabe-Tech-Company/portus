@@ -1,5 +1,5 @@
 # syntax=docker/dockerfile:1.7
-# Um Dockerfile para todos os serviços do Portus. O docker-compose.yml escolhe o serviço pelo `target`:
+# Um Dockerfile para todos os serviços do Plugway. O docker-compose.yml escolhe o serviço pelo `target`:
 #   web · api · mcp · runner · gateway
 
 ARG NODE_IMAGE=node:24-bookworm-slim
@@ -28,13 +28,13 @@ RUN npm ci --include=dev --no-audit --no-fund
 # ---------------------------------------------------------------- build
 FROM deps AS build
 COPY . .
-RUN npx -w @portus/core prisma generate && npm run build
+RUN npx -w @plugway/core prisma generate && npm run build
 
 # ---------------------------------------------------------------- prod-deps (sem dev)
 FROM deps AS prod-deps
 RUN npm prune --omit=dev --no-audit --no-fund
 COPY packages/core/prisma packages/core/prisma
-RUN npx -w @portus/core prisma generate
+RUN npx -w @plugway/core prisma generate
 
 # ---------------------------------------------------------------- runtime comum dos serviços Node
 FROM base AS node-runtime
@@ -88,7 +88,7 @@ COPY --from=ghcr.io/astral-sh/uv:0.6.14 /uv /uvx /usr/local/bin/
 COPY --from=build /repo/apps/runner/package.json apps/runner/
 COPY --from=build /repo/apps/runner/dist apps/runner/dist
 COPY --chmod=755 apps/runner/entrypoint.sh /usr/local/bin/runner-entrypoint
-RUN mkdir -p /var/lib/portus/inst && chmod 711 /var/lib/portus/inst
+RUN mkdir -p /var/lib/plugway/inst && chmod 711 /var/lib/plugway/inst
 WORKDIR /repo/apps/runner
 # Roda como root: precisa criar namespaces, mapear uids e aplicar iptables.
 # Os processos de MCP rodam sem privilégio dentro do nsjail (uids 20000-29999).

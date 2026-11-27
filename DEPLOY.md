@@ -1,6 +1,6 @@
-# Deploy — Portus no Coolify
+# Deploy — Plugway no Coolify
 
-> Fonte da verdade: [SPEC.md](./SPEC.md) §10.
+> Fonte da verdade: [SPEC.md](./SPEC.md) §10. Passo a passo detalhado: [docs/COOLIFY.md](./docs/COOLIFY.md).
 
 ## Arquitetura
 
@@ -8,9 +8,9 @@ Três resources no Coolify:
 
 | Resource | Tipo | Observação |
 |----------|------|------------|
-| **portus** | Docker Compose (este repo, `docker-compose.yml`) | gateway, web, api, mcp, runner |
-| **portus-postgres** | PostgreSQL 17 | banco |
-| **portus-redis** | Redis 7 | filas e cache |
+| **plugway** | Docker Compose (este repo, `docker-compose.yml`) | gateway, web, api, mcp, runner |
+| **plugway-postgres** | PostgreSQL 17 | banco |
+| **plugway-redis** | Redis 7 | filas e cache |
 
 ```
 Traefik (TLS) ─▶ gateway :80 (Caddy)
@@ -23,16 +23,16 @@ Um único `Dockerfile` na raiz; cada serviço do compose escolhe seu `target`.
 
 ## Checklist do primeiro deploy
 
-1. **DNS**: registro `A` (ou `CNAME`) de `portus.lecabe.com.br` para o servidor do Coolify.
+1. **DNS**: registro `A` (ou `CNAME`) de `plugway.lecabe.com.br` para o servidor do Coolify.
 2. **Postgres**: criar resource PostgreSQL. Anotar a *Postgres URL (internal)*.
 3. **Redis**: criar resource Redis. Anotar a *Redis URL (internal)*.
-4. **App**: novo resource → *Docker Compose* → repositório `portus`, branch `main`, compose file `docker-compose.yml`.
+4. **App**: novo resource → *Docker Compose* → repositório `plugway`, branch `main`, compose file `docker-compose.yml`.
 5. **Rede**: no resource App, ativar **Connect to Predefined Network**. Sem isso a api não alcança Postgres/Redis pelos hostnames internos.
-6. **Domínio**: definir `https://portus.lecabe.com.br` **somente** no serviço `gateway`. Os outros serviços ficam sem domínio.
+6. **Domínio**: definir `https://plugway.lecabe.com.br` **somente** no serviço `gateway`. Os outros serviços ficam sem domínio.
 7. **Variáveis** (resource App → Environment Variables), ver `.env.example`:
    - `DATABASE_URL` = URL interna do passo 2
    - `REDIS_URL` = URL interna do passo 3
-   - `APP_URL` = `https://portus.lecabe.com.br`
+   - `APP_URL` = `https://plugway.lecabe.com.br`
    - `RUNNER_SHARED_SECRET` = `openssl rand -hex 32`
    - `ENCRYPTION_KEY` = `openssl rand -base64 32` — cifra segredos dos MCPs e tokens OAuth. **Perder ou trocar esta chave invalida todos os segredos salvos.**
    - `ADMIN_EMAILS` = emails que viram admin ao se cadastrar (separados por vírgula). Admin precisa ativar MFA para abrir o painel.
@@ -41,9 +41,9 @@ Um único `Dockerfile` na raiz; cada serviço do compose escolhe seu `target`.
    - opcionais: `RUNNER_MEM_LIMIT` (padrão `4g`), `RUNNER_CPUS` (`2`), `RUNNER_JAIL_MEM_MB` (`512`), `RUNNER_JAIL_PIDS` (`128`), `RUNNER_JAIL_CPU_MS` (`500`)
 8. **Deploy**.
 9. **Verificar**:
-   - `https://portus.lecabe.com.br/` → página do Portus
-   - `https://portus.lecabe.com.br/api/health` → `postgres.ok` e `redis.ok` = `true`
-   - `https://portus.lecabe.com.br/mcp/health` → `runner.ok` = `true` (o runner só fica ok se o jail sobe **e** o cgroup v2 está delegado)
+   - `https://plugway.lecabe.com.br/` → página do Plugway
+   - `https://plugway.lecabe.com.br/api/health` → `postgres.ok` e `redis.ok` = `true`
+   - `https://plugway.lecabe.com.br/mcp/health` → `runner.ok` = `true` (o runner só fica ok se o jail sobe **e** o cgroup v2 está delegado)
 10. **Teste do sandbox (obrigatório)**: no Coolify, abrir o terminal do container `runner` e rodar:
 
     ```sh
@@ -62,7 +62,7 @@ Um único `Dockerfile` na raiz; cada serviço do compose escolhe seu `target`.
 Para provedores sem Dynamic Client Registration, crie um app OAuth no provedor com a URL de callback:
 
 ```
-https://portus.lecabe.com.br/api/oauth/upstream/callback
+https://plugway.lecabe.com.br/api/oauth/upstream/callback
 ```
 
 Depois cadastre client ID/secret em Admin → Templates → **App OAuth** (vale para todos os usuários do template). Usuários também podem usar o próprio app na tela da instalação.
@@ -102,7 +102,7 @@ npm run local:down
 Para o local, o `.env` usa:
 
 ```
-DATABASE_URL=postgresql://portus:portus@postgres:5432/portus
+DATABASE_URL=postgresql://plugway:plugway@postgres:5432/plugway
 REDIS_URL=redis://redis:6379
 RUNNER_SHARED_SECRET=local-dev-secret
 ```

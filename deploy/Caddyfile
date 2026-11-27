@@ -1,4 +1,4 @@
-# Gateway do Portus. O Traefik do Coolify termina o TLS e entrega HTTP aqui.
+# Gateway do Plugway. O Traefik do Coolify termina o TLS e entrega HTTP aqui.
 {
 	admin off
 	auto_https off

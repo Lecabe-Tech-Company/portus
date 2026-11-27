@@ -1,5 +1,5 @@
 import { PrismaClient } from '@prisma/client';
 
-const g = globalThis as unknown as { __portusPrisma?: PrismaClient };
-export const prisma = g.__portusPrisma ?? (g.__portusPrisma = new PrismaClient());
+const g = globalThis as unknown as { __plugwayPrisma?: PrismaClient };
+export const prisma = g.__plugwayPrisma ?? (g.__plugwayPrisma = new PrismaClient());
 export * from '@prisma/client';

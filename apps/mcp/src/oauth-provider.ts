@@ -19,10 +19,10 @@ import {
   type IssuedCode,
   type PendingAuthorization,
   type Prisma,
-} from '@portus/core';
+} from '@plugway/core';
 
-/** client_id usado no AuthInfo de tokens manuais (prt_...). */
-export const MANUAL_CLIENT_ID = 'portus-token';
+/** client_id usado no AuthInfo de tokens manuais (plw_...). */
+export const MANUAL_CLIENT_ID = 'plugway-token';
 
 class PrismaClientsStore implements OAuthRegisteredClientsStore {
   async getClient(clientId: string) {
@@ -41,7 +41,7 @@ class PrismaClientsStore implements OAuthRegisteredClientsStore {
     }
     const full: OAuthClientInformationFull = {
       ...client,
-      client_id: `prc_${randomToken(16)}`,
+      client_id: `plwc_${randomToken(16)}`,
       client_id_issued_at: Math.floor(Date.now() / 1000),
     };
     await prisma.oAuthClient.create({ data: { clientId: full.client_id, metadata: full as unknown as Prisma.InputJsonValue } });
@@ -49,7 +49,7 @@ class PrismaClientsStore implements OAuthRegisteredClientsStore {
   }
 }
 
-export class PortusOAuthProvider implements OAuthServerProvider {
+export class PlugwayOAuthProvider implements OAuthServerProvider {
   readonly clientsStore = new PrismaClientsStore();
 
   constructor(private readonly redis: Redis) {}
@@ -145,7 +145,7 @@ export class PortusOAuthProvider implements OAuthServerProvider {
     return this.tokens(access.token, refresh.token, scopes ?? []);
   }
 
-  /** Aceita tokens manuais (prt_) e OAuth (prt_oa_). */
+  /** Aceita tokens manuais (plw_) e OAuth (plw_oa_). */
   async verifyAccessToken(token: string): Promise<AuthInfo> {
     const grant = await prisma.accessGrant.findUnique({ where: { tokenHash: sha256(token) }, include: { user: true } });
     const now = new Date();

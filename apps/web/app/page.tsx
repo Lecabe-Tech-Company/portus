@@ -51,7 +51,7 @@ function Section({
 const FAQ = [
   ['O que são as duas tools?', 'list_mcp_tools mostra os MCPs e tools liberados para a credencial, com busca e detalhe sob demanda. call_mcp_tool executa qualquer uma delas. O agente descobre o que precisa na hora, sem carregar centenas de schemas no contexto.'],
   ['Que tipos de MCP posso instalar?', 'Pacotes npm (npx) e PyPI (uvx) do catálogo, inclusive os publicados a partir de repositórios do GitHub, e MCPs remotos por HTTP ou SSE com headers ou OAuth.'],
-  ['Como funciona o OAuth de MCPs de terceiros?', 'O Portus é o cliente OAuth: descobre o servidor de autorização, registra o client (DCR) ou usa o client do seu app, faz o fluxo com PKCE e guarda os tokens cifrados, renovando sozinho. Você só clica em Autorizar.'],
+  ['Como funciona o OAuth de MCPs de terceiros?', 'O Plugway é o cliente OAuth: descobre o servidor de autorização, registra o client (DCR) ou usa o client do seu app, faz o fluxo com PKCE e guarda os tokens cifrados, renovando sozinho. Você só clica em Autorizar.'],
   ['Meus segredos ficam seguros?', 'Tokens, headers e variáveis são cifrados com AES-256-GCM e nunca voltam para a interface. Pacotes rodam isolados em nsjail, sem acesso à rede interna.'],
   ['Quais clientes funcionam?', 'Qualquer cliente MCP com Streamable HTTP: Claude Code, Claude, Cursor, VS Code, Codex e outros. Para clientes só-stdio, use a ponte mcp-remote.'],
   ['Vocês guardam o conteúdo das chamadas?', 'Não. Registramos só metadados (tool, status, duração, tamanho) por 30 dias, para o painel de observabilidade.'],
@@ -134,7 +134,7 @@ export default function Landing() {
         id="mcps"
         eyebrow="MCPs"
         title="Instale uma vez. Use em todo lugar."
-        sub="Escolha no catálogo ou aponte para um MCP remoto. O Portus descobre as tools, mostra o que é obrigatório e mantém tudo saudável."
+        sub="Escolha no catálogo ou aponte para um MCP remoto. O Plugway descobre as tools, mostra o que é obrigatório e mantém tudo saudável."
         bullets={['Pacotes npm e PyPI com versão fixada e revisão', 'MCPs remotos via HTTP ou SSE', 'Campos obrigatórios e segredos claramente marcados', 'Status ao vivo: saudável, com erro ou aguardando autorização']}
       >
         <InstallationMockup />
@@ -145,7 +145,7 @@ export default function Landing() {
         eyebrow="Credenciais"
         title="Cada agente vê só o que precisa."
         sub="Crie quantos tokens quiser, cada um com o seu conjunto de MCPs. Ou conecte pelo OAuth e escolha os MCPs na tela de consentimento."
-        bullets={['Tokens prt_ exibidos uma única vez', 'OAuth 2.1 com PKCE para Claude e outros clientes', 'Revogue ou mude o escopo a qualquer momento']}
+        bullets={['Tokens plw_ exibidos uma única vez', 'OAuth 2.1 com PKCE para Claude e outros clientes', 'Revogue ou mude o escopo a qualquer momento']}
         reverse
       >
         <CredentialsMockup />
@@ -154,7 +154,7 @@ export default function Landing() {
       <Section
         eyebrow="OAuth de terceiros"
         title="Autorize MCPs com OAuth sem expor nada."
-        sub="Linear, Notion, Sentry e outros MCPs remotos pedem OAuth. O Portus faz o fluxo inteiro por você e guarda os tokens cifrados."
+        sub="Linear, Notion, Sentry e outros MCPs remotos pedem OAuth. O Plugway faz o fluxo inteiro por você e guarda os tokens cifrados."
         bullets={['Registro dinâmico (DCR) ou o client do seu próprio app OAuth', 'state assinado e vinculado à sua sessão', 'Renovação automática e botão de desconectar']}
       >
         <OAuthMockup />
@@ -171,7 +171,7 @@ export default function Landing() {
         <ObservabilityMockup />
       </Section>
 
-      <Section eyebrow="Segurança" title="Isolado por padrão." sub="Rodar código de terceiros exige cuidado. Cada camada do Portus parte do princípio de que um MCP pode se comportar mal.">
+      <Section eyebrow="Segurança" title="Isolado por padrão." sub="Rodar código de terceiros exige cuidado. Cada camada do Plugway parte do princípio de que um MCP pode se comportar mal.">
         <SandboxMockup />
       </Section>
 
@@ -181,7 +181,7 @@ export default function Landing() {
             <p className="eyebrow text-[var(--accent)]">Clientes</p>
             <h2 className="section-title mt-3">Um comando. Todo cliente.</h2>
             <p className="mx-auto mt-4 max-w-lg text-[16px] leading-7 text-[var(--muted)]">
-              Copie a configuração do seu cliente. Com OAuth, nem precisa de token: o cliente abre o Portus e você escolhe os MCPs.
+              Copie a configuração do seu cliente. Com OAuth, nem precisa de token: o cliente abre o Plugway e você escolhe os MCPs.
             </p>
           </div>
           <div className="mt-10 rounded-[16px] border border-[var(--border)] bg-white p-4 sm:p-6">
@@ -228,7 +228,7 @@ export default function Landing() {
       <footer className="border-t border-[var(--border)]">
         <div className="mx-auto flex max-w-6xl flex-col items-center justify-between gap-4 px-4 py-8 text-[13px] text-[var(--muted)] sm:flex-row sm:px-6">
           <Logo />
-          <p>© {new Date().getFullYear()} Lecabe. Portus é um hub de MCPs.</p>
+          <p>© {new Date().getFullYear()} Lecabe. Plugway é um hub de MCPs.</p>
           <div className="flex gap-5">
             <Link href="/login" className="hover:text-[var(--title)]">Entrar</Link>
             <Link href="/register" className="hover:text-[var(--title)]">Criar conta</Link>
