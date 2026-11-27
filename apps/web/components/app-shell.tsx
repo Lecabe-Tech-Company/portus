@@ -18,6 +18,7 @@ import {
   Settings,
   ShieldCheck,
   type LucideIcon,
+  Coins,
 } from 'lucide-react';
 import { Logo } from '@/components/brand';
 import { ConfirmDialogHost } from '@/components/ui/confirm-dialog';
@@ -56,6 +57,7 @@ function navGroups(user: Me): NavGroup[] {
       items: [
         { href: '/logs', label: 'Chamadas', icon: ScrollText },
         { href: '/usage', label: 'Uso', icon: Activity },
+        { href: '/tokens', label: 'Tokens', icon: Coins },
       ],
     },
   ];

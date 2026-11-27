@@ -270,6 +270,11 @@ model CallLog {
   durationMs     Int
   requestBytes   Int
   responseBytes  Int
+  /// Tokens (o200k) enviados pelo agente / devolvidos a ele. Nulo em registros antigos.
+  inputTokens    Int?
+  outputTokens   Int?
+  /// true = list_mcp_tools (descoberta), false = call_mcp_tool (execução).
+  discovery      Boolean      @default(false)
   error          String?
   createdAt      DateTime     @default(now())
 

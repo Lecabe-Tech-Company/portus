@@ -21,6 +21,12 @@ function bytes(n: number) {
   return n < 1024 ? `${n} B` : n < 1048576 ? `${(n / 1024).toFixed(1)} KB` : `${(n / 1048576).toFixed(1)} MB`;
 }
 
+/** Tokens contados; registro antigo sem contagem mostra estimativa (~bytes/4) com "~". */
+function tokens(count: number | null | undefined, bytesCount: number) {
+  const nf = new Intl.NumberFormat('pt-BR');
+  return count == null ? <span className="text-[var(--muted)]" title="Estimado pelo tamanho">~{nf.format(Math.ceil(bytesCount / 4))}</span> : nf.format(count);
+}
+
 export default function LogsPage() {
   const installs = useApi<InstallationSummary[]>('/installations');
   const grants = useApi<Grant[]>('/grants');
@@ -97,6 +103,8 @@ export default function LogsPage() {
                 <TableHead>Tool</TableHead>
                 <TableHead>Credencial</TableHead>
                 <TableHead className="text-right">Duração</TableHead>
+                <TableHead className="text-right" title="Tokens enviados pelo agente">Tokens entrada</TableHead>
+                <TableHead className="text-right" title="Tokens devolvidos ao agente">Tokens saída</TableHead>
                 <TableHead className="text-right">Resposta</TableHead>
                 <TableHead>Status</TableHead>
               </TableRow>
@@ -107,12 +115,15 @@ export default function LogsPage() {
                   <TableCell className="whitespace-nowrap text-[var(--muted)]">{formatDate(l.createdAt)}</TableCell>
                   <TableCell>
                     <span className="code-block text-[var(--title)]">
-                      <span className="text-[var(--muted)]">{l.mcp}.</span>{l.tool}
+                      <span className="text-[var(--muted)]">{l.mcp === '*' ? 'plugway' : l.mcp}.</span>{l.tool}
                     </span>
+                    {l.discovery && <span className="ml-1.5 text-[11px] text-[var(--muted)]">descoberta</span>}
                     {l.error && <span className="mt-0.5 block max-w-md truncate text-[12px] text-[var(--danger)]" title={l.error}>{l.error}</span>}
                   </TableCell>
                   <TableCell className="text-[var(--muted)]">{l.grantName ?? '—'}</TableCell>
                   <TableCell className="tabular text-right">{l.durationMs} ms</TableCell>
+                  <TableCell className="tabular text-right">{tokens(l.inputTokens, l.requestBytes)}</TableCell>
+                  <TableCell className="tabular text-right">{tokens(l.outputTokens, l.responseBytes)}</TableCell>
                   <TableCell className="tabular text-right text-[var(--muted)]">{bytes(l.responseBytes)}</TableCell>
                   <TableCell><CallStatusBadge status={l.status} /></TableCell>
                 </TableRow>

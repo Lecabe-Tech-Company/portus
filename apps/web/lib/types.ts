@@ -117,6 +117,9 @@ export interface CallLog {
   responseBytes: number;
   error: string | null;
   createdAt: string;
+  inputTokens: number | null;
+  outputTokens: number | null;
+  discovery: boolean;
 }
 
 export interface Usage {

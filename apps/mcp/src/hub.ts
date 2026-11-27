@@ -6,6 +6,8 @@ import {
   CALL_TIMEOUT_MS,
   NeedsAuthError,
   callUpstreamTool,
+  countTokens,
+  resultText,
   env,
   loadInstallation,
   prisma,
@@ -146,6 +148,36 @@ export async function rankTools(pool: ScopeEntry[], query: string, limit: number
     .slice(0, limit);
 }
 
+type Discovery = { mcp?: string; tool?: string; query?: string; limit?: number };
+
+/** Registra cada list_mcp_tools em Chamadas (discovery=true) com tokens de entrada/saída. */
+function withDiscoveryLog(ctx: { grantId: string; userId: string }, fn: (input: Discovery) => Promise<CallToolResult>) {
+  return async (input: Discovery): Promise<CallToolResult> => {
+    const started = Date.now();
+    const result = await fn(input);
+    const inText = JSON.stringify(input);
+    const outText = resultText(result);
+    void prisma.callLog
+      .create({
+        data: {
+          grantId: ctx.grantId,
+          userId: ctx.userId,
+          mcp: input.mcp ?? '*',
+          tool: 'list_mcp_tools',
+          discovery: true,
+          status: result.isError ? 'tool_error' : 'ok',
+          durationMs: Date.now() - started,
+          requestBytes: Buffer.byteLength(inText),
+          responseBytes: Buffer.byteLength(outText),
+          inputTokens: countTokens(inText),
+          outputTokens: countTokens(outText),
+        },
+      })
+      .catch(() => undefined);
+    return result;
+  };
+}
+
 export function buildHubServer(ctx: { grantId: string; userId: string }) {
   const server = new McpServer({ name: 'plugway', version: '0.1.0' }, { instructions: INSTRUCTIONS });
 
@@ -165,7 +197,7 @@ export function buildHubServer(ctx: { grantId: string; userId: string }) {
       },
       annotations: { readOnlyHint: true },
     },
-    async ({ mcp, tool, query, limit }) => {
+    withDiscoveryLog(ctx, async ({ mcp, tool, query, limit }) => {
       const entries = await scope(ctx.grantId);
       if (!entries.length) return fail('Nenhum MCP liberado para esta credencial. Edite o escopo em Credenciais no Plugway.');
 
@@ -214,7 +246,7 @@ export function buildHubServer(ctx: { grantId: string; userId: string }) {
         tools: tools.map((t) => ({ name: t.name, summary: summary(t.description), read_only: t.annotations?.readOnlyHint === true })),
         next: `Use list_mcp_tools({ mcp: "${entry.slug}", tool: "<nome>" }) para o inputSchema, ou "query" para buscar.`,
       });
-    },
+    }),
   );
 
   server.registerTool(
@@ -235,11 +267,13 @@ export function buildHubServer(ctx: { grantId: string; userId: string }) {
       // trace_id = id do registro em Chamadas: liga o erro que o agente vê ao log do Plugway.
       const traceId = randomUUID();
       const failT = (text: string) => fail(`${text} (trace_id: ${traceId})`);
-      const requestBytes = Buffer.byteLength(JSON.stringify(args));
+      const inText = JSON.stringify({ mcp, tool, arguments: args });
+      const requestBytes = Buffer.byteLength(inText);
+      const inputTokens = countTokens(inText);
       const entries = await scope(ctx.grantId);
       const entry = entries.find((e) => e.slug === mcp);
 
-      const log = (status: CallStatus, responseBytes: number, error?: string) =>
+      const log = (status: CallStatus, responseBytes: number, error?: string, outputTokens = 0) =>
         prisma.callLog
           .create({
             data: {
@@ -253,6 +287,8 @@ export function buildHubServer(ctx: { grantId: string; userId: string }) {
               durationMs: Date.now() - started,
               requestBytes,
               responseBytes,
+              inputTokens,
+              outputTokens,
               error: error?.slice(0, 500),
             },
           })
@@ -281,8 +317,8 @@ export function buildHubServer(ctx: { grantId: string; userId: string }) {
         const target = entry.tools.find((t) => t.name === tool);
         const upstream = target?.via === 'gateway' ? callUpstreamTool(inst, 'call_mcp_tool', { tool, arguments: args }) : callUpstreamTool(inst, tool, args);
         const result = await Promise.race([upstream, timeout]).finally(() => clearTimeout(timer));
-        const responseBytes = Buffer.byteLength(JSON.stringify(result));
-        await log(result.isError ? 'tool_error' : 'ok', responseBytes);
+        const outText = resultText(result);
+        await log(result.isError ? 'tool_error' : 'ok', Buffer.byteLength(outText), undefined, countTokens(outText));
         return { ...result, _meta: { ...result._meta, 'plugway/trace_id': traceId } };
       } catch (err) {
         if (err instanceof TimeoutError) {
