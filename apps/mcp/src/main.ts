@@ -6,6 +6,7 @@ import { requireBearerAuth } from '@modelcontextprotocol/sdk/server/auth/middlew
 import { healthReport } from '@plugway/shared';
 import { env } from '@plugway/core';
 import { buildHubServer } from './hub';
+import { warmup } from './semantic';
 import { PlugwayOAuthProvider } from './oauth-provider';
 
 const redis = new Redis(env.redisUrl, { maxRetriesPerRequest: 2 });
@@ -80,5 +81,8 @@ app.get('/mcp', notAllowed);
 app.delete('/mcp', notAllowed);
 
 const port = Number(process.env.PORT ?? 3002);
-const httpServer = app.listen(port, '0.0.0.0', () => console.log(`mcp listening on ${port}`));
+const httpServer = app.listen(port, '0.0.0.0', () => {
+  console.log(`mcp listening on ${port}`);
+  warmup(); // carrega o modelo de busca por sentido em segundo plano
+});
 process.on('SIGTERM', () => httpServer.close(() => process.exit(0)));

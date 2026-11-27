@@ -16,6 +16,8 @@ FROM base AS deps
 RUN apt-get update \
  && apt-get install -y --no-install-recommends python3 make g++ \
  && rm -rf /var/lib/apt/lists/*
+# Busca por sentido usa onnxruntime só em CPU: não baixar os binários CUDA.
+ENV ONNXRUNTIME_NODE_INSTALL_CUDA=skip
 COPY package.json package-lock.json ./
 COPY packages/shared/package.json packages/shared/
 COPY packages/core/package.json packages/core/
@@ -60,6 +62,9 @@ CMD ["sh", "-c", "npx prisma migrate deploy --schema ../../packages/core/prisma/
 FROM node-runtime AS mcp
 COPY --from=build /repo/apps/mcp/package.json apps/mcp/
 COPY --from=build /repo/apps/mcp/dist apps/mcp/dist
+# Cache do modelo de busca por sentido (baixado no primeiro boot, guardado em volume).
+RUN mkdir -p /models && chown node:node /models
+ENV MODEL_CACHE_DIR=/models
 WORKDIR /repo/apps/mcp
 USER node
 EXPOSE 3002

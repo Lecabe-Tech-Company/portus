@@ -8,6 +8,7 @@
     "start": "node dist/main.js"
   },
   "dependencies": {
+    "@huggingface/transformers": "^3.8.1",
     "@modelcontextprotocol/sdk": "^1.32.2",
     "@plugway/core": "^0.1.0",
     "@plugway/shared": "^0.1.0",

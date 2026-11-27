@@ -12,13 +12,14 @@ import {
   type CachedTool,
   type CallStatus,
 } from '@plugway/core';
+import { cosine, embedder, queryText, toolText, toolVectors } from './semantic';
 
 export const INSTRUCTIONS = `Plugway é um hub de MCPs. Em vez de expor centenas de tools, ele expõe duas:
 1. list_mcp_tools: descubra tools. Passe "query" com a intenção (ex.: "criar issue no github") e receba as tools mais relevantes, já com inputSchema. Sem argumentos, lista só os MCPs liberados. Com "mcp", lista as tools daquele MCP.
 2. call_mcp_tool: executa uma tool de um MCP: { mcp, tool, arguments }.
 Fluxo recomendado (2 chamadas): list_mcp_tools({ query }) -> call_mcp_tool.`;
 
-interface ScopeEntry {
+export interface ScopeEntry {
   id: string;
   slug: string;
   name: string;
@@ -58,6 +59,11 @@ function json(value: unknown): CallToolResult {
 /** Acima disso a visão geral mostra só a contagem, não os nomes. */
 const NAMES_IN_OVERVIEW = 25;
 const DEFAULT_LIMIT = 5;
+/** Ranking híbrido: similaridade de sentido (0..1) pesa SIM_WEIGHT; palavra-chave soma até KW_CAP. */
+const SIM_WEIGHT = 20;
+const KW_CAP = 10;
+/** Similaridade normalizada mínima (0..1) para entrar sem nenhuma palavra em comum. */
+const SIM_MIN = 0.5;
 
 function norm(s: string) {
   return s.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
@@ -96,6 +102,32 @@ function fail(text: string): CallToolResult {
   return { content: [{ type: 'text', text }], isError: true };
 }
 
+/** Ranking híbrido: sentido (embeddings) + palavra-chave. Sem modelo pronto, fica só a palavra-chave. */
+export async function rankTools(pool: ScopeEntry[], query: string, limit: number) {
+  const words = terms(query);
+  const all = pool.flatMap((e) => e.tools.map((t) => ({ e, t, kw: words.length ? score(t, e, words, query) : 0, sim: 0 })));
+  const embed = embedder();
+  if (embed && all.length) {
+    try {
+      const [q] = await embed([queryText(query.trim())]);
+      const vecs = await toolVectors(embed, all.map((r) => toolText(r.e.name, r.t)));
+      // Normaliza por consulta (mediana -> 0, melhor -> 1): cada modelo tem sua faixa de similaridade.
+      const raw = vecs.map((v) => cosine(q, v));
+      const sorted = [...raw].sort((x, y) => x - y);
+      const median = sorted[Math.floor(sorted.length / 2)];
+      const span = Math.max(sorted[sorted.length - 1] - median, 1e-6);
+      all.forEach((r, i) => (r.sim = Math.max(0, (raw[i] - median) / span)));
+    } catch (err) {
+      console.error('[semantic] falha na busca, usando palavra-chave:', err instanceof Error ? err.message : err);
+    }
+  }
+  return all
+    .map((r) => ({ ...r, s: r.sim * SIM_WEIGHT + Math.min(r.kw, KW_CAP) }))
+    .filter((r) => r.kw > 0 || r.sim >= SIM_MIN)
+    .sort((a, b) => b.s - a.s)
+    .slice(0, limit);
+}
+
 export function buildHubServer(ctx: { grantId: string; userId: string }) {
   const server = new McpServer({ name: 'plugway', version: '0.1.0' }, { instructions: INSTRUCTIONS });
 
@@ -108,7 +140,7 @@ export function buildHubServer(ctx: { grantId: string; userId: string }) {
         'volta as tools mais relevantes de todos os MCPs, já com inputSchema, prontas para call_mcp_tool. ' +
         'Sem argumentos: só a lista de MCPs com contagem de tools. Com "mcp": schemas das tools daquele MCP ("tool" = nome exato).',
       inputSchema: {
-        query: z.string().optional().describe('Intenção em linguagem natural ou palavras-chave. Busca em todos os MCPs (ou só em "mcp").'),
+        query: z.string().optional().describe('Intenção em linguagem natural; busca por sentido em todos os MCPs (ou só em "mcp"). Inclua também termos em inglês, pois a maioria das tools é descrita em inglês (ex.: "criar issue / create issue").'),
         mcp: z.string().optional().describe('Slug do MCP (ex.: "github"). Restringe a busca ou lista as tools dele.'),
         tool: z.string().optional().describe('Nome exato de uma tool dentro do MCP.'),
         limit: z.number().int().min(1).max(50).optional().describe(`Máximo de tools na busca (padrão ${DEFAULT_LIMIT}).`),
@@ -123,12 +155,7 @@ export function buildHubServer(ctx: { grantId: string; userId: string }) {
       if (mcp && !pool.length) return fail(`MCP "${mcp}" não está liberado. Disponíveis: ${entries.map((e) => e.slug).join(', ')}`);
 
       if (query?.trim() && !tool) {
-        const words = terms(query);
-        const ranked = pool
-          .flatMap((e) => e.tools.map((t) => ({ e, t, s: words.length ? score(t, e, words, query) : 0 })))
-          .filter((r) => r.s > 0)
-          .sort((a, b) => b.s - a.s)
-          .slice(0, limit ?? DEFAULT_LIMIT);
+        const ranked = await rankTools(pool, query, limit ?? DEFAULT_LIMIT);
         if (!ranked.length) {
           return json({
             results: [],
