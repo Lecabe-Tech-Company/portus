@@ -89,6 +89,9 @@ services:
     security_opt:
       - seccomp=unconfined
       - apparmor=unconfined
+      # Sem isso o Docker cobre /proc/kcore etc. e o kernel recusa montar o /proc do jail
+      # dentro do user namespace ("Failed to mount mandatory point: '/proc'").
+      - systempaths=unconfined
     volumes:
       - runner-installs:/var/lib/plugway/inst
     healthcheck:
