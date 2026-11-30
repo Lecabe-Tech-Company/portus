@@ -421,3 +421,5 @@ Detalhes de compatibilidade e deploy: [E1-02-REST-BOUNDS](docs/E1-02-REST-BOUNDS
 **ADR-EVO-02 (tenant e identidade):** vault por userId e namespace único com identidade imutável. **ADR-EVO-03 (persistência):** colunas distintas e envelope v1 existente; AES-256-GCM e chave existente permanecem normativos, sem rotação nova. **ADR-EVO-05 (dependências):** relação relacional por ID com FK composta e bloqueio de exclusão, não inferir dependência por busca textual. AST, Where Used, política de origem efetiva e operações administrativas ficam para E2-02/E2-03/E3. Migration aditiva, sem acesso a produção na CI.
 
 **Aceite E2-01 / T13–T20 (parte persistente) e T59:** migration vazia/populada e repetição; unicidade e isolamento; CHECK de tipo/payload/origens; imutabilidade e revisão; duas FKs compostas; conflito de exclusão, cascade do endpoint e exclusão completa de conta. Criptografia em execução, CAS no serviço, DTOs e uso real são aceites de tickets seguintes.
+
+Detalhes de modelo, migração e aceite: [E2-01-STORED-VALUES-SCHEMA](docs/E2-01-STORED-VALUES-SCHEMA.md).
