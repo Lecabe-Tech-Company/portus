@@ -2,7 +2,7 @@ import { Body, Controller, Delete, Get, HttpCode, Patch, Res, UnauthorizedExcept
 import type { Response } from 'express';
 import * as argon2 from 'argon2';
 import { z } from 'zod';
-import { decryptEndpointHeaders, maskEndpointHeaders, parseUrlParams, prisma, stopStdio, remotePool, type User } from '@plugway/core';
+import { decryptEndpointHeaders, maskEndpointHeaders, adminMappings, listStoredValues, parseUrlParams, prisma, stopStdio, remotePool, type User } from '@plugway/core';
 import { CurrentUser, clearSessionCookie } from '../common/session';
 import { ZodPipe } from '../common/zod';
 import { publicUser } from '../auth/auth.service';
@@ -29,7 +29,7 @@ export class AccountController {
   /** LGPD: exporta os dados da conta. Segredos (config, tokens) nunca saem. */
   @Get('export')
   async export(@CurrentUser() user: User, @Res({ passthrough: true }) res: Response) {
-    const [installations, grants, templates, logs, restEndpoints, tokenTotal] = await Promise.all([
+    const [installations, grants, templates, logs, restEndpoints, tokenTotal, storedValues] = await Promise.all([
       prisma.installation.findMany({
         where: { userId: user.id },
         select: { id: true, slug: true, name: true, transport: true, url: true, upstreamAuth: true, status: true, templateId: true, createdAt: true },
@@ -45,6 +45,7 @@ export class AccountController {
       prisma.callLog.findMany({ where: { userId: user.id }, orderBy: { createdAt: 'desc' } }),
       prisma.restEndpoint.findMany({ where: { userId: user.id }, orderBy: { slug: 'asc' } }),
       prisma.accountTokenTotal.findUnique({ where: { userId: user.id } }),
+      listStoredValues(user.id),
     ]);
     res.setHeader('Content-Disposition', `attachment; filename="plugway-export-${new Date().toISOString().slice(0, 10)}.json"`);
     return {
@@ -58,7 +59,7 @@ export class AccountController {
         description: ep.description,
         method: ep.method,
         url: ep.url,
-        urlParams: parseUrlParams(ep.urlParams),
+        urlParams: adminMappings(parseUrlParams(ep.urlParams)),
         headers: maskEndpointHeaders(decryptEndpointHeaders(ep.headers)),
         inputSchema: ep.inputSchema,
         outputSchema: ep.outputSchema,
@@ -67,6 +68,7 @@ export class AccountController {
         enabled: ep.enabled,
         createdAt: ep.createdAt,
       })),
+      storedValues,
       grants,
       templates: templates.map(({ oauthClientSecret, ...t }) => t),
       callLogs: logs,
