@@ -213,8 +213,8 @@ export default function ImportApiPage() {
 
   function onFileSelected(file: File | null) {
     if (!file) return;
-    if (file.size > 1_572_864) {
-      toast.error('Arquivo excede o limite de 1.5 MiB.');
+    if (file.size > 10_485_760) {
+      toast.error('Arquivo excede o limite de 10 MiB.');
       return;
     }
     const reader = new FileReader();
@@ -525,7 +525,7 @@ export default function ImportApiPage() {
                           Arquivo carregado: <strong className="text-[var(--title)]">{fileName}</strong>
                         </>
                       ) : (
-                        'Selecione um arquivo .json, .yaml ou .yml (máx. 1.5 MiB) ou cole o conteúdo abaixo.'
+                        'Selecione um arquivo .json, .yaml ou .yml (máx. 10 MiB) ou cole o conteúdo abaixo.'
                       )}
                     </span>
                     <label className="inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-[var(--radius-control)] border border-[var(--border)] bg-white px-3 text-[12.5px] font-medium text-[var(--title)] transition-colors hover:bg-[var(--surface-muted)]">

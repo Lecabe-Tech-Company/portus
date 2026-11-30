@@ -17,7 +17,6 @@ import { assertRedirectOrigin, isSensitiveHeader, pinnedHttpRequest } from './pi
 import { abortable } from './rest-safety';
 
 const DISCOVERY_TIMEOUT_MS = 25_000;
-const MAX_HTML_DISCOVERY_BYTES = 2_621_440; // 2.5 MiB para páginas HTML grandes de portais (specs continuam limitadas a 1.5 MiB)
 const MAX_CRAWL_PAGES = 30;
 const CRAWL_CONCURRENCY = 8;
 const MAX_REDIRECTS = 3;
@@ -153,12 +152,11 @@ async function fetchSameOrigin(
     }
 
     const contentType = (res.headers.get('content-type') ?? '').toLowerCase();
-    const limit = contentType.includes('html') ? MAX_HTML_DISCOVERY_BYTES : MAX_SPEC_BYTES;
-    const text = await readBoundedText(res, limit, signal);
+    const text = await readBoundedText(res, MAX_SPEC_BYTES, signal);
     if (text === null) {
       throw new SpecImportError(
         'SPEC_TOO_LARGE',
-        `O documento retornado por ${currentUrl.pathname} excede o limite de ${(limit / 1024 / 1024).toFixed(1)} MiB.`,
+        `O documento retornado por ${currentUrl.pathname} excede o limite de ${(MAX_SPEC_BYTES / 1024 / 1024).toFixed(0)} MiB.`,
       );
     }
     return {

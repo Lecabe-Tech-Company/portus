@@ -2,7 +2,7 @@ import { parse as parseYaml } from 'yaml';
 import type { HttpMethod } from './db';
 import { HTTP_METHODS, type UrlParamMapping } from './rest';
 
-export const MAX_SPEC_BYTES = 1_572_864; // 1.5 MiB
+export const MAX_SPEC_BYTES = 10_485_760; // 10 MiB
 export const MAX_PREVIEW_OPERATIONS = 200;
 export const MAX_COMMIT_OPERATIONS = 50;
 const MAX_SCHEMA_DEPTH = 16;
@@ -125,7 +125,10 @@ export function parseRawSpecDocument(raw: string): Record<string, unknown> {
     throw new SpecImportError('SPEC_EMPTY', 'Informe o documento OpenAPI, Swagger ou Postman.');
   }
   if (Buffer.byteLength(raw, 'utf8') > MAX_SPEC_BYTES) {
-    throw new SpecImportError('SPEC_TOO_LARGE', `Especificação excede o limite máximo de ${Math.round(MAX_SPEC_BYTES / 1024)} KB.`);
+    throw new SpecImportError(
+      'SPEC_TOO_LARGE',
+      `Especificação excede o limite máximo de ${(MAX_SPEC_BYTES / 1024 / 1024).toFixed(0)} MiB.`,
+    );
   }
   const trimmed = raw.trim();
   if (trimmed.startsWith('<')) {

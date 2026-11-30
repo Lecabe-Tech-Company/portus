@@ -13,8 +13,8 @@ async function bootstrap() {
   app.disable('x-powered-by');
   app.use(cookieParser());
   app.use(csrfGuard);
-  // Especificações OpenAPI/Swagger/Postman podem chegar a 1.5 MiB; demais rotas seguem limitadas a 256 KiB.
-  app.use('/api/rest-endpoints/import', json({ limit: '2mb' }));
+  // Especificações OpenAPI/Swagger/Postman podem chegar a 10 MiB (com margem para escape JSON); demais rotas seguem limitadas a 256 KiB.
+  app.use('/api/rest-endpoints/import', json({ limit: '15mb' }));
   app.useBodyParser('json', { limit: '256kb' });
   app.setGlobalPrefix('api');
   app.enableShutdownHooks();
