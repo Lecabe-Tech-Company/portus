@@ -21,6 +21,7 @@ const approveSchema = z.object({
   installationIds: z.array(z.string().uuid()).max(500).optional(),
   installations: z.array(grantScopeItemSchema).max(500).optional(),
   name: z.string().trim().min(1).max(80).optional(),
+  allowAdminTools: z.boolean().optional().default(false),
 });
 
 function summarizeTools(raw: unknown) {
@@ -71,6 +72,7 @@ export class ConsentController {
       clientName: req.clientName ?? 'Cliente MCP',
       redirectHost: new URL(req.redirectUri).host,
       scopes: req.scopes,
+      canGrantAdminTools: user.role === 'admin',
       installations: installations.map(({ toolCache, config, ...i }) => {
         const instEndpointIds = i.transport === 'builtin' ? configuredEndpointIds({ config }) : null;
         return {
@@ -96,6 +98,7 @@ export class ConsentController {
       installationIds: installationScopes.map((s) => s.installationId),
       installationScopes,
       grantName: body.name || req.clientName || 'Cliente OAuth',
+      allowAdminTools: user.role === 'admin' && Boolean(body.allowAdminTools),
     };
     await this.redis.client.multi().set(oauthCodeKey(code), JSON.stringify(issued), 'EX', OAUTH_CODE_TTL_SEC).del(oauthRequestKey(id)).exec();
     return { redirectUrl: buildRedirect(req.redirectUri, { code, state: req.state }) };

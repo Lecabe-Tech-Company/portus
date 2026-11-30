@@ -3,15 +3,18 @@
 import { useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { ShieldAlert } from 'lucide-react';
+import { ShieldAlert, ShieldCheck } from 'lucide-react';
 import { toast } from 'react-toastify';
 import { McpPicker } from '@/components/mcp-picker';
 import { PlatformConnect } from '@/components/platform-connect';
+import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
+import { Checkbox } from '@/components/ui/checkbox';
 import { CodeCopyField } from '@/components/ui/code-copy-field';
 import { FormField } from '@/components/ui/form-field';
 import { Input } from '@/components/ui/input';
 import { api, errorMessage, fieldErrors } from '@/lib/api';
+import { useMe } from '@/lib/auth';
 import type { Grant, GrantScopeMap, InstallationSummary } from '@/lib/types';
 
 type ExpiryMode = 'never' | '30' | '90' | '365' | 'date';
@@ -71,8 +74,11 @@ function TokenReveal({ token }: { token: string }) {
 /** Criação e edição de credencial em largura total (sem card), com expiração editável e Offcanvas de ferramentas. */
 export function GrantForm({ installations, grant }: { installations: InstallationSummary[]; grant: Grant | null }) {
   const router = useRouter();
+  const me = useMe();
+  const isAdmin = me.role === 'admin';
   const [name, setName] = useState(grant?.name ?? '');
   const [scope, setScope] = useState<GrantScopeMap>(() => initialScope(grant));
+  const [allowAdminTools, setAllowAdminTools] = useState(Boolean(grant?.allowAdminTools));
   const [expiryMode, setExpiryMode] = useState<ExpiryMode>(() => (grant?.expiresAt ? 'date' : 'never'));
   const [expiryDate, setExpiryDate] = useState<string>(() =>
     grant?.expiresAt ? new Date(grant.expiresAt).toISOString().slice(0, 10) : '',
@@ -112,6 +118,7 @@ export function GrantForm({ installations, grant }: { installations: Installatio
           name,
           expiresAt: exp.expiresAt,
           installations: payloadInstallations,
+          ...(isAdmin ? { allowAdminTools } : {}),
         });
         toast.success('Credencial atualizada.');
         router.push('/credentials');
@@ -121,6 +128,7 @@ export function GrantForm({ installations, grant }: { installations: Installatio
         name,
         installations: payloadInstallations,
         expiresInDays: exp.expiresInDays ?? null,
+        ...(isAdmin ? { allowAdminTools } : {}),
       });
       setToken(res.token);
       window.scrollTo({ top: 0 });
@@ -171,6 +179,34 @@ export function GrantForm({ installations, grant }: { installations: Installatio
           </FormField>
         )}
       </section>
+
+      {isAdmin && (
+        <section className="border-b border-[var(--border)] pb-6">
+          <label className="flex cursor-pointer items-start gap-3 rounded-[var(--radius-control)] border border-[var(--border)] bg-[var(--surface-warm)]/40 px-4 py-3.5 transition-colors hover:border-[var(--accent)]">
+            <Checkbox
+              checked={allowAdminTools}
+              onCheckedChange={(v) => setAllowAdminTools(Boolean(v))}
+              className="mt-0.5"
+            />
+            <div className="min-w-0 flex-1">
+              <div className="flex flex-wrap items-center gap-2">
+                <ShieldCheck className="h-4 w-4 text-[var(--accent)]" aria-hidden="true" />
+                <span className="text-[13.5px] font-semibold text-[var(--title)]">
+                  Administração do Plugway via MCP
+                </span>
+                <Badge variant="golden">Somente admins</Badge>
+              </div>
+              <p className="mt-1 text-[12.5px] leading-5 text-[var(--muted)]">
+                Libera o MCP <code className="code-block text-[var(--title)]">plugway-admin</code> (via{' '}
+                <code className="code-block text-[var(--title)]">list_mcp_tools</code> e{' '}
+                <code className="code-block text-[var(--title)]">call_mcp_tool</code>) nesta credencial para publicar e
+                moderar MCPs no catálogo, cadastrar/gerenciar conectores, importar APIs por URL e gerenciar endpoints
+                REST. Ative apenas em agentes confiáveis.
+              </p>
+            </div>
+          </label>
+        </section>
+      )}
 
       <McpPicker items={installations} value={scope} onChange={setScope} />
 

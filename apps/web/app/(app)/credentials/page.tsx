@@ -184,13 +184,14 @@ export default function CredentialsPage() {
                     return (
                       <TableRow key={g.id} className={cn(revoked && 'opacity-60')}>
                         <TableCell className="min-w-[190px]">
-                          <div className="flex items-center gap-2">
+                          <div className="flex flex-wrap items-center gap-1.5">
                             <span className={cn('font-semibold text-[var(--title)]', revoked && 'line-through')}>
                               {g.name}
                             </span>
                             <Badge variant={g.type === 'oauth' ? 'info' : 'outline'}>
                               {g.type === 'oauth' ? `OAuth${g.clientName ? ` · ${g.clientName}` : ''}` : 'Token'}
                             </Badge>
+                            {g.allowAdminTools && <Badge variant="golden">Admin MCP</Badge>}
                           </div>
                         </TableCell>
                         <TableCell className="max-w-md">
@@ -221,6 +222,8 @@ export default function CredentialsPage() {
                                 );
                               })}
                             </div>
+                          ) : g.allowAdminTools ? (
+                            <span className="text-[12px] text-[var(--muted)]">Somente administração Plugway</span>
                           ) : (
                             <span className="text-[12px] text-[var(--warning)]">Nenhum conector</span>
                           )}
@@ -242,7 +245,7 @@ export default function CredentialsPage() {
                             <Badge variant="neutral">Revogada</Badge>
                           ) : expired ? (
                             <Badge variant="destructive">Expirada</Badge>
-                          ) : g.installations.length === 0 ? (
+                          ) : g.installations.length === 0 && !g.allowAdminTools ? (
                             <Badge variant="warning">Sem conectores</Badge>
                           ) : (
                             <Badge variant="positive">Saudável</Badge>

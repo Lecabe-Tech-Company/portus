@@ -237,6 +237,8 @@ model AccessGrant {
   lastUsedAt       DateTime?
   expiresAt        DateTime?
   revokedAt        DateTime?
+  /// Quando true (e o dono for admin), libera o MCP administrativo "plugway-admin" via list_mcp_tools/call_mcp_tool.
+  allowAdminTools  Boolean   @default(false)
   createdAt        DateTime  @default(now())
 
   installations AccessGrantInstallation[]

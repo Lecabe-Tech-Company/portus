@@ -17,7 +17,14 @@ import {
   type CallStatus,
 } from '@plugway/core';
 import { cosine, embedder, queryText, toolText, toolVectors } from './semantic';
-import { ADMIN_INSTRUCTIONS_ADDENDUM, registerAdminTools } from './admin-tools';
+import {
+  ADMIN_CACHED_TOOLS,
+  ADMIN_INSTRUCTIONS_ADDENDUM,
+  PLUGWAY_ADMIN_DESCRIPTION,
+  PLUGWAY_ADMIN_NAME,
+  PLUGWAY_ADMIN_SLUG,
+  callAdminTool,
+} from './admin-tools';
 
 export const INSTRUCTIONS = `Plugway é um hub de MCPs e APIs REST. Em vez de expor centenas de tools, ele expõe duas:
 1. list_mcp_tools: descubra tools. Passe "query" com a intenção (ex.: "criar issue no github" ou "consultar pedido na api") e receba as tools mais relevantes, já com inputSchema. Sem argumentos, lista só os MCPs liberados. Com "mcp", lista as tools daquele MCP.
@@ -58,12 +65,12 @@ export function filterAllowedTools(tools: CachedTool[], allowedTools: string[] |
   return tools.filter((t) => set.has(t.name));
 }
 
-async function scope(grantId: string): Promise<ScopeEntry[]> {
+async function scope(grantId: string, includeAdmin = false): Promise<ScopeEntry[]> {
   const rows = await prisma.accessGrantInstallation.findMany({
     where: { grantId },
     include: { installation: { include: { toolCache: true, template: { select: { description: true } } } } },
   });
-  const entries = await Promise.all(
+  const entries: ScopeEntry[] = await Promise.all(
     rows.map(async ({ installation: i, allowedTools: rawAllowed, allowedEndpoints: rawEndpoints }) => {
       const allowedTools = parseAllowedTools(rawAllowed);
       const allowedEndpoints = i.transport === 'builtin' ? parseAllowedTools(rawEndpoints) : null;
@@ -85,6 +92,19 @@ async function scope(grantId: string): Promise<ScopeEntry[]> {
       };
     }),
   );
+  if (includeAdmin) {
+    entries.push({
+      id: PLUGWAY_ADMIN_SLUG,
+      slug: PLUGWAY_ADMIN_SLUG,
+      name: PLUGWAY_ADMIN_NAME,
+      transport: 'admin',
+      status: 'ok',
+      description: PLUGWAY_ADMIN_DESCRIPTION,
+      tools: ADMIN_CACHED_TOOLS,
+      allowedTools: null,
+      allowedEndpoints: null,
+    });
+  }
   return entries.sort((a, b) => a.slug.localeCompare(b.slug));
 }
 
@@ -216,8 +236,8 @@ function withDiscoveryLog(ctx: { grantId: string; userId: string }, fn: (input: 
   };
 }
 
-export function buildHubServer(ctx: { grantId: string; userId: string; role?: 'user' | 'admin' }) {
-  const isAdmin = ctx.role === 'admin';
+export function buildHubServer(ctx: { grantId: string; userId: string; role?: 'user' | 'admin'; allowAdminTools?: boolean }) {
+  const isAdmin = ctx.role === 'admin' && ctx.allowAdminTools === true;
   const server = new McpServer(
     { name: 'plugway', version: '0.1.0' },
     { instructions: isAdmin ? `${INSTRUCTIONS}${ADMIN_INSTRUCTIONS_ADDENDUM}` : INSTRUCTIONS },
@@ -240,8 +260,10 @@ export function buildHubServer(ctx: { grantId: string; userId: string; role?: 'u
       annotations: { readOnlyHint: true },
     },
     withDiscoveryLog(ctx, async ({ mcp, tool, query, limit }) => {
-      const entries = await scope(ctx.grantId);
-      if (!entries.length) return fail('Nenhum MCP liberado para esta credencial. Edite o escopo em Credenciais no Plugway.');
+      const entries = await scope(ctx.grantId, isAdmin);
+      if (!entries.length) {
+        return fail('Nenhum MCP liberado para esta credencial. Edite o escopo em Credenciais no Plugway.');
+      }
 
       const pool = mcp ? entries.filter((e) => e.slug === mcp) : entries;
       if (mcp && !pool.length) return fail(`MCP "${mcp}" não está liberado. Disponíveis: ${entries.map((e) => e.slug).join(', ')}`);
@@ -312,7 +334,7 @@ export function buildHubServer(ctx: { grantId: string; userId: string; role?: 'u
       const inText = JSON.stringify({ mcp, tool, arguments: args });
       const requestBytes = Buffer.byteLength(inText);
       const inputTokens = countTokens(inText);
-      const entries = await scope(ctx.grantId);
+      const entries = await scope(ctx.grantId, isAdmin);
       const entry = entries.find((e) => e.slug === mcp);
       // Do not persist agent-supplied slug/tool as an execution identifier for REST.
       let loggedTool = entry?.transport === 'builtin'
@@ -325,7 +347,7 @@ export function buildHubServer(ctx: { grantId: string; userId: string; role?: 'u
             data: {
               id: traceId,
               grantId: ctx.grantId,
-              installationId: entry?.id ?? null,
+              installationId: entry && entry.transport !== 'admin' ? entry.id : null,
               userId: ctx.userId,
               mcp,
               tool: loggedTool,
@@ -355,6 +377,19 @@ export function buildHubServer(ctx: { grantId: string; userId: string; role?: 'u
       if (entry.status === 'needs_auth') {
         await log('upstream_error', 0, 'needs_auth');
         return failT(`MCP "${mcp}" precisa de autorização. Conecte em ${env.appUrl}/installations/${entry.id}`);
+      }
+
+      if (entry.transport === 'admin') {
+        const result = await callAdminTool(ctx, tool, args);
+        const outText = resultText(result);
+        const isDenied = Boolean(result.isError && /^Acesso negado:/i.test(outText));
+        await log(
+          isDenied ? 'denied' : result.isError ? 'tool_error' : 'ok',
+          Buffer.byteLength(outText),
+          result.isError ? outText : undefined,
+          countTokens(outText),
+        );
+        return { ...result, _meta: { ...result._meta, 'plugway/trace_id': traceId } };
       }
 
       try {
@@ -399,10 +434,6 @@ export function buildHubServer(ctx: { grantId: string; userId: string; role?: 'u
       }
     },
   );
-
-  if (isAdmin) {
-    registerAdminTools(server, ctx);
-  }
 
   return server;
 }
