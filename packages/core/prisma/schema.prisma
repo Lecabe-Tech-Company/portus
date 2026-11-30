@@ -115,6 +115,7 @@ enum TemplateStatus {
 }
 
 model Template {
+  category          String         @default("Sem categoria") @db.VarChar(80)
   id                String         @id @default(uuid())
   authorId          String?
   author            User?          @relation("TemplateAuthor", fields: [authorId], references: [id], onDelete: SetNull)
@@ -216,6 +217,7 @@ enum GrantType {
 }
 
 model AccessGrant {
+  manageCategories Boolean   @default(false)
   id               String    @id @default(uuid())
   userId           String
   user             User      @relation(fields: [userId], references: [id], onDelete: Cascade)

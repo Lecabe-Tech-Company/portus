@@ -57,12 +57,15 @@ export function filterAllowedTools(tools: CachedTool[], allowedTools: string[] |
   return tools.filter((t) => set.has(t.name));
 }
 
-async function scope(grantId: string): Promise<ScopeEntry[]> {
+const CATEGORY_TOOL = 'update_connector_category';
+const categoryInput = z.object({ connectorId: z.string().uuid(), category: z.string().trim().min(1).max(80) });
+
+async function scope(grantId: string, manageCategories = false): Promise<ScopeEntry[]> {
   const rows = await prisma.accessGrantInstallation.findMany({
     where: { grantId },
     include: { installation: { include: { toolCache: true, template: { select: { description: true } } } } },
   });
-  const entries = await Promise.all(
+  const entries: ScopeEntry[] = await Promise.all(
     rows.map(async ({ installation: i, allowedTools: rawAllowed, allowedEndpoints: rawEndpoints }) => {
       const allowedTools = parseAllowedTools(rawAllowed);
       const allowedEndpoints = i.transport === 'builtin' ? parseAllowedTools(rawEndpoints) : null;
@@ -84,6 +87,18 @@ async function scope(grantId: string): Promise<ScopeEntry[]> {
       };
     }),
   );
+  if (manageCategories) {
+    entries.push({
+      id: '', slug: 'plugway/admin', name: 'Plugway Admin', description: 'Administração do catálogo',
+      transport: 'admin', status: 'ok', allowedTools: [CATEGORY_TOOL], allowedEndpoints: null,
+      tools: [{
+        name: CATEGORY_TOOL, description: 'Altera a categoria de um conector pelo UUID do template do catálogo.',
+        inputSchema: { type: 'object', required: ['connectorId', 'category'], properties: {
+          connectorId: { type: 'string', format: 'uuid' }, category: { type: 'string', minLength: 1, maxLength: 80 },
+        } },
+      }],
+    });
+  }
   return entries.sort((a, b) => a.slug.localeCompare(b.slug));
 }
 
@@ -215,7 +230,7 @@ function withDiscoveryLog(ctx: { grantId: string; userId: string }, fn: (input: 
   };
 }
 
-export function buildHubServer(ctx: { grantId: string; userId: string }) {
+export function buildHubServer(ctx: { grantId: string; userId: string; manageCategories?: boolean }) {
   const server = new McpServer({ name: 'plugway', version: '0.1.0' }, { instructions: INSTRUCTIONS });
 
   server.registerTool(
@@ -235,7 +250,7 @@ export function buildHubServer(ctx: { grantId: string; userId: string }) {
       annotations: { readOnlyHint: true },
     },
     withDiscoveryLog(ctx, async ({ mcp, tool, query, limit }) => {
-      const entries = await scope(ctx.grantId);
+      const entries = await scope(ctx.grantId, ctx.manageCategories);
       if (!entries.length) return fail('Nenhum MCP liberado para esta credencial. Edite o escopo em Credenciais no Plugway.');
 
       const pool = mcp ? entries.filter((e) => e.slug === mcp) : entries;
@@ -307,7 +322,7 @@ export function buildHubServer(ctx: { grantId: string; userId: string }) {
       const inText = JSON.stringify({ mcp, tool, arguments: args });
       const requestBytes = Buffer.byteLength(inText);
       const inputTokens = countTokens(inText);
-      const entries = await scope(ctx.grantId);
+      const entries = await scope(ctx.grantId, ctx.manageCategories);
       const entry = entries.find((e) => e.slug === mcp);
       // Do not persist agent-supplied slug/tool as an execution identifier for REST.
       let loggedTool = entry?.transport === 'builtin'
@@ -320,7 +335,7 @@ export function buildHubServer(ctx: { grantId: string; userId: string }) {
             data: {
               id: traceId,
               grantId: ctx.grantId,
-              installationId: entry?.id ?? null,
+              installationId: entry?.id || null,
               userId: ctx.userId,
               mcp,
               tool: loggedTool,
@@ -353,6 +368,23 @@ export function buildHubServer(ctx: { grantId: string; userId: string }) {
       }
 
       try {
+        if (entry.transport === 'admin') {
+          const parsed = categoryInput.safeParse(args);
+          if (!parsed.success) {
+            await log('tool_error', 0, 'argumentos inválidos');
+            return failT('Informe connectorId (UUID) e category (1 a 80 caracteres).');
+          }
+          const { connectorId, category } = parsed.data;
+          const updated = await prisma.template.updateMany({ where: { id: connectorId }, data: { category } });
+          if (!updated.count) {
+            await log('tool_error', 0, 'conector inexistente');
+            return failT('Conector não encontrado.');
+          }
+          const result = json({ connectorId, category });
+          const output = resultText(result);
+          await log('ok', Buffer.byteLength(output), undefined, countTokens(output));
+          return result;
+        }
         const inst = await loadInstallation(entry.id);
         const builtinSignal = inst.transport === 'builtin' ? AbortSignal.timeout(CALL_TIMEOUT_MS) : undefined;
         let timer: NodeJS.Timeout | undefined;
@@ -373,6 +405,10 @@ export function buildHubServer(ctx: { grantId: string; userId: string }) {
         await log(restCode === 'REST_TIMEOUT' ? 'timeout' : result.isError ? 'tool_error' : 'ok', Buffer.byteLength(outText), restCode, countTokens(outText));
         return { ...result, _meta: { ...result._meta, 'plugway/trace_id': traceId } };
       } catch (err) {
+        if (entry.transport === 'admin') {
+          await log('tool_error', 0, 'falha ao atualizar categoria');
+          return failT('Falha ao atualizar categoria.');
+        }
         if (err instanceof TimeoutError) {
           await log('timeout', 0, 'timeout');
           return failT(`A tool "${tool}" não respondeu em ${CALL_TIMEOUT_MS / 1000}s.`);

@@ -122,6 +122,7 @@ export default function CatalogPage() {
   const catalog = useApi<Template[]>('/catalog');
   const mine = useApi<Template[]>('/templates/mine');
   const installs = useApi<InstallationSummary[]>('/installations');
+  const [category, setCategory] = useState<string | null>(null);
   const [owned, setOwned] = useState<Owned>('all');
   const [q, setQ] = useState('');
   const [kind, setKind] = useState<'all' | 'builtin' | 'stdio' | 'remote'>('all');
@@ -156,10 +157,17 @@ export default function CatalogPage() {
     return { all: withInstall.length, installed, available: withInstall.length - installed };
   }, [withInstall]);
 
+  const categories = useMemo(() => {
+    const counts = new Map<string, number>();
+    for (const { t } of withInstall) counts.set(t.category, (counts.get(t.category) ?? 0) + 1);
+    return [...counts].sort(([a], [b]) => a.localeCompare(b, 'pt-BR'));
+  }, [withInstall]);
+
   const list = useMemo(() => {
     const s = q.trim().toLowerCase();
     return withInstall.filter(
       ({ t, installed }) =>
+        (category === null || t.category === category) &&
         (owned === 'all' || (owned === 'installed') === Boolean(installed)) &&
         (kind === 'all' ||
           (kind === 'builtin'
@@ -169,8 +177,8 @@ export default function CatalogPage() {
               : t.transport === 'http' || t.transport === 'sse')) &&
         (!s || `${t.name} ${t.slug} ${t.description} ${t.packageRef ?? ''}`.toLowerCase().includes(s)),
     );
-  }, [withInstall, q, kind, owned]);
-  const filtering = Boolean(q) || owned !== 'all' || kind !== 'all';
+  }, [withInstall, q, kind, owned, category]);
+  const filtering = category !== null || Boolean(q) || owned !== 'all' || kind !== 'all';
 
   return (
     <>
@@ -188,67 +196,80 @@ export default function CatalogPage() {
         </TabsList>
 
         <TabsContent value="all" className="mt-5">
-          <div className="mb-5 flex flex-wrap gap-2">
-            <div className="relative min-w-60 flex-1">
-              <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-[var(--placeholder)]" aria-hidden="true" />
-              <Input aria-label="Buscar MCP" placeholder="Buscar por nome, pacote ou descrição" className="pl-8" value={q} onChange={(e) => setQ(e.target.value)} />
-            </div>
-            <select aria-label="Tipo" className="h-8 rounded-[var(--radius-control)] border border-[var(--border)] bg-white px-2 text-[13px]" value={kind} onChange={(e) => setKind(e.target.value as typeof kind)}>
-              <option value="all">Todos os tipos</option>
-              <option value="builtin">Tools do Plugway</option>
-              <option value="stdio">Pacotes</option>
-              <option value="remote">Remotos</option>
-            </select>
-            <div role="radiogroup" aria-label="Filtrar por instalação" className="flex h-8 rounded-[var(--radius-control)] border border-[var(--border)] bg-white p-0.5">
-              {(Object.keys(OWNED_LABEL) as Owned[]).map((o) => (
-                <button
-                  key={o}
-                  type="button"
-                  role="radio"
-                  aria-checked={owned === o}
-                  onClick={() => setOwned(o)}
-                  className={cn(
-                    'cursor-pointer rounded-[calc(var(--radius-control)-2px)] px-2.5 text-[12.5px] font-medium transition-colors focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-[var(--focus-ring)]',
-                    owned === o ? 'bg-[var(--accent-soft)] text-[var(--accent-strong)]' : 'text-[var(--text)] hover:bg-[var(--surface-muted)]',
-                  )}
-                >
-                  {OWNED_LABEL[o]} <span className="tabular text-[var(--muted)]">{ownedCount[o]}</span>
+          <div className="grid items-start gap-5 md:grid-cols-[11rem_minmax(0,1fr)]">
+            <nav aria-label="Categorias" className="grid gap-1 rounded-lg border border-[var(--border)] p-2">
+              <h2 className="px-2 py-1 text-sm font-semibold">Categorias</h2>
+              {([[null, withInstall.length], ...categories] as [string | null, number][]).map(([name, count]) => (
+                <button key={name ?? ''} type="button" aria-pressed={category === name} onClick={() => setCategory(name)}
+                  className={cn('flex items-center justify-between gap-2 rounded px-2 py-1.5 text-left text-sm', category === name && 'bg-[var(--accent-soft)] text-[var(--accent-strong)]')}>
+                  <span className="break-words min-w-0">{name ?? 'Todas'}</span><span className="tabular-nums">{count}</span>
                 </button>
               ))}
+            </nav>
+            <div className="min-w-0">
+              <div className="mb-5 flex flex-wrap gap-2">
+                <div className="relative min-w-60 flex-1">
+                  <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-[var(--placeholder)]" aria-hidden="true" />
+                  <Input aria-label="Buscar MCP" placeholder="Buscar por nome, pacote ou descrição" className="pl-8" value={q} onChange={(e) => setQ(e.target.value)} />
+                </div>
+                <select aria-label="Tipo" className="h-8 rounded-[var(--radius-control)] border border-[var(--border)] bg-white px-2 text-[13px]" value={kind} onChange={(e) => setKind(e.target.value as typeof kind)}>
+                  <option value="all">Todos os tipos</option>
+                  <option value="builtin">Tools do Plugway</option>
+                  <option value="stdio">Pacotes</option>
+                  <option value="remote">Remotos</option>
+                </select>
+                <div role="radiogroup" aria-label="Filtrar por instalação" className="flex h-8 rounded-[var(--radius-control)] border border-[var(--border)] bg-white p-0.5">
+                  {(Object.keys(OWNED_LABEL) as Owned[]).map((o) => (
+                    <button
+                      key={o}
+                      type="button"
+                      role="radio"
+                      aria-checked={owned === o}
+                      onClick={() => setOwned(o)}
+                      className={cn(
+                        'cursor-pointer rounded-[calc(var(--radius-control)-2px)] px-2.5 text-[12.5px] font-medium transition-colors focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-[var(--focus-ring)]',
+                        owned === o ? 'bg-[var(--accent-soft)] text-[var(--accent-strong)]' : 'text-[var(--text)] hover:bg-[var(--surface-muted)]',
+                      )}
+                    >
+                      {OWNED_LABEL[o]} <span className="tabular text-[var(--muted)]">{ownedCount[o]}</span>
+                    </button>
+                  ))}
+                </div>
+              </div>
+              {catalog.error && <ErrorState message={catalog.error} onRetry={catalog.reload} />}
+              {catalog.loading && (
+                <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+                  {Array.from({ length: 6 }, (_, i) => <Skeleton key={i} className="h-52" />)}
+                </div>
+              )}
+              {catalog.data && !list.length && (
+                <Panel>
+                  <EmptyState
+                    icon={BookOpen}
+                    title={filtering ? 'Nada encontrado' : 'Catálogo vazio'}
+                    description={filtering ? 'Mude os filtros ou envie o MCP que você procura.' : 'Envie o primeiro MCP para começar.'}
+                    action={
+                      filtering ? (
+                        <Button variant="outline" onClick={() => { setCategory(null); setQ(''); setOwned('all'); setKind('all'); }}>Limpar filtros</Button>
+                      ) : (
+                        <Button onClick={() => setDialog({ base: null })}>Enviar MCP</Button>
+                      )
+                    }
+                  />
+                </Panel>
+              )}
+              <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+                {list.map(({ t, installed }) => (
+                  <TemplateCard
+                    key={t.id}
+                    t={t}
+                    installed={installed}
+                    deleting={deletingId === t.id}
+                    onDelete={canDelete && t.transport !== 'builtin' ? removeTemplate : undefined}
+                  />
+                ))}
+              </div>
             </div>
-          </div>
-          {catalog.error && <ErrorState message={catalog.error} onRetry={catalog.reload} />}
-          {catalog.loading && (
-            <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-              {Array.from({ length: 6 }, (_, i) => <Skeleton key={i} className="h-52" />)}
-            </div>
-          )}
-          {catalog.data && !list.length && (
-            <Panel>
-              <EmptyState
-                icon={BookOpen}
-                title={filtering ? 'Nada encontrado' : 'Catálogo vazio'}
-                description={filtering ? 'Mude os filtros ou envie o MCP que você procura.' : 'Envie o primeiro MCP para começar.'}
-                action={
-                  filtering ? (
-                    <Button variant="outline" onClick={() => { setQ(''); setOwned('all'); setKind('all'); }}>Limpar filtros</Button>
-                  ) : (
-                    <Button onClick={() => setDialog({ base: null })}>Enviar MCP</Button>
-                  )
-                }
-              />
-            </Panel>
-          )}
-          <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-            {list.map(({ t, installed }) => (
-              <TemplateCard
-                key={t.id}
-                t={t}
-                installed={installed}
-                deleting={deletingId === t.id}
-                onDelete={canDelete && t.transport !== 'builtin' ? removeTemplate : undefined}
-              />
-            ))}
           </div>
         </TabsContent>
 

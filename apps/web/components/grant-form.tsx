@@ -1,5 +1,6 @@
 'use client';
 
+import { useMe } from '@/lib/auth';
 import { useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
@@ -34,6 +35,8 @@ function initialScope(grant: Grant | null): GrantScopeMap {
 
 /** Criação e edição de credencial em página própria: a lista de MCPs pode ser longa. */
 export function GrantForm({ installations, grant }: { installations: InstallationSummary[]; grant: Grant | null }) {
+  const me = useMe();
+  const [manageCategories, setManageCategories] = useState(grant?.manageCategories ?? false);
   const router = useRouter();
   const [name, setName] = useState(grant?.name ?? '');
   const [scope, setScope] = useState<GrantScopeMap>(() => initialScope(grant));
@@ -53,7 +56,7 @@ export function GrantForm({ installations, grant }: { installations: Installatio
     }));
     try {
       if (grant) {
-        await api.patch(`/grants/${grant.id}`, { name, installations: payloadInstallations });
+        await api.patch(`/grants/${grant.id}`, { name, manageCategories, installations: payloadInstallations });
         toast.success('Credencial atualizada.');
         router.push('/credentials');
         return;
@@ -61,6 +64,7 @@ export function GrantForm({ installations, grant }: { installations: Installatio
       const res = await api.post<{ token: string }>('/grants', {
         name,
         installations: payloadInstallations,
+        manageCategories,
         expiresInDays: expires,
       });
       setToken(res.token);
@@ -104,6 +108,12 @@ export function GrantForm({ installations, grant }: { installations: Installatio
               : 'O agente com este token só enxerga os MCPs marcados. Expanda cada MCP para escolher tools ou endpoints REST específicos.'}
           </p>
         </div>
+        {me.role === 'admin' && me.mfaEnabled && (
+          <label className="flex items-center gap-2 text-sm">
+            <input type="checkbox" checked={manageCategories} onChange={(e) => setManageCategories(e.target.checked)} />
+            Permitir que esta credencial altere as categorias do catálogo
+          </label>
+        )}
         <McpPicker items={installations} value={scope} onChange={setScope} fill />
       </section>
 

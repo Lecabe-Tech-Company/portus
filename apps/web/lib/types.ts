@@ -179,6 +179,7 @@ export interface ConfigField {
 }
 
 export interface Template {
+  category: string;
   id: string;
   name: string;
   slug: string;
@@ -274,6 +275,7 @@ export interface InstallationDetail extends Omit<InstallationSummary, 'template'
 }
 
 export interface Grant {
+  manageCategories: boolean;
   id: string;
   type: 'token' | 'oauth';
   name: string;

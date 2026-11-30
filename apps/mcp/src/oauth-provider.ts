@@ -175,7 +175,7 @@ export class PlugwayOAuthProvider implements OAuthServerProvider {
       scopes: [],
       // Token manual sem expiração: o SDK exige expiresAt numérico; usa um horizonte longo.
       expiresAt: Math.floor((expiresAt ?? new Date(Date.now() + 365 * 86400_000)).getTime() / 1000),
-      extra: { grantId: grant.id, userId: grant.userId },
+      extra: { grantId: grant.id, userId: grant.userId, manageCategories: grant.manageCategories && grant.user.role === 'admin' && Boolean(grant.user.mfaEnabledAt) },
     };
   }
 

@@ -50,6 +50,7 @@ export const templateSelect = {
   id: true,
   name: true,
   slug: true,
+  category: true,
   description: true,
   transport: true,
   runtime: true,
@@ -94,7 +95,6 @@ export class CatalogController implements OnModuleInit {
       },
       select: templateSelect,
       orderBy: [{ installations: { _count: 'desc' } }, { name: 'asc' }],
-      take: 200,
     });
     // Tools oficiais do Plugway aparecem primeiro no catálogo.
     rows.sort((a, b) => Number(b.transport === 'builtin') - Number(a.transport === 'builtin'));
@@ -137,14 +137,17 @@ export class CatalogController implements OnModuleInit {
       const err = validatePackageRef(body.runtime, body.packageRef);
       if (err) throw new BadRequestException({ message: 'Pacote inválido', fields: { packageRef: err } });
     }
+    let category: string | undefined;
     if (body.supersedesId) {
       const prev = await prisma.template.findUnique({ where: { id: body.supersedesId } });
       if (!prev || (prev.authorId !== user.id && user.role !== 'admin')) throw new BadRequestException('Versão anterior inválida');
+      category = prev.category;
     }
     const isAdmin = user.role === 'admin';
     const t = await prisma.template.create({
       data: {
         ...body,
+        category,
         runtime: body.transport === 'stdio' ? body.runtime : null,
         packageRef: body.transport === 'stdio' ? body.packageRef : null,
         url: body.transport === 'stdio' ? null : body.url,
