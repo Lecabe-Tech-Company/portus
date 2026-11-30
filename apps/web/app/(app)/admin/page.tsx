@@ -159,8 +159,8 @@ function Templates() {
                 </span>
                 <span className="flex gap-2">
                   {t.upstreamAuth === 'oauth' && <Button size="sm" variant="outline" onClick={() => setOauth(t)}>App OAuth</Button>}
-                  {t.status !== 'rejected' && <Button size="sm" variant="destructive-outline" onClick={() => setReview({ t, action: 'reject' })}>Recusar</Button>}
-                  {t.status !== 'approved' && <Button size="sm" onClick={() => setReview({ t, action: 'approve' })}>Aprovar</Button>}
+                  {t.transport !== 'builtin' && t.status !== 'rejected' && <Button size="sm" variant="destructive-outline" onClick={() => setReview({ t, action: 'reject' })}>Recusar</Button>}
+                  {t.transport !== 'builtin' && t.status !== 'approved' && <Button size="sm" onClick={() => setReview({ t, action: 'approve' })}>Aprovar</Button>}
                 </span>
               </div>
             </li>

@@ -2,7 +2,7 @@
 
 import Link from 'next/link';
 import { useMemo, useState } from 'react';
-import { BookOpen, Check, Download, Globe, Package, Search } from 'lucide-react';
+import { BookOpen, Check, Download, Globe, Package, Search, Webhook } from 'lucide-react';
 import { EmptyState, ErrorState } from '@/components/empty-state';
 import { PageHeader } from '@/components/page-header';
 import { Panel } from '@/components/panel';
@@ -26,14 +26,20 @@ function installedOf(installs: InstallationSummary[] | null | undefined, t: Temp
 }
 
 function TemplateCard({ t, installed }: { t: Template; installed: InstallationSummary | null }) {
-  const Icon = t.transport === 'stdio' ? Package : Globe;
+  const builtin = t.transport === 'builtin';
+  const Icon = builtin ? Webhook : t.transport === 'stdio' ? Package : Globe;
   const required = t.configSchema.filter((c) => c.required).length;
   return (
-    <Panel className="flex flex-col">
+    <Panel className={cn('flex flex-col', builtin && 'border-[var(--accent)]/40')}>
       <div className="flex flex-1 flex-col p-5">
         <div className="flex items-start gap-3">
-          <span className="grid h-9 w-9 shrink-0 place-items-center rounded-lg border border-[var(--border)]">
-            <Icon className="h-4 w-4 text-[var(--title)]" aria-hidden="true" strokeWidth={1.75} />
+          <span
+            className={cn(
+              'grid h-9 w-9 shrink-0 place-items-center rounded-lg border',
+              builtin ? 'border-[var(--accent)]/30 bg-[var(--accent-soft)] text-[var(--accent-strong)]' : 'border-[var(--border)] text-[var(--title)]',
+            )}
+          >
+            <Icon className="h-4 w-4" aria-hidden="true" strokeWidth={1.75} />
           </span>
           <div className="min-w-0 flex-1">
             <p className="flex items-center gap-2 text-[14.5px] font-semibold text-[var(--title)]">
@@ -44,12 +50,15 @@ function TemplateCard({ t, installed }: { t: Template; installed: InstallationSu
                 </Badge>
               )}
             </p>
-            <p className="code-block truncate text-[11.5px] text-[var(--muted)]">{t.packageRef ?? t.url}</p>
+            <p className="code-block truncate text-[11.5px] text-[var(--muted)]">
+              {builtin ? 'nativo · REST via MCP' : (t.packageRef ?? t.url)}
+            </p>
           </div>
         </div>
         <p className="mt-3 line-clamp-3 flex-1 text-[13px] leading-5 text-[var(--muted)]">{t.description || 'Sem descrição.'}</p>
         <div className="mt-4 flex flex-wrap gap-1.5">
-          <Badge variant="outline">{TRANSPORT_LABEL[t.transport]}</Badge>
+          <Badge variant={builtin ? 'info' : 'outline'}>{TRANSPORT_LABEL[t.transport]}</Badge>
+          {builtin && <Badge variant="outline">REST</Badge>}
           {t.upstreamAuth === 'oauth' && <Badge variant="info">OAuth</Badge>}
           {required > 0 && <Badge variant="warning">{required} obrigatório{required > 1 ? 's' : ''}</Badge>}
           {t.visibility === 'private' && <Badge variant="neutral">Privado</Badge>}
@@ -59,7 +68,7 @@ function TemplateCard({ t, installed }: { t: Template; installed: InstallationSu
       <div className="flex items-center justify-between border-t border-[var(--border)] bg-[var(--surface-footer)] px-5 py-3">
         <span className="flex items-center gap-1 text-[12px] text-[var(--muted)]">
           <Download className="h-3.5 w-3.5" aria-hidden="true" /> {t.installCount}
-          {t.author && <span className="ml-2 truncate">por {t.author.name}</span>}
+          {builtin ? <span className="ml-2 truncate font-medium text-[var(--accent-strong)]">Oficial Plugway</span> : t.author && <span className="ml-2 truncate">por {t.author.name}</span>}
         </span>
         {installed ? (
           <span className="flex gap-1.5">
@@ -88,7 +97,7 @@ export default function CatalogPage() {
   const installs = useApi<InstallationSummary[]>('/installations');
   const [owned, setOwned] = useState<Owned>('all');
   const [q, setQ] = useState('');
-  const [kind, setKind] = useState<'all' | 'stdio' | 'remote'>('all');
+  const [kind, setKind] = useState<'all' | 'builtin' | 'stdio' | 'remote'>('all');
   const [dialog, setDialog] = useState<{ base: Template | null } | null>(null);
 
   const withInstall = useMemo(
@@ -105,7 +114,12 @@ export default function CatalogPage() {
     return withInstall.filter(
       ({ t, installed }) =>
         (owned === 'all' || (owned === 'installed') === Boolean(installed)) &&
-        (kind === 'all' || (kind === 'stdio' ? t.transport === 'stdio' : t.transport !== 'stdio')) &&
+        (kind === 'all' ||
+          (kind === 'builtin'
+            ? t.transport === 'builtin'
+            : kind === 'stdio'
+              ? t.transport === 'stdio'
+              : t.transport === 'http' || t.transport === 'sse')) &&
         (!s || `${t.name} ${t.slug} ${t.description} ${t.packageRef ?? ''}`.toLowerCase().includes(s)),
     );
   }, [withInstall, q, kind, owned]);
@@ -113,7 +127,7 @@ export default function CatalogPage() {
 
   return (
     <>
-      <PageHeader title="Catálogo" description="MCPs revisados pela equipe e pela comunidade, com versão fixada.">
+      <PageHeader title="Catálogo" description="Tools oficiais do Plugway e MCPs revisados pela equipe e pela comunidade.">
         <Button variant="outline" asChild>
           <Link href="/installations/new?source=remote">Conectar por URL</Link>
         </Button>
@@ -134,6 +148,7 @@ export default function CatalogPage() {
             </div>
             <select aria-label="Tipo" className="h-8 rounded-[var(--radius-control)] border border-[var(--border)] bg-white px-2 text-[13px]" value={kind} onChange={(e) => setKind(e.target.value as typeof kind)}>
               <option value="all">Todos os tipos</option>
+              <option value="builtin">Tools do Plugway</option>
               <option value="stdio">Pacotes</option>
               <option value="remote">Remotos</option>
             </select>

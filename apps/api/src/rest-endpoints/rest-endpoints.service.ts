@@ -1,0 +1,262 @@
+import { BadRequestException, ConflictException, Injectable, NotFoundException } from '@nestjs/common';
+import {
+  SLUG_RE,
+  assertPublicEndpointUrl,
+  decryptEndpointHeaders,
+  encryptEndpointHeaders,
+  executeRestEndpoint,
+  maskEndpointHeaders,
+  parseUrlParams,
+  prisma,
+  Prisma,
+  refreshUserBuiltinInstallations,
+  RestValidationError,
+  type HttpMethod,
+  type RestCallInput,
+  type RestEndpoint,
+  type RestHeaderSecret,
+  type UrlParamMapping,
+  type User,
+} from '@plugway/core';
+
+export interface CreateRestEndpointInput {
+  slug: string;
+  name: string;
+  description: string;
+  method: HttpMethod;
+  url: string;
+  headers: { name: string; value?: string; secret?: boolean }[];
+  urlParams: UrlParamMapping[];
+  inputSchema?: Record<string, unknown> | null;
+  outputSchema?: Record<string, unknown> | null;
+  timeoutMs: number;
+  enabled: boolean;
+}
+
+export interface UpdateRestEndpointInput {
+  slug?: string;
+  name?: string;
+  description?: string;
+  method?: HttpMethod;
+  url?: string;
+  headers?: { name: string; value?: string; secret?: boolean }[];
+  urlParams?: UrlParamMapping[];
+  inputSchema?: Record<string, unknown> | null;
+  outputSchema?: Record<string, unknown> | null;
+  timeoutMs?: number;
+  enabled?: boolean;
+}
+
+const MAX_SCHEMA_BYTES = 64 * 1024;
+
+@Injectable()
+export class RestEndpointsService {
+  private async owned(user: User, id: string): Promise<RestEndpoint> {
+    const ep = await prisma.restEndpoint.findFirst({ where: { id, userId: user.id } });
+    if (!ep) throw new NotFoundException('Endpoint REST não encontrado');
+    return ep;
+  }
+
+  private assertSlug(slug: string) {
+    if (!SLUG_RE.test(slug)) {
+      throw new BadRequestException({
+        message: 'Slug inválido',
+        fields: { slug: 'Use 2–40 letras minúsculas, números ou hífen' },
+      });
+    }
+  }
+
+  private async assertUrl(url: string) {
+    try {
+      await assertPublicEndpointUrl(url);
+    } catch (err) {
+      throw new BadRequestException({ message: 'URL inválida', fields: { url: (err as Error).message } });
+    }
+  }
+
+  private assertSchemaSize(field: 'inputSchema' | 'outputSchema', schema: Record<string, unknown> | null | undefined) {
+    if (!schema) return;
+    if (Buffer.byteLength(JSON.stringify(schema)) > MAX_SCHEMA_BYTES) {
+      throw new BadRequestException({
+        message: 'Schema muito grande',
+        fields: { [field]: 'O schema deve ter no máximo 64 KB' },
+      });
+    }
+  }
+
+  private assertUrlParamsUnique(params: UrlParamMapping[]) {
+    const seen = new Set<string>();
+    for (const p of params) {
+      const key = `${p.in}:${p.name}`;
+      if (seen.has(key)) {
+        throw new BadRequestException({
+          message: 'Parâmetro de URL duplicado',
+          fields: { urlParams: `Parâmetro "${p.name}" (${p.in}) duplicado` },
+        });
+      }
+      seen.add(key);
+    }
+  }
+
+  private summary(ep: RestEndpoint) {
+    const headers = decryptEndpointHeaders(ep.headers);
+    const urlParams = parseUrlParams(ep.urlParams);
+    return {
+      id: ep.id,
+      slug: ep.slug,
+      name: ep.name,
+      description: ep.description,
+      method: ep.method,
+      url: ep.url,
+      urlParamsCount: urlParams.length,
+      headerCount: headers.length,
+      hasInputSchema: Boolean(ep.inputSchema && Object.keys(ep.inputSchema as object).length > 0),
+      hasOutputSchema: Boolean(ep.outputSchema && Object.keys(ep.outputSchema as object).length > 0),
+      timeoutMs: ep.timeoutMs,
+      enabled: ep.enabled,
+      createdAt: ep.createdAt,
+      updatedAt: ep.updatedAt,
+    };
+  }
+
+  private detail(ep: RestEndpoint) {
+    const headers = decryptEndpointHeaders(ep.headers);
+    const urlParams = parseUrlParams(ep.urlParams);
+    return {
+      ...this.summary(ep),
+      headers: maskEndpointHeaders(headers),
+      urlParams,
+      inputSchema: ep.inputSchema ?? null,
+      outputSchema: ep.outputSchema ?? null,
+    };
+  }
+
+  async list(user: User) {
+    const rows = await prisma.restEndpoint.findMany({
+      where: { userId: user.id },
+      orderBy: [{ enabled: 'desc' }, { slug: 'asc' }],
+    });
+    return rows.map((ep) => this.summary(ep));
+  }
+
+  async get(user: User, id: string) {
+    const ep = await this.owned(user, id);
+    return this.detail(ep);
+  }
+
+  async create(user: User, input: CreateRestEndpointInput) {
+    this.assertSlug(input.slug);
+    await this.assertUrl(input.url);
+    this.assertUrlParamsUnique(input.urlParams);
+    this.assertSchemaSize('inputSchema', input.inputSchema);
+    this.assertSchemaSize('outputSchema', input.outputSchema);
+
+    if (await prisma.restEndpoint.findUnique({ where: { userId_slug: { userId: user.id, slug: input.slug } } })) {
+      throw new ConflictException({
+        message: 'Slug já usado',
+        fields: { slug: 'Você já tem um endpoint REST com este slug' },
+      });
+    }
+
+    const cleanHeaders: RestHeaderSecret[] = input.headers
+      .filter((h) => h.name.trim())
+      .map((h) => ({ name: h.name.trim(), value: h.value ?? '', secret: h.secret ?? true }));
+
+    const ep = await prisma.restEndpoint.create({
+      data: {
+        userId: user.id,
+        slug: input.slug,
+        name: input.name,
+        description: input.description,
+        method: input.method,
+        url: input.url,
+        headers: encryptEndpointHeaders(cleanHeaders),
+        urlParams: input.urlParams as unknown as Prisma.InputJsonValue,
+        inputSchema: input.inputSchema ? (input.inputSchema as Prisma.InputJsonValue) : undefined,
+        outputSchema: input.outputSchema ? (input.outputSchema as Prisma.InputJsonValue) : undefined,
+        timeoutMs: input.timeoutMs,
+        enabled: input.enabled,
+      },
+    });
+
+    await refreshUserBuiltinInstallations(user.id).catch(() => undefined);
+    return this.detail(ep);
+  }
+
+  async update(user: User, id: string, input: UpdateRestEndpointInput) {
+    const ep = await this.owned(user, id);
+    const data: Prisma.RestEndpointUpdateInput = {};
+
+    if (input.name !== undefined) data.name = input.name;
+    if (input.description !== undefined) data.description = input.description;
+    if (input.method !== undefined) data.method = input.method;
+    if (input.timeoutMs !== undefined) data.timeoutMs = input.timeoutMs;
+    if (input.enabled !== undefined) data.enabled = input.enabled;
+
+    if (input.slug !== undefined && input.slug !== ep.slug) {
+      this.assertSlug(input.slug);
+      const clash = await prisma.restEndpoint.findUnique({ where: { userId_slug: { userId: user.id, slug: input.slug } } });
+      if (clash) {
+        throw new ConflictException({ message: 'Slug já usado', fields: { slug: 'Você já tem um endpoint REST com este slug' } });
+      }
+      data.slug = input.slug;
+    }
+
+    if (input.url !== undefined) {
+      await this.assertUrl(input.url);
+      data.url = input.url;
+    }
+
+    if (input.urlParams !== undefined) {
+      this.assertUrlParamsUnique(input.urlParams);
+      data.urlParams = input.urlParams as unknown as Prisma.InputJsonValue;
+    }
+
+    if (input.inputSchema !== undefined) {
+      this.assertSchemaSize('inputSchema', input.inputSchema);
+      data.inputSchema = input.inputSchema === null ? Prisma.DbNull : (input.inputSchema as Prisma.InputJsonValue);
+    }
+
+    if (input.outputSchema !== undefined) {
+      this.assertSchemaSize('outputSchema', input.outputSchema);
+      data.outputSchema = input.outputSchema === null ? Prisma.DbNull : (input.outputSchema as Prisma.InputJsonValue);
+    }
+
+    if (input.headers !== undefined) {
+      const current = decryptEndpointHeaders(ep.headers);
+      const next: RestHeaderSecret[] = input.headers
+        .filter((h) => h.name.trim())
+        .map((h) => {
+          const name = h.name.trim();
+          const prev = current.find((c) => c.name.toLowerCase() === name.toLowerCase());
+          const secret = h.secret ?? prev?.secret ?? true;
+          // Se o valor vier vazio e for segredo já salvo, preserva o valor guardado (RN-08).
+          const value = h.value !== undefined && h.value !== '' ? h.value : secret ? (prev?.value ?? '') : (h.value ?? '');
+          return { name, value, secret };
+        });
+      data.headers = encryptEndpointHeaders(next);
+    }
+
+    const updated = await prisma.restEndpoint.update({ where: { id }, data });
+    await refreshUserBuiltinInstallations(user.id).catch(() => undefined);
+    return this.detail(updated);
+  }
+
+  async remove(user: User, id: string) {
+    await this.owned(user, id);
+    await prisma.restEndpoint.delete({ where: { id } });
+    await refreshUserBuiltinInstallations(user.id).catch(() => undefined);
+  }
+
+  async test(user: User, id: string, input: RestCallInput) {
+    const ep = await this.owned(user, id);
+    try {
+      return await executeRestEndpoint(ep, input);
+    } catch (err) {
+      if (err instanceof RestValidationError) {
+        throw new BadRequestException({ message: err.message, details: err.details });
+      }
+      throw new BadRequestException({ message: err instanceof Error ? err.message : String(err) });
+    }
+  }
+}

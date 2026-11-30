@@ -34,6 +34,7 @@ export type CreateInstallation =
       values: Record<string, string>;
       oauthClient?: { clientId: string; clientSecret?: string };
       oauthScopes?: string;
+      endpointIds?: string[];
     }
   | {
       source: 'remote';
@@ -56,6 +57,7 @@ export interface UpdateInstallation {
   /** clientId vazio ou null remove o client próprio; clientSecret vazio mantém o guardado. */
   oauthClient?: { clientId: string; clientSecret?: string } | null;
   oauthScopes?: string;
+  endpointIds?: string[];
   enabled?: boolean;
 }
 
@@ -149,6 +151,7 @@ export class InstallationsService {
         upstreamAuth: inst.template.upstreamAuth,
       },
       config: maskConfig(inst.template?.configSchema, config),
+      endpointIds: inst.transport === 'builtin' ? (config.endpointIds ?? []) : undefined,
       oauth:
         inst.upstreamAuth === 'oauth'
           ? {
@@ -165,6 +168,17 @@ export class InstallationsService {
       tools: inst.toolCache?.tools ?? [],
       newerVersion: newer,
     };
+  }
+
+  private async assertOwnEndpoints(userId: string, ids: string[] | undefined): Promise<string[] | undefined> {
+    if (!ids) return undefined;
+    const unique = [...new Set(ids)];
+    if (!unique.length) return [];
+    const count = await prisma.restEndpoint.count({ where: { userId, id: { in: unique } } });
+    if (count !== unique.length) {
+      throw new BadRequestException({ message: 'Endpoint REST inválido', fields: { endpointIds: 'Endpoint REST inválido' } });
+    }
+    return unique;
   }
 
   async create(user: User, input: CreateInstallation) {
@@ -185,6 +199,7 @@ export class InstallationsService {
       if (!t) throw new NotFoundException('Template não encontrado ou não aprovado');
       const errors = validateConfigValues(t.configSchema, input.values);
       if (Object.keys(errors).length) throw new BadRequestException({ message: 'Preencha os campos obrigatórios', fields: prefix(errors) });
+      const endpointIds = t.transport === 'builtin' ? await this.assertOwnEndpoints(user.id, input.endpointIds) : undefined;
       data = {
         userId: user.id,
         templateId: t.id,
@@ -197,6 +212,7 @@ export class InstallationsService {
           values: input.values,
           oauthClient: input.oauthClient?.clientId ? input.oauthClient : undefined,
           oauthScopes: input.oauthScopes || undefined,
+          ...(endpointIds?.length ? { endpointIds } : {}),
         } satisfies InstallationConfig),
         sandboxUid: t.transport === 'stdio' ? await this.allocateUid() : null,
       };
@@ -218,7 +234,11 @@ export class InstallationsService {
       };
     }
     const inst = await prisma.installation.create({ data });
-    this.refreshInBackground(inst.id);
+    if (inst.transport === 'builtin') {
+      await refreshToolCache(inst.id);
+    } else {
+      this.refreshInBackground(inst.id);
+    }
     return { id: inst.id };
   }
 
@@ -245,7 +265,13 @@ export class InstallationsService {
       data.url = input.url;
     }
     let reconnect = false;
-    if (input.values || input.headers || input.oauthClient !== undefined || input.oauthScopes !== undefined) {
+    if (
+      input.values ||
+      input.headers ||
+      input.oauthClient !== undefined ||
+      input.oauthScopes !== undefined ||
+      (inst.transport === 'builtin' && input.endpointIds !== undefined)
+    ) {
       const current = decryptJson<InstallationConfig>(inst.config, { values: {} });
       const values = { ...current.values };
       // Campo vazio = manter o valor guardado (segredos não voltam para o cliente).
@@ -270,8 +296,18 @@ export class InstallationsService {
         };
       }
       const oauthScopes = input.oauthScopes !== undefined ? input.oauthScopes || undefined : current.oauthScopes;
+      const endpointIds =
+        inst.transport === 'builtin' && input.endpointIds !== undefined
+          ? await this.assertOwnEndpoints(user.id, input.endpointIds)
+          : current.endpointIds;
       const clientChanged = oauthClient?.clientId !== current.oauthClient?.clientId || oauthScopes !== current.oauthScopes;
-      data.config = encryptJson({ values, headers, oauthClient, oauthScopes } satisfies InstallationConfig);
+      data.config = encryptJson({
+        values,
+        headers,
+        oauthClient,
+        oauthScopes,
+        ...(endpointIds?.length ? { endpointIds } : {}),
+      } satisfies InstallationConfig);
       // Trocar client ou escopos invalida a autorização anterior.
       if (clientChanged) {
         await prisma.upstreamOAuthToken.deleteMany({ where: { installationId: id } });
@@ -287,11 +323,15 @@ export class InstallationsService {
     if (data.url) reconnect = true;
     await prisma.installation.update({ where: { id }, data });
     if (reconnect || input.enabled === false) await this.disconnect(inst);
-    if (reconnect) this.refreshInBackground(id);
+    if (reconnect) {
+      if (inst.transport === 'builtin') await refreshToolCache(id);
+      else this.refreshInBackground(id);
+    }
     return this.get(user, id);
   }
 
   private async disconnect(inst: { id: string; transport: string }) {
+    if (inst.transport === 'builtin') return;
     if (inst.transport === 'stdio') await stopStdio(inst.id);
     else await remotePool.drop(inst.id);
   }

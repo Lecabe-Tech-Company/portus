@@ -28,6 +28,7 @@ const createSchema = z.discriminatedUnion('source', [
     values: z.record(z.string().max(8192)).default({}),
     oauthClient: oauthClient.optional(),
     oauthScopes,
+    endpointIds: z.array(z.string().uuid()).max(500).optional(),
   }),
   z.object({
     source: z.literal('remote'),
@@ -50,6 +51,7 @@ const updateSchema = z.object({
   headers: z.array(header.extend({ value: z.string().max(8192).optional() })).max(20).optional(),
   oauthClient: oauthClient.nullable().optional(),
   oauthScopes,
+  endpointIds: z.array(z.string().uuid()).max(500).optional(),
   enabled: z.boolean().optional(),
 });
 

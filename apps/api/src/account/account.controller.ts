@@ -2,7 +2,7 @@ import { Body, Controller, Delete, Get, HttpCode, Patch, Res, UnauthorizedExcept
 import type { Response } from 'express';
 import * as argon2 from 'argon2';
 import { z } from 'zod';
-import { prisma, stopStdio, remotePool, type User } from '@plugway/core';
+import { decryptEndpointHeaders, maskEndpointHeaders, parseUrlParams, prisma, stopStdio, remotePool, type User } from '@plugway/core';
 import { CurrentUser, clearSessionCookie } from '../common/session';
 import { ZodPipe } from '../common/zod';
 import { publicUser } from '../auth/auth.service';
@@ -29,7 +29,7 @@ export class AccountController {
   /** LGPD: exporta os dados da conta. Segredos (config, tokens) nunca saem. */
   @Get('export')
   async export(@CurrentUser() user: User, @Res({ passthrough: true }) res: Response) {
-    const [installations, grants, templates, logs] = await Promise.all([
+    const [installations, grants, templates, logs, restEndpoints] = await Promise.all([
       prisma.installation.findMany({
         where: { userId: user.id },
         select: { id: true, slug: true, name: true, transport: true, url: true, upstreamAuth: true, status: true, templateId: true, createdAt: true },
@@ -43,12 +43,28 @@ export class AccountController {
       }),
       prisma.template.findMany({ where: { authorId: user.id } }),
       prisma.callLog.findMany({ where: { userId: user.id }, orderBy: { createdAt: 'desc' } }),
+      prisma.restEndpoint.findMany({ where: { userId: user.id }, orderBy: { slug: 'asc' } }),
     ]);
     res.setHeader('Content-Disposition', `attachment; filename="plugway-export-${new Date().toISOString().slice(0, 10)}.json"`);
     return {
       exportedAt: new Date(),
       user: publicUser(user),
       installations,
+      restEndpoints: restEndpoints.map((ep) => ({
+        id: ep.id,
+        slug: ep.slug,
+        name: ep.name,
+        description: ep.description,
+        method: ep.method,
+        url: ep.url,
+        urlParams: parseUrlParams(ep.urlParams),
+        headers: maskEndpointHeaders(decryptEndpointHeaders(ep.headers)),
+        inputSchema: ep.inputSchema,
+        outputSchema: ep.outputSchema,
+        timeoutMs: ep.timeoutMs,
+        enabled: ep.enabled,
+        createdAt: ep.createdAt,
+      })),
       grants,
       templates: templates.map(({ oauthClientSecret, ...t }) => t),
       callLogs: logs,
@@ -65,7 +81,9 @@ export class AccountController {
   ) {
     if (!(await argon2.verify(user.passwordHash, body.password))) throw new UnauthorizedException('Senha incorreta');
     const insts = await prisma.installation.findMany({ where: { userId: user.id }, select: { id: true, transport: true } });
-    await Promise.all(insts.map((i) => (i.transport === 'stdio' ? stopStdio(i.id) : remotePool.drop(i.id))));
+    await Promise.all(
+      insts.map((i) => (i.transport === 'stdio' ? stopStdio(i.id) : i.transport === 'builtin' ? Promise.resolve() : remotePool.drop(i.id))),
+    );
     // Templates privados do usuário somem; instalações (de qualquer um) que dependam deles também.
     await prisma.$transaction([
       prisma.installation.deleteMany({ where: { userId: user.id } }),

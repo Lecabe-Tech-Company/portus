@@ -1,5 +1,5 @@
-import { StatusBadge, type StatusTone } from '@/components/ui/badge';
-import type { CallStatus, InstallationStatus } from '@/lib/types';
+import { Badge, StatusBadge, type StatusTone } from '@/components/ui/badge';
+import type { CallStatus, HttpMethod, InstallationStatus, Transport } from '@/lib/types';
 
 const installation: Record<InstallationStatus, { tone: StatusTone; label: string }> = {
   ok: { tone: 'positive', label: 'Saudável' },
@@ -31,4 +31,25 @@ export function CallStatusBadge({ status }: { status: CallStatus }) {
   return <StatusBadge tone={s.tone} label={s.label} />;
 }
 
-export const TRANSPORT_LABEL = { stdio: 'Pacote (stdio)', http: 'HTTP', sse: 'SSE' } as const;
+const HTTP_METHOD_TONE: Record<HttpMethod, StatusTone> = {
+  GET: 'positive',
+  POST: 'info',
+  PUT: 'warning',
+  PATCH: 'warning',
+  DELETE: 'destructive',
+};
+
+export function HttpMethodBadge({ method }: { method: HttpMethod }) {
+  return (
+    <Badge variant={HTTP_METHOD_TONE[method]} className="font-mono text-[10.5px] font-semibold tracking-wide">
+      {method}
+    </Badge>
+  );
+}
+
+export const TRANSPORT_LABEL: Record<Transport, string> = {
+  stdio: 'Pacote (stdio)',
+  http: 'HTTP',
+  sse: 'SSE',
+  builtin: 'Tool do Plugway',
+};

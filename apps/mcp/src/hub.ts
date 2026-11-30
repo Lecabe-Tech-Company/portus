@@ -17,17 +17,19 @@ import {
 } from '@plugway/core';
 import { cosine, embedder, queryText, toolText, toolVectors } from './semantic';
 
-export const INSTRUCTIONS = `Plugway é um hub de MCPs. Em vez de expor centenas de tools, ele expõe duas:
-1. list_mcp_tools: descubra tools. Passe "query" com a intenção (ex.: "criar issue no github") e receba as tools mais relevantes, já com inputSchema. Sem argumentos, lista só os MCPs liberados. Com "mcp", lista as tools daquele MCP.
-2. call_mcp_tool: executa uma tool de um MCP: { mcp, tool, arguments }.
+export const INSTRUCTIONS = `Plugway é um hub de MCPs e APIs REST. Em vez de expor centenas de tools, ele expõe duas:
+1. list_mcp_tools: descubra tools. Passe "query" com a intenção (ex.: "criar issue no github" ou "consultar pedido na api") e receba as tools mais relevantes, já com inputSchema. Sem argumentos, lista só os MCPs liberados. Com "mcp", lista as tools daquele MCP.
+2. call_mcp_tool: executa uma tool de um MCP (ou um endpoint REST via Plugway REST): { mcp, tool, arguments }.
 Fluxo recomendado (2 chamadas): list_mcp_tools({ query }) -> call_mcp_tool.
 Cada tool vem com read_only (true = só lê). Erros de call_mcp_tool trazem trace_id para suporte.
-MCPs que são gateways (têm o próprio catálogo) já aparecem com as tools finais: chame-as direto pelo nome.`;
+MCPs que são gateways (têm o próprio catálogo) já aparecem com as tools finais: chame-as direto pelo nome.
+Para endpoints REST salvos no Plugway (MCP "plugway-rest"), use get_api_endpoint({ slug }) para conferir urlParams, inputSchema e outputSchema, e call_api_endpoint({ slug, params, pathParams, query, body, headers }) para executar.`;
 
 export interface ScopeEntry {
   id: string;
   slug: string;
   name: string;
+  transport: string;
   status: string;
   description: string;
   tools: CachedTool[];
@@ -43,6 +45,7 @@ async function scope(grantId: string): Promise<ScopeEntry[]> {
       id: i.id,
       slug: i.slug,
       name: i.name,
+      transport: i.transport,
       status: i.status,
       description: i.template?.description ?? '',
       tools: (i.toolCache?.tools as CachedTool[] | undefined) ?? [],
@@ -272,6 +275,10 @@ export function buildHubServer(ctx: { grantId: string; userId: string }) {
       const inputTokens = countTokens(inText);
       const entries = await scope(ctx.grantId);
       const entry = entries.find((e) => e.slug === mcp);
+      const loggedTool =
+        entry?.transport === 'builtin' && tool === 'call_api_endpoint' && typeof args.slug === 'string' && args.slug.trim()
+          ? `call_api_endpoint:${args.slug.trim().toLowerCase()}`
+          : tool;
 
       const log = (status: CallStatus, responseBytes: number, error?: string, outputTokens = 0) =>
         prisma.callLog
@@ -282,7 +289,7 @@ export function buildHubServer(ctx: { grantId: string; userId: string }) {
               installationId: entry?.id ?? null,
               userId: ctx.userId,
               mcp,
-              tool,
+              tool: loggedTool,
               status,
               durationMs: Date.now() - started,
               requestBytes,

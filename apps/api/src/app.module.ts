@@ -16,6 +16,8 @@ import { InstallationsService } from './installations/installations.service';
 import { JobsService } from './jobs.service';
 import { LogsController } from './logs/logs.controller';
 import { ConsentController } from './oauth/consent.controller';
+import { RestEndpointsController } from './rest-endpoints/rest-endpoints.controller';
+import { RestEndpointsService } from './rest-endpoints/rest-endpoints.service';
 
 @Module({
   imports: [ScheduleModule.forRoot()],
@@ -30,12 +32,14 @@ import { ConsentController } from './oauth/consent.controller';
     LogsController,
     ConsentController,
     AdminController,
+    RestEndpointsController,
   ],
   providers: [
     RedisService,
     MailerService,
     AuthService,
     InstallationsService,
+    RestEndpointsService,
     JobsService,
     { provide: APP_GUARD, useClass: SessionGuard },
   ],

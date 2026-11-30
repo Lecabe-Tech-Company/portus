@@ -10,9 +10,62 @@ export interface Me {
   createdAt: string;
 }
 
-export type Transport = 'stdio' | 'http' | 'sse';
+export type Transport = 'stdio' | 'http' | 'sse' | 'builtin';
+export type HttpMethod = 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE';
 export type UpstreamAuth = 'none' | 'headers' | 'oauth';
 export type InstallationStatus = 'pending' | 'ok' | 'error' | 'needs_auth' | 'disabled';
+
+export interface UrlParamMapping {
+  name: string;
+  in: 'path' | 'query';
+  sourceKey: string;
+  type: 'string' | 'number' | 'integer' | 'boolean';
+  description: string;
+  required: boolean;
+  defaultValue: string;
+}
+
+export interface RestEndpointHeader {
+  name: string;
+  value: string | null;
+  secret: boolean;
+  valueSet: boolean;
+}
+
+export interface RestEndpointSummary {
+  id: string;
+  slug: string;
+  name: string;
+  description: string;
+  method: HttpMethod;
+  url: string;
+  urlParamsCount: number;
+  headerCount: number;
+  hasInputSchema: boolean;
+  hasOutputSchema: boolean;
+  timeoutMs: number;
+  enabled: boolean;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface RestEndpointDetail extends RestEndpointSummary {
+  headers: RestEndpointHeader[];
+  urlParams: UrlParamMapping[];
+  inputSchema: Record<string, unknown> | null;
+  outputSchema: Record<string, unknown> | null;
+}
+
+export interface RestEndpointTestResult {
+  endpoint: string;
+  method: HttpMethod;
+  url: string;
+  status: number;
+  ok: boolean;
+  durationMs: number;
+  contentType: string | null;
+  body: unknown;
+}
 
 export interface ConfigField {
   key: string;
@@ -52,6 +105,7 @@ export interface Template {
 export interface Tool {
   name: string;
   description?: string;
+  instructions?: string;
   inputSchema?: { properties?: Record<string, { type?: string; description?: string }>; required?: string[] };
   annotations?: { readOnlyHint?: boolean; destructiveHint?: boolean };
 }
@@ -75,6 +129,7 @@ export interface InstallationSummary {
 export interface InstallationDetail extends Omit<InstallationSummary, 'template'> {
   template: Pick<Template, 'id' | 'name' | 'slug' | 'transport' | 'runtime' | 'packageRef' | 'configSchema' | 'upstreamAuth'> | null;
   config: { values: Record<string, string | null>; secretKeysSet: string[]; headers: { name: string; valueSet: boolean }[] };
+  endpointIds?: string[];
   oauth: {
     callbackUrl: string;
     clientId: string | null;

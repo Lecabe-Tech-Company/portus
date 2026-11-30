@@ -3,7 +3,7 @@
 import Link from 'next/link';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { toast } from 'react-toastify';
-import { Globe, Package, Plug, Search } from 'lucide-react';
+import { Globe, Package, Plug, Search, Webhook } from 'lucide-react';
 import { EmptyState, ErrorState } from '@/components/empty-state';
 import { PageHeader } from '@/components/page-header';
 import { INSTALLATION_STATUS_LABEL, InstallationStatusBadge } from '@/components/status';
@@ -19,7 +19,8 @@ const PAGE = 24;
 const FILTERS: (InstallationStatus | 'all')[] = ['all', 'ok', 'error', 'needs_auth', 'pending', 'disabled'];
 
 function McpTile({ i }: { i: InstallationSummary }) {
-  const Icon = i.transport === 'stdio' ? Package : Globe;
+  const builtin = i.transport === 'builtin';
+  const Icon = builtin ? Webhook : i.transport === 'stdio' ? Package : Globe;
   const failing = Boolean(i.lastError) && i.status !== 'ok';
   return (
     <Link
@@ -27,8 +28,13 @@ function McpTile({ i }: { i: InstallationSummary }) {
       className="flex h-full flex-col gap-3 rounded-[var(--radius-card)] border border-[var(--border)] bg-white p-4 transition-colors hover:border-[var(--accent)] focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-[var(--focus-ring)]"
     >
       <div className="flex items-start gap-3">
-        <span className="grid h-9 w-9 shrink-0 place-items-center rounded-lg bg-[var(--surface-muted)]">
-          <Icon className="h-4 w-4 text-[var(--title)]" aria-hidden="true" strokeWidth={1.75} />
+        <span
+          className={cn(
+            'grid h-9 w-9 shrink-0 place-items-center rounded-lg',
+            builtin ? 'bg-[var(--accent-soft)] text-[var(--accent-strong)]' : 'bg-[var(--surface-muted)] text-[var(--title)]',
+          )}
+        >
+          <Icon className="h-4 w-4" aria-hidden="true" strokeWidth={1.75} />
         </span>
         <span className="min-w-0 flex-1">
           <span className="block truncate text-[14px] font-medium text-[var(--title)]">{i.name}</span>
@@ -37,7 +43,7 @@ function McpTile({ i }: { i: InstallationSummary }) {
         <InstallationStatusBadge status={i.status} />
       </div>
       <p className={cn('line-clamp-2 min-h-10 text-[12.5px] leading-5', failing ? 'text-[var(--danger)]' : 'code-block break-all text-[var(--muted)]')}>
-        {failing ? i.lastError : (i.template?.packageRef ?? i.url)}
+        {failing ? i.lastError : builtin ? 'Tool do Plugway · Endpoints REST' : (i.template?.packageRef ?? i.url)}
       </p>
       <p className="mt-auto flex items-center justify-between text-[12px] text-[var(--muted)]">
         <span className="tabular font-medium text-[var(--title)]">{i.toolCount} tools</span>

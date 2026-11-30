@@ -17,6 +17,7 @@ import {
   ScrollText,
   Settings,
   ShieldCheck,
+  Webhook,
   type LucideIcon,
   Coins,
 } from 'lucide-react';
@@ -48,6 +49,7 @@ function navGroups(user: Me): NavGroup[] {
       label: 'Hub',
       items: [
         { href: '/installations', label: 'Meus MCPs', icon: Plug },
+        { href: '/endpoints', label: 'Endpoints REST', icon: Webhook },
         { href: '/credentials', label: 'Credenciais', icon: KeyRound },
         { href: '/catalog', label: 'Catálogo', icon: BookOpen },
       ],

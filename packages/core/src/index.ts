@@ -7,3 +7,4 @@ export * from './upstream';
 export * from './upstream-oauth';
 export * from './oauth-as';
 export * from './tokens';
+export * from './rest';

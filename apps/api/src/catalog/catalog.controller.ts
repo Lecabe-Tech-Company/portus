@@ -1,9 +1,10 @@
-import { BadRequestException, Body, Controller, Get, NotFoundException, Param, ParseUUIDPipe, Post, Query } from '@nestjs/common';
+import { BadRequestException, Body, Controller, Get, Logger, NotFoundException, OnModuleInit, Param, ParseUUIDPipe, Post, Query } from '@nestjs/common';
 import { z } from 'zod';
 import {
   SLUG_RE,
   assertPublicUrl,
   configSchemaSchema,
+  ensureBuiltinTemplates,
   isBarePackageRef,
   prisma,
   resolvePackageRef,
@@ -71,7 +72,13 @@ export const templateSelect = {
 } satisfies Prisma.TemplateSelect;
 
 @Controller()
-export class CatalogController {
+export class CatalogController implements OnModuleInit {
+  private readonly log = new Logger('Catalog');
+
+  async onModuleInit() {
+    await ensureBuiltinTemplates().catch((err) => this.log.warn(`builtin templates seed: ${err}`));
+  }
+
   /** Catálogo: aprovados públicos + privados do usuário, só a versão mais nova de cada linha. */
   @Get('catalog')
   async catalog(@CurrentUser() user: User, @Query('q') q?: string) {
@@ -89,6 +96,8 @@ export class CatalogController {
       orderBy: [{ installations: { _count: 'desc' } }, { name: 'asc' }],
       take: 200,
     });
+    // Tools oficiais do Plugway aparecem primeiro no catálogo.
+    rows.sort((a, b) => Number(b.transport === 'builtin') - Number(a.transport === 'builtin'));
     return rows.map(publicTemplate);
   }
 

@@ -37,6 +37,7 @@ model User {
   grants        AccessGrant[]
   templates     Template[]     @relation("TemplateAuthor")
   reviewed      Template[]     @relation("TemplateReviewer")
+  restEndpoints RestEndpoint[]
 }
 
 model Session {
@@ -77,6 +78,15 @@ enum Transport {
   stdio
   http
   sse
+  builtin
+}
+
+enum HttpMethod {
+  GET
+  POST
+  PUT
+  PATCH
+  DELETE
 }
 
 enum Runtime {
@@ -280,4 +290,33 @@ model CallLog {
 
   @@index([userId, createdAt])
   @@index([createdAt])
+}
+
+/// Endpoint REST salvo pelo usuário para execução via MCP nativo Plugway REST.
+model RestEndpoint {
+  id           String     @id @default(uuid())
+  userId       String
+  user         User       @relation(fields: [userId], references: [id], onDelete: Cascade)
+  slug         String
+  name         String
+  description  String     @default("")
+  method       HttpMethod @default(GET)
+  /// URL de destino. Pode conter placeholders de path como https://api.exemplo.com/v1/pedidos/{id}.
+  url          String
+  /// JSON cifrado (AES-256-GCM): { headers: [{ name, value, secret }] }
+  headers      String
+  /// Mapeamento de parâmetros de URL (path e query): [{ name, in, sourceKey?, type, description?, required, defaultValue? }]
+  urlParams    Json       @default("[]")
+  /// JSON Schema do corpo da requisição (input).
+  inputSchema  Json?
+  /// JSON Schema do corpo da resposta esperada (output).
+  outputSchema Json?
+  /// Timeout da chamada HTTP em ms (1000–60000).
+  timeoutMs    Int        @default(30000)
+  enabled      Boolean    @default(true)
+  createdAt    DateTime   @default(now())
+  updatedAt    DateTime   @updatedAt
+
+  @@unique([userId, slug])
+  @@index([userId, enabled])
 }

@@ -42,6 +42,7 @@ export class AdminController {
   private async review(admin: User, id: string, status: TemplateStatus, note?: string) {
     const t = await prisma.template.findUnique({ where: { id } });
     if (!t) throw new NotFoundException('Template não encontrado');
+    if (t.transport === 'builtin') throw new BadRequestException('Tools oficiais do Plugway não podem ser recusadas');
     const updated = await prisma.template.update({
       where: { id },
       data: { status, reviewNote: note ?? null, reviewedById: admin.id, reviewedAt: new Date() },

@@ -9,6 +9,7 @@ import { env } from './env';
 import { assertPublicUrl } from './net';
 import { buildHeaders, buildStdioSpec, type InstallationConfig, type StdioSpec } from './templates';
 import { InstallationOAuthProvider } from './upstream-oauth';
+import { builtinToolsFor, callBuiltinTool } from './rest';
 
 export const CALL_TIMEOUT_MS = 60_000;
 const IDLE_MS = 10 * 60_000;
@@ -143,6 +144,9 @@ export const remotePool = new RemotePool();
 // ------------------------------------------------------------------ API comum
 
 export async function listUpstreamTools(inst: LoadedInstallation): Promise<CachedTool[]> {
+  if (inst.transport === 'builtin') {
+    return builtinToolsFor(inst);
+  }
   if (inst.transport === 'stdio') {
     const r = await runnerRpc<{ tools: Tool[] }>(inst, 'tools/list', {});
     return r.tools.map(slimTool);
@@ -159,6 +163,9 @@ export async function listUpstreamTools(inst: LoadedInstallation): Promise<Cache
 }
 
 export async function callUpstreamTool(inst: LoadedInstallation, name: string, args: Record<string, unknown>): Promise<CallToolResult> {
+  if (inst.transport === 'builtin') {
+    return callBuiltinTool(inst, name, args);
+  }
   if (inst.transport === 'stdio') {
     return runnerRpc<CallToolResult>(inst, 'tools/call', { name, arguments: args });
   }

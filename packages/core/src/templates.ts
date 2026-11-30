@@ -75,6 +75,8 @@ export interface InstallationConfig {
   oauthClient?: { clientId: string; clientSecret?: string };
   /** Escopos pedidos ao provedor (separados por espaço). */
   oauthScopes?: string;
+  /** IDs de endpoints REST liberados nesta instalação builtin (vazio/omitido = todos os ativos). */
+  endpointIds?: string[];
 }
 
 export interface StdioSpec {
