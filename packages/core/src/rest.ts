@@ -2,7 +2,8 @@ import type { CallToolResult } from '@modelcontextprotocol/sdk/types.js';
 import { z } from 'zod';
 import { decryptJson, encryptJson } from './crypto';
 import { prisma, type HttpMethod, type RestEndpoint } from './db';
-import { assertPublicUrl } from './net';
+import { assertPublicUrl, parsePublicUrl, NetworkPolicyError } from './net';
+import { pinnedHttpRequest, assertRedirectOrigin, isSensitiveHeader } from './pinned-http';
 import type { InstallationConfig } from './templates';
 import type { CachedTool, LoadedInstallation } from './upstream';
 
@@ -108,6 +109,8 @@ const BLOCKED_HEADERS = new Set([
   'te',
   'trailer',
   'proxy-connection',
+  'proxy-authorization',
+  'proxy-authenticate',
 ]);
 const HEADER_NAME_RE = /^[A-Za-z0-9-]{1,100}$/;
 const PLACEHOLDER_RE = /\{([A-Za-z0-9_.\-]+)\}/g;
@@ -375,13 +378,17 @@ export function mergeEndpointHeaders(
   const byLower = new Map<string, { name: string; value: string }>();
   const protectedNames = new Set<string>();
 
+  const configuredNames = new Set<string>();
+  const suppliedNames = new Set<string>();
   for (const h of defaultHeaders) {
     const name = h.name.trim();
     if (!name || !HEADER_NAME_RE.test(name)) continue;
     const lower = name.toLowerCase();
+    if (configuredNames.has(lower)) throw new RestValidationError('Cabeçalho configurado duplicado');
+    configuredNames.add(lower);
     if (BLOCKED_HEADERS.has(lower)) continue;
     if (h.value !== '') byLower.set(lower, { name, value: h.value });
-    if (h.secret) protectedNames.add(lower);
+    if (h.secret || isSensitiveHeader(name)) protectedNames.add(lower);
   }
 
   if (extraHeaders && isPlainObject(extraHeaders)) {
@@ -389,6 +396,8 @@ export function mergeEndpointHeaders(
       const name = rawName.trim();
       if (!name || !HEADER_NAME_RE.test(name)) continue;
       const lower = name.toLowerCase();
+      if (suppliedNames.has(lower)) throw new RestValidationError('Cabeçalho adicional duplicado');
+      suppliedNames.add(lower);
       if (BLOCKED_HEADERS.has(lower) || protectedNames.has(lower)) continue;
       if (rawVal === undefined || rawVal === null) continue;
       byLower.set(lower, { name, value: String(rawVal) });
@@ -597,31 +606,32 @@ export async function executeRestEndpoint(endpoint: RestEndpoint, input: RestCal
       ? effectiveInput.body
       : JSON.stringify(effectiveInput.body)
     : undefined;
-  let currentHeaders: Record<string, string> = { ...reqHeaders };
+  const currentHeaders: Record<string, string> = { ...reqHeaders };
+  const sensitive = defaultHeaders.some(h => h.secret && h.value !== '')
+    || Object.keys(reqHeaders).some(isSensitiveHeader);
   let res: Response | null = null;
 
   for (let hop = 0; hop <= MAX_REDIRECTS; hop++) {
     const signal = AbortSignal.timeout(Math.max(1_000, timeoutMs - (Date.now() - started)));
-    res = await fetch(currentUrl, {
+    res = await pinnedHttpRequest(currentUrl, {
       method: currentMethod,
       headers: currentHeaders,
       body: currentMethod === 'GET' || currentMethod === 'HEAD' ? undefined : currentBody,
-      redirect: 'manual',
       signal,
+      sensitive,
     });
 
     if (res.status >= 300 && res.status < 400) {
       const location = res.headers.get('location');
       if (!location) break;
-      if (hop === MAX_REDIRECTS) throw new Error('Limite de redirecionamentos atingido');
-      const nextUrl = await assertPublicUrl(new URL(location, currentUrl).toString());
-      // Redirecionamento cross-origin remove cabeçalhos sensíveis (Authorization / Cookie / API key).
-      if (nextUrl.origin !== currentUrl.origin) {
-        for (const k of Object.keys(currentHeaders)) {
-          const l = k.toLowerCase();
-          if (l === 'authorization' || l === 'cookie' || l === 'x-api-key' || l === 'api-key') delete currentHeaders[k];
-        }
+      // Cancel before policy checks: rejected redirects never leave an unread body.
+      await res.body?.cancel().catch(() => undefined);
+      if (hop === MAX_REDIRECTS) throw new NetworkPolicyError('REDIRECT_LIMIT', 'Limite de redirecionamentos atingido');
+      if (/[\\\u0000-\u0020\u007f]/.test(location) || location.includes('#')) {
+        throw new NetworkPolicyError('URL_INVALID', 'Localização de redirecionamento inválida');
       }
+      const nextUrl = parsePublicUrl(new URL(location, currentUrl).toString());
+      assertRedirectOrigin(currentUrl, nextUrl);
       if (res.status === 303 || ((res.status === 301 || res.status === 302) && currentMethod === 'POST')) {
         currentMethod = 'GET';
         currentBody = undefined;
