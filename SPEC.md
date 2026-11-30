@@ -25,6 +25,7 @@
 13. [Plano de entrega (fases)](#13-plano-de-entrega-fases)
 14. [Registro de decisões (ADR)](#14-registro-de-decisões-adr)
 15. [Perguntas em aberto](#15-perguntas-em-aberto)
+16. [Processo SDD e evolução](#16-processo-sdd-e-evolução)
 
 ---
 
@@ -363,9 +364,26 @@ Três resources:
 | ADR-19 | Endpoints REST nativos via MCP oficial `plugway-rest` (`transport=builtin`) | Permite comunicação via MCP e REST mantendo o hub estritamente com 2 tools (`list_mcp_tools` e `call_mcp_tool`). Endpoints validam `body` contra `inputSchema`, expõem `outputSchema` na descoberta, suportam mapeamento de path/query params e mesclam cabeçalhos padrões (protegendo cabeçalhos marcados como `secret` contra sobrescrita pelo agente). |
 
 | ADR-20 | Acumulador de tokens por conta, com trigger PostgreSQL após inserção de `CallLog` e backfill transacional | Evita perda pela retenção, dupla contagem na migração e alteração dos caminhos de logging; API retorna BigInt como strings decimais. |
+| ADR-EVO-01 | Preservar exatamente as duas tools públicas do hub durante a evolução; novas capacidades por MCPs nativos ou contratos internos | Compatibilidade com consumidores atuais e redução do contexto; reafirma ADR-08/19. Processo incremental descrito em §16. |
 
 ---
 
 ## 15. Perguntas em aberto
 
 - Host do Coolify permite as capabilities do nsjail? Passou em Docker local; rodar `selftest` após o primeiro deploy. Plano B: `privileged` no runner ou gVisor (`runsc`).
+
+---
+
+## 16. Processo SDD e evolução
+
+O [SDD-EVO-001](docs/SDD-EVO-001.md) registra o roadmap E0–E13, dependências, gates de release, decisões a validar e matriz inicial de regressões. É planejamento, não aprovação automática de alterações de comportamento. As regras e ADRs desta SPEC (inclusive RN-06/08/10/11/14 e ADR-07/15/19/20) permanecem vigentes até revisão explícita.
+
+- **RN-EVO-001** Cada mudança de contrato deve ser rastreável a requisito, critérios de aceite, teste, issue e PR; registrar ADR quando houver decisão arquitetural ou alteração de política. Atualizar a SPEC ou documento normativo referenciado e obter aprovação da mudança antes de alterar código. Não sobrescrever regras vigentes para acomodar a implementação.
+- **RN-EVO-002** A interface principal do hub mantém exatamente `list_mcp_tools` e `call_mcp_tool`. Novas capacidades usam contratos internos ou MCPs nativos, sem ampliar a interface principal; preservar consumidores e isolamento por usuário.
+- **RN-EVO-003** Testes de desenvolvimento/CI usam recursos descartáveis e credenciais sintéticas, nunca segredos ou APIs de produção. Fixtures sem saída externa por padrão; testes de rede isolados e controlados são a exceção explícita. Evidências não contêm segredos.
+
+### Ciclo de entrega
+
+Uma entrega por vez: investigar o entorno, definir requisitos/ADR e aceite, desenvolver em branch dedicada, validar e abrir PR. O responsável pelo produto revisa e realiza o merge; deploy bem-sucedido e validação funcional explícita pelo responsável são condições adicionais para **Aceito**. Não iniciar o ticket seguinte antes do aceite; não fechar a issue automaticamente no merge. Registrar falhas pré-existentes e limitações sem confundi-las com testes verdes. Bloquear publicação de capacidade que possua P0 relacionado em aberto.
+
+E0-01 estabelece apenas a fundação documental. E0-02 deve registrar baseline executável (commit, versões, build/typecheck, ambiente isolado, no mínimo 12 regressões automatizadas dos contratos REST/MCP e CRUD, CI e smoke), conforme matriz do roadmap. As demais etapas não são autorizadas por esta inclusão.
