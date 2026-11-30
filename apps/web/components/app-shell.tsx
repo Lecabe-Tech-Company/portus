@@ -8,6 +8,7 @@ import {
   BookOpen,
   ChevronsUpDown,
   KeyRound,
+  LockKeyhole,
   LayoutDashboard,
   LogOut,
   Menu,
@@ -50,6 +51,7 @@ function navGroups(user: Me): NavGroup[] {
       items: [
         { href: '/installations', label: 'Meus MCPs', icon: Plug },
         { href: '/endpoints', label: 'Endpoints REST', icon: Webhook },
+        { href: '/stored-values', label: 'Secrets & Variables', icon: LockKeyhole },
         { href: '/credentials', label: 'Credenciais', icon: KeyRound },
         { href: '/catalog', label: 'Catálogo', icon: BookOpen },
       ],
