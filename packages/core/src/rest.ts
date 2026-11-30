@@ -55,7 +55,7 @@ export const restHeaderInputSchema = z.object({
     .regex(/^[A-Za-z0-9-]{1,100}$/, 'Nome de cabeçalho inválido'),
   value: z.string().max(8192).optional().default(''),
   secret: z.boolean().default(true),
-  template: z.string().min(1).max(8192).optional(),
+  template: z.string().min(1).max(8192).nullable().optional(),
 }).strict();
 
 export interface RestHeaderSecret {
