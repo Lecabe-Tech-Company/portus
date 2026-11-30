@@ -622,22 +622,21 @@ export async function executeRestEndpoint(endpoint: RestEndpoint, input: RestCal
       ? typeof effectiveInput.body === 'string' ? effectiveInput.body : JSON.stringify(effectiveInput.body)
       : undefined;
     if (currentBody !== undefined && Buffer.byteLength(currentBody) > MAX_REQUEST_BYTES) inputLimit();
-  // Validação do inputSchema (para métodos com corpo, ou se corpo foi explicitamente fornecido)
-  if (allowsBody && isPlainObject(endpoint.inputSchema) && Object.keys(endpoint.inputSchema).length > 0) {
-    const schema = endpoint.inputSchema;
-    const hasRequired = Array.isArray(schema.required) && schema.required.length > 0;
-    if (effectiveInput.body === undefined && hasRequired) {
-      const errs = validateJsonSchema(schema, {});
-      throw new RestValidationError(`Corpo (body) obrigatório para "${endpoint.slug}": ${errs.join('; ')}`, errs);
-    }
-    if (effectiveInput.body !== undefined) {
-      const errs = validateJsonSchema(schema, effectiveInput.body);
-      if (errs.length) {
-        throw new RestValidationError(`Corpo (body) inválido para "${endpoint.slug}": ${errs.join('; ')}`, errs);
+    // Validação do inputSchema (para métodos com corpo, ou se corpo foi explicitamente fornecido)
+    if (allowsBody && isPlainObject(endpoint.inputSchema) && Object.keys(endpoint.inputSchema).length > 0) {
+      const schema = endpoint.inputSchema;
+      const hasRequired = Array.isArray(schema.required) && schema.required.length > 0;
+      if (effectiveInput.body === undefined && hasRequired) {
+        const errs = validateJsonSchema(schema, {});
+        throw new RestValidationError(`Corpo (body) obrigatório para "${endpoint.slug}": ${errs.join('; ')}`, errs);
+      }
+      if (effectiveInput.body !== undefined) {
+        const errs = validateJsonSchema(schema, effectiveInput.body);
+        if (errs.length) {
+          throw new RestValidationError(`Corpo (body) inválido para "${endpoint.slug}": ${errs.join('; ')}`, errs);
+        }
       }
     }
-  }
-
 
     const currentHeaders = mergeEndpointHeaders(defaultHeaders, effectiveInput.headers, hasBody);
     // Defaults Accept/Content-Type are not counted as user-supplied fields.
@@ -889,10 +888,7 @@ export async function callBuiltinTool(
     const slug = typeof args.slug === 'string' ? args.slug.trim().toLowerCase() : '';
     if (!slug) return mcpFail('Informe o parâmetro "slug".');
     const ep = endpoints.find((e) => e.slug === slug);
-    if (!ep) {
-      const avail = endpoints.map((e) => e.slug).join(', ');
-      return mcpFail(`Endpoint "${slug}" não encontrado ou fora do escopo.${avail ? ` Disponíveis: ${avail}` : ''}`);
-    }
+    if (!ep) return mcpFail('Endpoint não encontrado ou fora do escopo.');
     return mcpJson(summarizeEndpoint(ep));
   }
 
@@ -900,10 +896,7 @@ export async function callBuiltinTool(
     const slug = typeof args.slug === 'string' ? args.slug.trim().toLowerCase() : '';
     if (!slug) return mcpFail('Informe o parâmetro "slug" do endpoint REST.');
     const ep = endpoints.find((e) => e.slug === slug);
-    if (!ep) {
-      const avail = endpoints.map((e) => e.slug).join(', ');
-      return mcpFail(`Endpoint "${slug}" não encontrado ou fora do escopo.${avail ? ` Disponíveis: ${avail}` : ''}`);
-    }
+    if (!ep) return mcpFail('Endpoint não encontrado ou fora do escopo.');
 
     const extraHeaders: Record<string, string> = {};
     if (isPlainObject(args.headers)) {
@@ -920,7 +913,7 @@ export async function callBuiltinTool(
         body: args.body,
         headers: extraHeaders,
       }, signal);
-      return { ...mcpJson(result, !result.ok), ...(result.code ? { _meta: { 'plugway/error_code': result.code } } : {}) };
+      return { ...mcpJson(result, !result.ok), _meta: { ...(result.endpoint ? { 'plugway/endpoint': result.endpoint } : {}), ...(result.code ? { 'plugway/error_code': result.code } : {}) } };
     } catch (err) {
       const safe = publicRestError(err, err instanceof RestValidationError);
       return { ...mcpJson(safe, true), _meta: { 'plugway/error_code': safe.code } };
@@ -932,7 +925,7 @@ export async function callBuiltinTool(
     return callBuiltinTool(inst, 'call_api_endpoint', { ...args, slug: directEp.slug }, signal);
   }
 
-  return mcpFail(`Tool "${toolName}" não existe no Plugway REST. Use list_api_endpoints, get_api_endpoint ou call_api_endpoint.`);
+  return mcpFail('Tool não existe no Plugway REST. Use list_api_endpoints, get_api_endpoint ou call_api_endpoint.');
 }
 
 /** Atualiza o ToolCache de todas as instalações builtin do usuário após alterações nos endpoints REST. */
