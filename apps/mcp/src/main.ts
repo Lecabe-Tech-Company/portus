@@ -57,8 +57,8 @@ const bearer = requireBearerAuth({
 
 // Endpoint do hub: Streamable HTTP sem sessão (cada request cria server + transport).
 app.post('/mcp', express.json({ limit: '4mb' }), bearer, async (req, res) => {
-  const extra = req.auth?.extra as { grantId: string; userId: string };
-  const server = buildHubServer({ grantId: extra.grantId, userId: extra.userId });
+  const extra = req.auth?.extra as { grantId: string; userId: string; role?: 'user' | 'admin' };
+  const server = buildHubServer({ grantId: extra.grantId, userId: extra.userId, role: extra.role });
   const transport = new StreamableHTTPServerTransport({ sessionIdGenerator: undefined, enableJsonResponse: true });
   res.on('close', () => {
     void transport.close();
