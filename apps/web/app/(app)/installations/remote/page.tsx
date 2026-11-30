@@ -1,20 +1,20 @@
 'use client';
 
 import Link from 'next/link';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { Globe, ShieldCheck } from 'lucide-react';
 import { toast } from 'react-toastify';
 import { HeaderFields, type HeaderRow } from '@/components/config-fields';
 import { ConnectorLogoField } from '@/components/connector-logo';
-import { OAuthClientFields, oauthPayload, type OAuthClientValue } from '@/components/oauth-client-fields';
+import { OAuthClientFields, oauthPayload, validateRequiredOAuthClient, type OAuthClientValue } from '@/components/oauth-client-fields';
 import { PageHeader } from '@/components/page-header';
 import { Button } from '@/components/ui/button';
 import { FormField } from '@/components/ui/form-field';
 import { Input } from '@/components/ui/input';
 import { api, errorMessage, fieldErrors } from '@/lib/api';
 import { slugify } from '@/lib/hooks';
-import type { UpstreamAuth } from '@/lib/types';
+import type { OAuthRegistrationInfo, UpstreamAuth } from '@/lib/types';
 import { cn } from '@/lib/utils';
 
 const EMPTY_OAUTH: OAuthClientValue = { clientId: '', clientSecret: '', scopes: '' };
@@ -33,6 +33,25 @@ export default function CustomRemoteConnectorPage() {
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
+  const [registration, setRegistration] = useState<OAuthRegistrationInfo | null>(null);
+  const needsClient = auth === 'oauth' && Boolean(registration?.needsClient);
+
+  // Com OAuth escolhido, descobre (com debounce) se o provedor exige app OAuth próprio.
+  useEffect(() => {
+    setRegistration(null);
+    if (auth !== 'oauth' || !/^https:\/\/[^\s/]+\.[^\s]+/i.test(url.trim())) return;
+    let alive = true;
+    const t = setTimeout(() => {
+      api
+        .post<OAuthRegistrationInfo>('/installations/oauth/probe', { url: url.trim() })
+        .then((r) => alive && setRegistration(r))
+        .catch(() => undefined);
+    }, 600);
+    return () => {
+      alive = false;
+      clearTimeout(t);
+    };
+  }, [auth, url]);
 
   function onName(v: string) {
     setName(v);
@@ -41,6 +60,12 @@ export default function CustomRemoteConnectorPage() {
 
   async function submit(e: React.FormEvent) {
     e.preventDefault();
+    const localErrors = validateRequiredOAuthClient(oauth, { required: needsClient, guide: registration?.guide });
+    if (Object.keys(localErrors).length) {
+      setErrors(localErrors);
+      setError('Informe os dados do seu app OAuth para continuar.');
+      return;
+    }
     setSaving(true);
     setErrors({});
     setError(null);
@@ -193,7 +218,16 @@ export default function CustomRemoteConnectorPage() {
           </div>
 
           {auth === 'headers' && <HeaderFields rows={headers} onChange={setHeaders} />}
-          {auth === 'oauth' && <OAuthClientFields value={oauth} onChange={setOauth} errors={errors} />}
+          {auth === 'oauth' && (
+            <OAuthClientFields
+              value={oauth}
+              onChange={setOauth}
+              errors={errors}
+              callbackUrl={registration?.callbackUrl}
+              required={needsClient}
+              guide={registration?.guide}
+            />
+          )}
         </section>
 
         <div className="flex items-center justify-end gap-2 border-t border-[var(--border)] pt-4">

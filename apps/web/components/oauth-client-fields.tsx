@@ -1,9 +1,11 @@
 'use client';
 
 import { useEffect, useState } from 'react';
+import { ExternalLink, ShieldAlert } from 'lucide-react';
 import { CopyButton } from '@/components/copy-button';
 import { FormField } from '@/components/ui/form-field';
 import { Input } from '@/components/ui/input';
+import type { OAuthProviderGuide } from '@/lib/types';
 
 export type OAuthClientValue = { clientId: string; clientSecret: string; scopes: string };
 
@@ -27,6 +29,8 @@ export function OAuthClientFields({
   hasClientSecret,
   defaultScopes,
   templateClient,
+  required,
+  guide,
 }: {
   value: OAuthClientValue;
   onChange: (v: OAuthClientValue) => void;
@@ -35,10 +39,49 @@ export function OAuthClientFields({
   hasClientSecret?: boolean;
   defaultScopes?: string | null;
   templateClient?: boolean;
+  /** O provedor não aceita registro automático (CIMD/DCR): Client ID passa a ser obrigatório. */
+  required?: boolean;
+  /** Passo a passo do provedor (Google, GitHub…), quando conhecido. */
+  guide?: OAuthProviderGuide | null;
 }) {
   const cb = useCallbackUrl(callbackUrl);
+  const secretRequired = Boolean(required && guide?.requiresSecret);
   return (
     <div className="grid gap-4">
+      {required ? (
+        <div className="rounded-[var(--radius-control)] border border-[var(--warning-border)] bg-[var(--warning-soft)] p-3.5 text-[12.5px] leading-5 text-[var(--text)]">
+          <p className="flex items-start gap-2 font-semibold text-[var(--title)]">
+            <ShieldAlert className="mt-0.5 h-4 w-4 shrink-0 text-[var(--warning)]" aria-hidden="true" />
+            {guide ? `O ${guide.name} exige um app OAuth próprio` : 'Este provedor exige um app OAuth próprio'}
+          </p>
+          <p className="mt-1">
+            Ele não aceita registro automático de cliente (CIMD/DCR). Cadastre um app OAuth no provedor com a URL de callback abaixo e
+            informe o Client ID{guide?.requiresSecret ? ' e o Client Secret' : ' (e o Secret, se houver)'} para conectar.
+          </p>
+          {guide && (
+            <>
+              <ol className="mt-2 list-decimal space-y-1 pl-4">
+                {guide.steps.map((step, idx) => (
+                  <li key={idx}>{step}</li>
+                ))}
+              </ol>
+              <a
+                href={guide.consoleUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="mt-2 inline-flex items-center gap-1 font-medium text-[var(--accent)] hover:underline"
+              >
+                Abrir console do {guide.name} <ExternalLink className="h-3 w-3" aria-hidden="true" />
+              </a>
+            </>
+          )}
+          <p className="mt-2 font-medium text-[var(--title)]">URL de callback para cadastrar no provedor</p>
+          <div className="mt-1 flex items-center gap-2">
+            <code className="code-block min-w-0 flex-1 truncate rounded-md border border-[var(--border)] bg-[var(--surface)] px-2 py-1">{cb}</code>
+            <CopyButton value={cb} />
+          </div>
+        </div>
+      ) : (
       <div className="rounded-[var(--radius-control)] border border-[var(--border)] bg-[var(--surface-footer)] p-3.5 text-[12.5px] leading-5 text-[var(--text)]">
         <p>
           {templateClient
@@ -51,15 +94,23 @@ export function OAuthClientFields({
           <CopyButton value={cb} />
         </div>
       </div>
+      )}
       <div className="grid gap-4 sm:grid-cols-2">
-        <FormField id="oauth-client-id" label="Client ID" optional error={errors['oauthClient.clientId']}>
+        <FormField id="oauth-client-id" label="Client ID" required={required} optional={!required} error={errors['oauthClient.clientId']}>
           <Input className="code-block" autoComplete="off" spellCheck={false} value={value.clientId} onChange={(e) => onChange({ ...value, clientId: e.target.value })} />
         </FormField>
         <FormField
           id="oauth-client-secret"
           label="Client secret"
-          optional
-          hint={hasClientSecret ? 'Secret salvo. Deixe em branco para manter.' : 'Vazio para clients públicos (só PKCE).'}
+          required={secretRequired && !hasClientSecret}
+          optional={!(secretRequired && !hasClientSecret)}
+          hint={
+            hasClientSecret
+              ? 'Secret salvo. Deixe em branco para manter.'
+              : secretRequired
+                ? `Obrigatório para apps OAuth do ${guide?.name}.`
+                : 'Vazio para clients públicos (só PKCE).'
+          }
           error={errors['oauthClient.clientSecret']}
         >
           <Input
@@ -83,6 +134,20 @@ export function OAuthClientFields({
       </FormField>
     </div>
   );
+}
+
+/** Validação local quando o provedor exige app OAuth próprio. Retorna erros por campo (vazio = ok). */
+export function validateRequiredOAuthClient(
+  v: OAuthClientValue,
+  opts: { required?: boolean; guide?: OAuthProviderGuide | null; hasClientSecret?: boolean },
+): Record<string, string> {
+  if (!opts.required) return {};
+  const errors: Record<string, string> = {};
+  if (!v.clientId.trim()) errors['oauthClient.clientId'] = 'Informe o Client ID do seu app OAuth';
+  if (opts.guide?.requiresSecret && !v.clientSecret && !opts.hasClientSecret) {
+    errors['oauthClient.clientSecret'] = `Informe o Client Secret do app OAuth do ${opts.guide.name}`;
+  }
+  return errors;
 }
 
 export function oauthPayload(v: OAuthClientValue) {

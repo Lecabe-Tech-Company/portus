@@ -10,7 +10,9 @@ import {
   loadInstallation,
   maskConfig,
   oauthProviderFor,
+  oauthProviderGuide,
   prisma,
+  probeOAuthRegistration,
   refreshToolCache,
   remotePool,
   stopStdio,
@@ -20,6 +22,7 @@ import {
   UPSTREAM_CALLBACK_PATH,
   upstreamClientMetadataUrl,
   type HttpMethod,
+  type OAuthRegistrationProbe,
   type InstallationConfig,
   type Prisma,
   type User,
@@ -443,10 +446,46 @@ export class InstallationsService {
     return this.get(user, id);
   }
 
+  /**
+   * Diz, antes do clique em Autorizar, se o provedor aceita registro automático (CIMD/DCR)
+   * ou se o usuário precisa informar Client ID / Secret do próprio app OAuth.
+   */
+  async oauthRegistration(user: User, id: string, fresh = false) {
+    const owned = await this.owned(user, id);
+    if (owned.upstreamAuth !== 'oauth' || !owned.url) throw new BadRequestException('Esta instalação não usa OAuth');
+    const inst = await loadInstallation(id);
+    const cfg = installationConfig(inst);
+    const hasClient = Boolean(cfg.oauthClient?.clientId || inst.template?.oauthClientId);
+    const probe = await probeOAuthRegistration(inst.url!, { noCache: fresh });
+    return registrationResult(probe, hasClient);
+  }
+
+  /** Mesma checagem para a tela de instalação (template do catálogo ou URL remota ainda não salva). */
+  async probeOAuth(user: User, input: { templateId?: string; url?: string }) {
+    if (input.templateId) {
+      const t = await prisma.template.findFirst({
+        where: { id: input.templateId, status: 'approved', OR: [{ visibility: 'public' }, { authorId: user.id }] },
+        select: { url: true, upstreamAuth: true, oauthClientId: true },
+      });
+      if (!t) throw new NotFoundException('Template não encontrado ou não aprovado');
+      if (t.upstreamAuth !== 'oauth' || !t.url) throw new BadRequestException('Este conector não usa OAuth');
+      return registrationResult(await probeOAuthRegistration(t.url), Boolean(t.oauthClientId));
+    }
+    if (!input.url) throw new BadRequestException('Informe templateId ou url');
+    await this.assertUrl(input.url);
+    return registrationResult(await probeOAuthRegistration(input.url), false);
+  }
+
   async startOAuth(user: User, id: string) {
     const owned = await this.owned(user, id);
     if (owned.upstreamAuth !== 'oauth' || !owned.url) throw new BadRequestException('Esta instalação não usa OAuth');
     const inst = await loadInstallation(id);
+    const cfg = installationConfig(inst);
+    const hasClient = Boolean(cfg.oauthClient?.clientId || inst.template?.oauthClientId);
+    if (!hasClient) {
+      const probe = await probeOAuthRegistration(inst.url!);
+      if (probe.mode === 'manual') throw oauthClientRequired(probe);
+    }
     const provider = oauthProviderFor(inst);
     try {
       const result = await auth(provider, { serverUrl: inst.url! });
@@ -455,6 +494,10 @@ export class InstallationsService {
         return { authorized: true };
       }
     } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      if (!hasClient && /regist/i.test(msg)) {
+        throw oauthClientRequired(await probeOAuthRegistration(inst.url!, { noCache: true }));
+      }
       throw new BadRequestException({ message: oauthErrorMessage(err) });
     }
     return { authorizationUrl: provider.authorizationUrl?.toString() };
@@ -485,6 +528,31 @@ export class InstallationsService {
     await prisma.installation.update({ where: { id }, data: { status: 'needs_auth', lastError: null } });
     return this.get(user, id);
   }
+}
+
+export const OAUTH_CLIENT_REQUIRED = 'oauth_client_required';
+
+function registrationResult(probe: OAuthRegistrationProbe, hasClient: boolean) {
+  const { error: _error, ...rest } = probe;
+  return {
+    ...rest,
+    hasClient,
+    /** true = esconder "Autorizar" e pedir Client ID / Secret antes. */
+    needsClient: probe.mode === 'manual' && !hasClient,
+    callbackUrl: env.appUrl.replace(/\/+$/, '') + UPSTREAM_CALLBACK_PATH,
+  };
+}
+
+/** Erro estruturado: a interface abre o formulário de Client ID / Secret em vez de só mostrar um toast. */
+function oauthClientRequired(probe: OAuthRegistrationProbe) {
+  const guide = probe.guide ?? oauthProviderGuide(probe.issuer, probe.authorizationServerUrl);
+  return new BadRequestException({
+    code: OAUTH_CLIENT_REQUIRED,
+    message: `${guide ? `O ${guide.name}` : 'Este provedor'} não aceita registro automático de cliente. Informe o Client ID${
+      guide?.requiresSecret ? ' e o Client Secret' : ''
+    } do seu app OAuth para conectar.`,
+    guide,
+  });
 }
 
 /** Mensagem útil quando o provedor não aceita CIMD nem registro dinâmico (DCR). */

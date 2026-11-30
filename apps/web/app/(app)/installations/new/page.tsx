@@ -8,7 +8,7 @@ import { toast } from 'react-toastify';
 import { ConfigFields } from '@/components/config-fields';
 import { ConnectorLogo, ConnectorLogoField } from '@/components/connector-logo';
 import { ErrorState } from '@/components/empty-state';
-import { OAuthClientFields, oauthPayload, type OAuthClientValue } from '@/components/oauth-client-fields';
+import { OAuthClientFields, oauthPayload, validateRequiredOAuthClient, type OAuthClientValue } from '@/components/oauth-client-fields';
 import { PageHeader } from '@/components/page-header';
 import { HttpMethodBadge, TRANSPORT_LABEL } from '@/components/status';
 import { Badge } from '@/components/ui/badge';
@@ -19,7 +19,7 @@ import { Input } from '@/components/ui/input';
 import { Skeleton } from '@/components/ui/skeleton';
 import { api, errorMessage, fieldErrors } from '@/lib/api';
 import { slugify, useApi } from '@/lib/hooks';
-import type { RestEndpointSummary, Template } from '@/lib/types';
+import type { OAuthRegistrationInfo, RestEndpointSummary, Template } from '@/lib/types';
 
 const EMPTY_OAUTH: OAuthClientValue = { clientId: '', clientSecret: '', scopes: '' };
 
@@ -55,6 +55,22 @@ function ConfigureCatalogConnector() {
 
   const template = catalog.data?.find((t) => t.id === templateId) ?? null;
   const isBuiltin = template?.transport === 'builtin';
+  const [registration, setRegistration] = useState<OAuthRegistrationInfo | null>(null);
+  const probeTemplateId = template?.upstreamAuth === 'oauth' && !template.hasStaticOAuthClient ? template.id : null;
+
+  // Descobre antes de instalar se o provedor aceita registro automático ou exige Client ID / Secret.
+  useEffect(() => {
+    if (!probeTemplateId) return;
+    let alive = true;
+    api
+      .post<OAuthRegistrationInfo>('/installations/oauth/probe', { templateId: probeTemplateId })
+      .then((r) => alive && setRegistration(r))
+      .catch(() => undefined);
+    return () => {
+      alive = false;
+    };
+  }, [probeTemplateId]);
+  const needsClient = Boolean(registration?.needsClient);
 
   useEffect(() => {
     if (template && !name) {
@@ -71,6 +87,12 @@ function ConfigureCatalogConnector() {
   async function submit(e: React.FormEvent) {
     e.preventDefault();
     if (!template) return;
+    const localErrors = validateRequiredOAuthClient(oauth, { required: needsClient, guide: registration?.guide });
+    if (Object.keys(localErrors).length) {
+      setErrors(localErrors);
+      setError('Informe os dados do seu app OAuth para continuar.');
+      return;
+    }
     setSaving(true);
     setErrors({});
     setError(null);
@@ -191,14 +213,19 @@ function ConfigureCatalogConnector() {
               <h2 className="text-[14px] font-semibold text-[var(--title)]">Autenticação OAuth</h2>
             </div>
             <p className="mb-4 text-[12.5px] text-[var(--muted)]">
-              Depois de instalar, você será direcionado para autorizar sua conta neste provedor. Campos abaixo são opcionais.
+              {needsClient
+                ? 'Este provedor exige um app OAuth seu. Preencha os dados abaixo; depois de instalar, é só autorizar sua conta.'
+                : 'Depois de instalar, você autoriza sua conta neste provedor. Campos abaixo são opcionais.'}
             </p>
             <OAuthClientFields
               value={oauth}
               onChange={setOauth}
               errors={errors}
+              callbackUrl={registration?.callbackUrl}
               defaultScopes={template.oauthScopes}
               templateClient={template.hasStaticOAuthClient}
+              required={needsClient}
+              guide={registration?.guide}
             />
           </section>
         )}

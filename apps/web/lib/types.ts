@@ -386,6 +386,26 @@ export interface InstallationDetail extends Omit<InstallationSummary, 'template'
   newerVersion: { id: string; packageRef: string | null; url: string | null; createdAt: string } | null;
 }
 
+export interface OAuthProviderGuide {
+  id: string;
+  name: string;
+  consoleUrl: string;
+  steps: string[];
+  requiresSecret: boolean;
+}
+
+/** Resultado de GET /installations/:id/oauth/registration e POST /installations/oauth/probe. */
+export interface OAuthRegistrationInfo {
+  mode: 'cimd' | 'dcr' | 'manual' | 'unknown';
+  issuer: string | null;
+  authorizationServerUrl: string | null;
+  scopesSupported: string[];
+  guide: OAuthProviderGuide | null;
+  hasClient: boolean;
+  needsClient: boolean;
+  callbackUrl: string;
+}
+
 export interface Grant {
   id: string;
   type: 'token' | 'oauth';

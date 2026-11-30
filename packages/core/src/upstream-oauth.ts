@@ -42,6 +42,18 @@ export function upstreamClientMetadataDocument(appUrl = env.appUrl) {
   };
 }
 
+/**
+ * Google só devolve refresh_token com access_type=offline (e prompt=consent para reemitir).
+ * Sem isso a conexão cai depois de ~1h.
+ */
+export function withProviderAuthorizationParams(url: URL): URL {
+  if (/(^|\.)accounts\.google\.com$/i.test(url.hostname)) {
+    if (!url.searchParams.has('access_type')) url.searchParams.set('access_type', 'offline');
+    if (!url.searchParams.has('prompt')) url.searchParams.set('prompt', 'consent');
+  }
+  return url;
+}
+
 function stateMac(payload: string) {
   return createHmac('sha256', `${env.encryptionKey}:upstream-state`).update(payload).digest('base64url');
 }
@@ -153,7 +165,7 @@ export class InstallationOAuthProvider implements OAuthClientProvider {
   }
 
   redirectToAuthorization(url: URL) {
-    this.authorizationUrl = url;
+    this.authorizationUrl = withProviderAuthorizationParams(url);
   }
 
   async saveCodeVerifier(verifier: string) {
