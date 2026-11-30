@@ -1,7 +1,7 @@
 import { Body, Controller, Delete, Get, HttpCode, Param, ParseUUIDPipe, Patch, Post, Query, Req, Res } from '@nestjs/common';
 import type { Response } from 'express';
 import { z } from 'zod';
-import { connectorLogoSchema, env, type User } from '@plugway/core';
+import { connectorLogoSchema, env, upstreamClientMetadataDocument, type User } from '@plugway/core';
 import { CurrentUser, Public, readSession, type AuthedRequest } from '../common/session';
 import { ZodPipe } from '../common/zod';
 import { InstallationsService, type CreateInstallation } from './installations.service';
@@ -51,6 +51,8 @@ const updateSchema = z.object({
   slug: slug.optional(),
   logoUrl,
   url: z.string().trim().url('URL inválida').max(2000).optional(),
+  transport: z.enum(['http', 'sse']).optional(),
+  upstreamAuth: z.enum(['none', 'headers', 'oauth']).optional(),
   values: z.record(z.string().max(8192)).optional(),
   headers: z.array(header.extend({ value: z.string().max(8192).optional() })).max(20).optional(),
   oauthClient: oauthClient.nullable().optional(),
@@ -114,10 +116,20 @@ export class InstallationsController {
   }
 }
 
-/** Callback do OAuth upstream (SPEC §9.2). Fora do guard: o state assinado identifica a instalação. */
+/** Callback e Client ID Metadata Document (CIMD) do OAuth upstream (SPEC §9.2). */
 @Controller('oauth/upstream')
 export class UpstreamOAuthController {
   constructor(private readonly svc: InstallationsService) {}
+
+  @Public()
+  @Get('client-metadata.json')
+  clientMetadata(@Res() res: Response) {
+    return res
+      .setHeader('Content-Type', 'application/json; charset=utf-8')
+      .setHeader('Cache-Control', 'public, max-age=3600')
+      .setHeader('Access-Control-Allow-Origin', '*')
+      .json(upstreamClientMetadataDocument());
+  }
 
   @Public()
   @Get('callback')

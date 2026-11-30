@@ -18,6 +18,7 @@ import {
   verifyUpstreamState,
   env,
   UPSTREAM_CALLBACK_PATH,
+  upstreamClientMetadataUrl,
   type HttpMethod,
   type InstallationConfig,
   type Prisma,
@@ -57,6 +58,8 @@ export interface UpdateInstallation {
   slug?: string;
   logoUrl?: string | null;
   url?: string;
+  transport?: 'http' | 'sse';
+  upstreamAuth?: 'none' | 'headers' | 'oauth';
   values?: Record<string, string>;
   headers?: { name: string; value?: string }[];
   /** clientId vazio ou null remove o client próprio; clientSecret vazio mantém o guardado. */
@@ -202,7 +205,8 @@ export class InstallationsService {
       oauth:
         inst.upstreamAuth === 'oauth'
           ? {
-              callbackUrl: env.appUrl + UPSTREAM_CALLBACK_PATH,
+              callbackUrl: env.appUrl.replace(/\/+$/, '') + UPSTREAM_CALLBACK_PATH,
+              clientMetadataUrl: upstreamClientMetadataUrl() ?? null,
               clientId: config.oauthClient?.clientId ?? null,
               hasClientSecret: Boolean(config.oauthClient?.clientSecret),
               scopes: config.oauthScopes ?? null,
@@ -315,6 +319,26 @@ export class InstallationsService {
       data.url = input.url;
     }
     let reconnect = false;
+    let skipBackgroundRefresh = false;
+    const isCustomRemote = !inst.templateId && (inst.transport === 'http' || inst.transport === 'sse');
+    const nextAuth = isCustomRemote && input.upstreamAuth !== undefined ? input.upstreamAuth : inst.upstreamAuth;
+    if (isCustomRemote && input.transport !== undefined && input.transport !== inst.transport) {
+      data.transport = input.transport;
+      reconnect = true;
+    }
+    if (isCustomRemote && input.upstreamAuth !== undefined && input.upstreamAuth !== inst.upstreamAuth) {
+      data.upstreamAuth = input.upstreamAuth;
+      await prisma.upstreamOAuthToken.deleteMany({ where: { installationId: id } });
+      if (input.upstreamAuth === 'oauth') {
+        data.status = 'needs_auth';
+        data.lastError = null;
+        skipBackgroundRefresh = true;
+      } else {
+        data.status = 'pending';
+        data.lastError = null;
+      }
+      reconnect = true;
+    }
     if (
       input.values ||
       input.headers ||
@@ -361,7 +385,11 @@ export class InstallationsService {
       // Trocar client ou escopos invalida a autorização anterior.
       if (clientChanged) {
         await prisma.upstreamOAuthToken.deleteMany({ where: { installationId: id } });
-        if (inst.upstreamAuth === 'oauth') data.status = 'needs_auth';
+        if (nextAuth === 'oauth') {
+          data.status = 'needs_auth';
+          data.lastError = null;
+          skipBackgroundRefresh = true;
+        }
       }
       reconnect = true;
     }
@@ -373,7 +401,7 @@ export class InstallationsService {
     if (data.url) reconnect = true;
     await prisma.installation.update({ where: { id }, data });
     if (reconnect || input.enabled === false) await this.disconnect(inst);
-    if (reconnect) {
+    if (reconnect && !skipBackgroundRefresh) {
       if (inst.transport === 'builtin') await refreshToolCache(id);
       else this.refreshInBackground(id);
     }
@@ -459,11 +487,14 @@ export class InstallationsService {
   }
 }
 
-/** Mensagem útil quando o provedor não aceita registro dinâmico (DCR). */
+/** Mensagem útil quando o provedor não aceita CIMD nem registro dinâmico (DCR). */
 export function oauthErrorMessage(err: unknown) {
   const msg = err instanceof Error ? err.message : String(err);
   if (/regist/i.test(msg)) {
-    return 'Este provedor não aceita registro automático de cliente. Cadastre um app OAuth no provedor e informe Client ID e Secret.';
+    if (!upstreamClientMetadataUrl()) {
+      return 'Este provedor não aceita registro dinâmico (DCR) e o registro automático CIMD exige APP_URL em HTTPS. Configure APP_URL em HTTPS ou informe um Client ID/Secret em "Usar meu app OAuth".';
+    }
+    return 'Este provedor não aceita registro automático de cliente (nem CIMD nem DCR). Crie um app OAuth no provedor usando a URL de callback do Plugway e informe o Client ID (e Secret, se houver) em "Usar meu app OAuth".';
   }
   return `Falha ao iniciar OAuth: ${msg}`;
 }

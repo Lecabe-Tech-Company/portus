@@ -43,7 +43,7 @@ export function OAuthClientFields({
         <p>
           {templateClient
             ? 'Este MCP já tem um app OAuth configurado pelo Plugway. Preencha abaixo só se quiser usar o seu.'
-            : 'Se o provedor aceitar registro dinâmico (DCR), deixe em branco: o Plugway se registra sozinho. GitHub, Google e outros exigem um app OAuth seu.'}
+            : 'Se o provedor aceitar registro automático (CIMD ou DCR), deixe em branco: o Plugway conecta sozinho. Provedores como GitHub, Slack ou Google exigem um app OAuth próprio cadastrado com a URL de callback abaixo.'}
         </p>
         <p className="mt-2 font-medium text-[var(--title)]">URL de callback para cadastrar no provedor</p>
         <div className="mt-1 flex items-center gap-2">

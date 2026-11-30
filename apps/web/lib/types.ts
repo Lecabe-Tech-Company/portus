@@ -373,6 +373,7 @@ export interface InstallationDetail extends Omit<InstallationSummary, 'template'
   endpointIds?: string[];
   oauth: {
     callbackUrl: string;
+    clientMetadataUrl?: string | null;
     clientId: string | null;
     hasClientSecret: boolean;
     scopes: string | null;
