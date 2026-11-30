@@ -11,6 +11,7 @@ export type ValueRef = z.infer<typeof valueRefSchema>;
 export type HeaderPart = { literal: string } | { ref: ValueRef };
 export const headerPartsSchema = z.array(z.union([z.object({literal:z.string()}).strict(),z.object({ref:valueRefSchema}).strict()])).min(1).max(31);
 const TOKEN = /\{\{(secrets|variables)\.([A-Z][A-Z0-9_]{0,63})\}\}/g;
+const keyAlias = (key:string) => key.toLowerCase().split(/[.\[]/,1)[0];
 const SAFE_LITERAL = /^(?:(?:Bearer |Basic )|[ :;,=._-])*$/;
 const BLOCKED = /^(host|content-length|connection|transfer-encoding|keep-alive|upgrade|te|trailer|proxy-connection|proxy-authorization|proxy-authenticate)$/i;
 export class RestReferenceError extends Error {
@@ -45,6 +46,7 @@ export async function compileRestReferences(
 ): Promise<{headers:RestHeaderSecret[];mappings:UrlParamMapping[];ids:string[]}>{
   if(/\{\{|\}\}/.test(url)) invalid();
   const ids=new Set<string>();
+  if (/\{[^}]*\}/.test(url.split('://')[1]?.split(/[/?#]/)[0]??'')) invalid();
   const base=parsePublicUrl(url.replace(/\{[A-Za-z0-9_.-]+\}/g,'param'));
   const find=async (name:string,kind:StoredValueKind,id?:string):Promise<ValueRef>=>{
     const row=await tx.storedValue.findUnique({
@@ -81,7 +83,7 @@ export async function compileRestReferences(
   for(const m of mappings){
     const name=m.variableName??m.variableRef?.name;
     if(name!==undefined){
-      if(!NAME.test(name)||m.defaultValue!==''||m.variableRef?.kind==='secret')invalid();
+      if(!NAME.test(name)||m.defaultValue!==''||m.variableRef?.kind==='secret'||!(/^[A-Za-z0-9_-]+$/).test(m.name)||!(/^[A-Za-z0-9_-]+$/).test(m.sourceKey||m.name))invalid();
       if(m.in==='path'){
         const path=url.split(/[?#]/)[0];
         if(!path.includes('{'+m.name+'}')||url.slice(path.length).includes('{'+m.name+'}'))invalid();
@@ -97,7 +99,8 @@ export async function compileRestReferences(
       out.push(m);
     }
   }
-  for(const m of out)if(!m.variableRef&&[m.name,m.sourceKey].some(k=>k&&reserved.has(k.toLowerCase())))invalid();
+  for(const m of out)if(!m.variableRef&&[m.name,m.sourceKey].some(k=>k&&reserved.has(keyAlias(k))))invalid();
+  for(const k of base.searchParams.keys())if(reserved.has(keyAlias(k))&&!out.some(m=>m.variableRef&&m.in==='query'&&m.name===k))invalid();
   return {headers:compiled,mappings:out,ids:[...ids]};
 }
 export async function replaceRestReferences(tx:Tx,userId:string,endpointId:string,ids:string[]){
@@ -113,7 +116,7 @@ export function publicMappings(mappings:UrlParamMapping[]){
 export function assertProtectedInputs(mappings:UrlParamMapping[],input:RestCallInput){
   const keys=new Set(mappings.filter(m=>m.variableRef).flatMap(m=>[m.name,m.sourceKey||m.name]).map(k=>k.toLowerCase()));
   for(const source of [input.params,input.pathParams,input.query]){
-    if(source&&Object.keys(source).some(k=>keys.has(k.toLowerCase())))invalid();
+    if(source&&Object.keys(source).some(k=>keys.has(keyAlias(k))))invalid();
   }
 }
 function refsOf(headers:RestHeaderSecret[],mappings:UrlParamMapping[]):ValueRef[]{
