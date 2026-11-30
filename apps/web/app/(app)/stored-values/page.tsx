@@ -11,7 +11,7 @@ import { Badge } from '@/components/ui/badge';
 import { Button, IconButton } from '@/components/ui/button';
 import { CodeCopyField } from '@/components/ui/code-copy-field';
 import { confirmAction } from '@/components/ui/confirm-dialog';
-import { DataTableSection } from '@/components/ui/data-table';
+import { DataTableSection, usePagination } from '@/components/ui/data-table';
 import {
   Dialog,
   DialogBody,
@@ -260,6 +260,11 @@ export default function StoredValuesPage() {
     );
   }, [data, filter, q]);
 
+  const rowsPager = usePagination(rows, {
+    resetKey: `${filter}|${q}`,
+    itemLabel: 'valores',
+  });
+
   async function remove(v: StoredValueMetadata) {
     const ok = await confirmAction({
       title: `Excluir ${v.name}?`,
@@ -310,6 +315,7 @@ export default function StoredValuesPage() {
 
       {!loading && !error && (data?.length ?? 0) > 0 && (
         <DataTableSection
+          pagination={rowsPager.pagination}
           toolbar={
             <>
               <Tabs value={filter} onValueChange={(v) => setFilter(v as 'all' | Kind)}>
@@ -350,7 +356,7 @@ export default function StoredValuesPage() {
               </TableRow>
             </TableHeader>
             <TableBody>
-              {rows.map((v) => (
+              {rowsPager.pageItems.map((v) => (
                 <TableRow key={v.id}>
                   <TableCell className="min-w-[180px]">
                     <div className="flex items-start gap-2.5">

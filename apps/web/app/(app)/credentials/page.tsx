@@ -10,7 +10,7 @@ import { Badge } from '@/components/ui/badge';
 import { Button, IconButton } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
 import { confirmAction } from '@/components/ui/confirm-dialog';
-import { DataTableSection } from '@/components/ui/data-table';
+import { DataTableSection, usePagination } from '@/components/ui/data-table';
 import { Input } from '@/components/ui/input';
 import { KpiStrip } from '@/components/ui/kpi-strip';
 import { Skeleton } from '@/components/ui/skeleton';
@@ -74,6 +74,11 @@ export default function CredentialsPage() {
     });
   }, [all, showRevoked, q]);
 
+  const rowsPager = usePagination(rows, {
+    resetKey: `${q}|${showRevoked}`,
+    itemLabel: 'credenciais',
+  });
+
   return (
     <>
       <PageHeader
@@ -135,6 +140,7 @@ export default function CredentialsPage() {
             />
           ) : (
             <DataTableSection
+              pagination={rowsPager.pagination}
               toolbar={
                 <>
                   <div className="relative w-full sm:w-72">
@@ -172,7 +178,7 @@ export default function CredentialsPage() {
                   </TableRow>
                 </TableHeader>
                 <TableBody>
-                  {rows.map((g) => {
+                  {rowsPager.pageItems.map((g) => {
                     const expired = isExpired(g);
                     const revoked = Boolean(g.revokedAt);
                     return (

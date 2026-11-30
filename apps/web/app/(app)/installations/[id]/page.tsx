@@ -27,7 +27,7 @@ import { Button } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
 import { CodeCopyField } from '@/components/ui/code-copy-field';
 import { confirmAction } from '@/components/ui/confirm-dialog';
-import { DataTableSection } from '@/components/ui/data-table';
+import { DataTableSection, usePagination } from '@/components/ui/data-table';
 import { FormField } from '@/components/ui/form-field';
 import { Input } from '@/components/ui/input';
 import { Skeleton } from '@/components/ui/skeleton';
@@ -411,7 +411,11 @@ export default function InstallationDetailPage({ params }: { params: Promise<{ i
   const router = useRouter();
   const search = useSearchParams();
   const { data: inst, error, loading, reload } = useApi<InstallationDetail>(`/installations/${id}`);
-  const logs = useApi<{ items: CallLog[] }>(`/logs?installationId=${id}&limit=15`);
+  const logs = useApi<{ items: CallLog[] }>(`/logs?installationId=${id}&limit=50`);
+  const callsPager = usePagination(logs.data?.items ?? [], {
+    resetKey: id,
+    itemLabel: 'chamadas',
+  });
   const [busy, setBusy] = useState<string | null>(null);
   const [q, setQ] = useState('');
 
@@ -605,7 +609,7 @@ export default function InstallationDetailPage({ params }: { params: Promise<{ i
             </Link>
           </div>
           {logs.data?.items.length ? (
-            <DataTableSection>
+            <DataTableSection pagination={callsPager.pagination}>
               <Table>
                 <TableHeader>
                   <TableRow>
@@ -617,7 +621,7 @@ export default function InstallationDetailPage({ params }: { params: Promise<{ i
                   </TableRow>
                 </TableHeader>
                 <TableBody>
-                  {logs.data.items.map((l) => (
+                  {callsPager.pageItems.map((l) => (
                     <TableRow key={l.id}>
                       <TableCell className="whitespace-nowrap text-[var(--muted)]">{relativeTime(l.createdAt)}</TableCell>
                       <TableCell className="code-block text-[var(--title)]">{l.tool}</TableCell>

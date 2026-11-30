@@ -22,7 +22,7 @@ import { RestServiceDialog } from '@/components/rest-service-dialog';
 import { Badge } from '@/components/ui/badge';
 import { Button, IconButton } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
-import { DataTableSection } from '@/components/ui/data-table';
+import { DataTableSection, usePagination } from '@/components/ui/data-table';
 import {
   Dialog,
   DialogBody,
@@ -127,6 +127,11 @@ export default function ApisPage() {
     );
   }, [services, q]);
 
+  const servicesPager = usePagination(filteredServices, {
+    resetKey: q,
+    itemLabel: 'APIs',
+  });
+
   async function confirmDeleteService() {
     if (!deletingService) return;
     setDeleting(true);
@@ -215,6 +220,7 @@ export default function ApisPage() {
 
       {!loading && !error && (services.length > 0 || unassignedCount > 0) && (
         <DataTableSection
+          pagination={servicesPager.pagination}
           toolbar={
             <>
               <div className="relative w-full sm:w-72">
@@ -257,7 +263,7 @@ export default function ApisPage() {
               </TableRow>
             </TableHeader>
             <TableBody>
-              {filteredServices.map((svc) => (
+              {servicesPager.pageItems.map((svc) => (
                 <TableRow key={svc.id}>
                   <TableCell className="min-w-[200px]">
                     <Link
@@ -348,7 +354,7 @@ export default function ApisPage() {
                 </TableRow>
               ))}
 
-              {unassignedCount > 0 && !q.trim() && (
+              {unassignedCount > 0 && !q.trim() && servicesPager.page === servicesPager.totalPages && (
                 <TableRow>
                   <TableCell>
                     <Link

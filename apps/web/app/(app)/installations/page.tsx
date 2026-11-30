@@ -25,7 +25,7 @@ import { TemplateDialog } from '@/components/template-form';
 import { Badge, StatusBadge } from '@/components/ui/badge';
 import { Button, IconButton } from '@/components/ui/button';
 import { confirmAction } from '@/components/ui/confirm-dialog';
-import { DataTableSection } from '@/components/ui/data-table';
+import { DataTableSection, usePagination } from '@/components/ui/data-table';
 import { Input } from '@/components/ui/input';
 import { Skeleton } from '@/components/ui/skeleton';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
@@ -141,6 +141,18 @@ export default function ConnectorsPage() {
     });
   }, [installedList, statusFilter, q]);
 
+  const catalogPager = usePagination(filteredCatalog, {
+    resetKey: `${tab}|${kind}|${q}`,
+    itemLabel: 'conectores',
+  });
+  const installedPager = usePagination(filteredInstalled, {
+    resetKey: `${statusFilter}|${q}`,
+    itemLabel: 'conectores',
+  });
+  const minePager = usePagination(mine.data ?? [], {
+    itemLabel: 'publicações',
+  });
+
   const loading = catalog.loading || installs.loading;
   const error = catalog.error ?? installs.error;
 
@@ -248,7 +260,7 @@ export default function ConnectorsPage() {
               />
             )}
             {!loading && filteredCatalog.length > 0 && (
-              <DataTableSection>
+              <DataTableSection pagination={catalogPager.pagination}>
                 <Table>
                   <TableHeader>
                     <TableRow>
@@ -260,7 +272,7 @@ export default function ConnectorsPage() {
                     </TableRow>
                   </TableHeader>
                   <TableBody>
-                    {filteredCatalog.map(({ t, installed }) => {
+                    {catalogPager.pageItems.map(({ t, installed }) => {
                       const builtin = t.transport === 'builtin';
                       const required = t.configSchema.filter((c) => c.required).length;
                       return (
@@ -411,7 +423,7 @@ export default function ConnectorsPage() {
           )}
 
           {!loading && filteredInstalled.length > 0 && (
-            <DataTableSection>
+            <DataTableSection pagination={installedPager.pagination}>
               <Table>
                 <TableHeader>
                   <TableRow>
@@ -424,7 +436,7 @@ export default function ConnectorsPage() {
                   </TableRow>
                 </TableHeader>
                 <TableBody>
-                  {filteredInstalled.map((i) => {
+                  {installedPager.pageItems.map((i) => {
                     const failing = Boolean(i.lastError) && i.status !== 'ok';
                     return (
                       <TableRow key={i.id}>
@@ -487,7 +499,7 @@ export default function ConnectorsPage() {
         {/* Minhas publicações no catálogo */}
         <TabsContent value="mine">
           {mine.data && mine.data.length > 0 && (
-            <DataTableSection>
+            <DataTableSection pagination={minePager.pagination}>
               <Table>
                 <TableHeader>
                   <TableRow>
@@ -498,7 +510,7 @@ export default function ConnectorsPage() {
                   </TableRow>
                 </TableHeader>
                 <TableBody>
-                  {mine.data.map((t) => {
+                  {minePager.pageItems.map((t) => {
                     const [tone, label] = REVIEW_STATUS[t.status];
                     return (
                       <TableRow key={t.id}>
