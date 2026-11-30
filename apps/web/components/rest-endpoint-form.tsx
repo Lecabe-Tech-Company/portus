@@ -192,6 +192,7 @@ export function RestEndpointForm({
   const [url, setUrl] = useState(initial?.url ?? '');
   const [timeoutMs, setTimeoutMs] = useState(String(initial?.timeoutMs ?? 30000));
   const [enabled, setEnabled] = useState(initial?.enabled ?? true);
+  const [responsePolicy, setResponsePolicy] = useState<'metadata_only' | 'redacted_body'>(initial?.responsePolicy ?? 'metadata_only');
 
   const [urlParams, setUrlParams] = useState<UrlParamMapping[]>(initial?.urlParams ?? []);
   const [headers, setHeaders] = useState<HeaderEditRow[]>(
@@ -279,6 +280,7 @@ export function RestEndpointForm({
       url,
       timeoutMs: Math.min(Math.max(Number(timeoutMs) || 30000, 1000), 60000),
       enabled,
+      responsePolicy,
       urlParams: urlParams
         .filter((p) => p.name.trim())
         .map((p) => ({
@@ -353,7 +355,7 @@ export function RestEndpointForm({
                 className="code-block"
                 placeholder="https://api.exemplo.com/v1/pedidos/{id}"
                 value={url}
-                onChange={(e) => setUrl(e.target.value)}
+                onChange={(e) => { setUrl(e.target.value); setResponsePolicy('metadata_only'); }}
               />
             </FormField>
           </div>
@@ -381,8 +383,15 @@ export function RestEndpointForm({
           </FormField>
 
           <div className="grid gap-4 sm:grid-cols-2">
-            <FormField id="ep-timeout" label="Timeout (ms)" hint="Entre 1.000 ms e 60.000 ms." error={errors.timeoutMs}>
+            <FormField id="ep-timeout" label="Timeout (ms)" hint="Tempo total de 1.000 a 60.000 ms, incluindo DNS, redirects e resposta." error={errors.timeoutMs}>
               <Input type="number" min={1000} max={60000} step={1000} value={timeoutMs} onChange={(e) => setTimeoutMs(e.target.value)} />
+            </FormField>
+            <FormField id="ep-response-policy" label="Resposta com credenciais" hint="Libere o corpo apenas para APIs confiáveis. A detecção de segredos não é infalível.">
+              <label className="flex items-center gap-2 text-[13px]">
+                <Checkbox checked={responsePolicy === 'redacted_body'} onCheckedChange={(v) => setResponsePolicy(v === true ? 'redacted_body' : 'metadata_only')} />
+                Permitir corpo de sucesso sanitizado
+              </label>
+              <p className="text-[12px] text-[var(--muted)]">Desmarcado: somente status e metadados em chamadas com credenciais.</p>
             </FormField>
             <div className="flex items-end pb-1">
               <label className="flex cursor-pointer items-center gap-2.5 text-[13px] font-medium text-[var(--title)]">
