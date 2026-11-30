@@ -29,7 +29,7 @@ export interface CreateRestEndpointInput {
   description: string;
   method: HttpMethod;
   url: string;
-  headers: { name: string; value?: string; secret?: boolean; template?: string }[];
+  headers: { name: string; value?: string; secret?: boolean; template?: string | null }[];
   urlParams: UrlParamMapping[];
   inputSchema?: Record<string, unknown> | null;
   outputSchema?: Record<string, unknown> | null;
@@ -44,7 +44,7 @@ export interface UpdateRestEndpointInput {
   description?: string;
   method?: HttpMethod;
   url?: string;
-  headers?: { name: string; value?: string; secret?: boolean; template?: string }[];
+  headers?: { name: string; value?: string; secret?: boolean; template?: string | null }[];
   urlParams?: UrlParamMapping[];
   inputSchema?: Record<string, unknown> | null;
   outputSchema?: Record<string, unknown> | null;
@@ -184,7 +184,7 @@ export class RestEndpointsService {
 
     const cleanHeaders = input.headers
       .filter((h) => h.name.trim())
-      .map((h) => ({ name: h.name.trim(), value: h.value ?? '', secret: h.secret ?? true, ...(h.template !== undefined ? {template:h.template} : {}) }));
+      .map((h) => ({ name: h.name.trim(), value: h.value ?? '', secret: h.secret ?? true, ...(typeof h.template === 'string' ? {template:h.template} : {}) }));
 
     const ep = await prisma.$transaction(async tx => {
       const compiled = await compileRestReferences(tx,user.id,input.url,cleanHeaders,input.urlParams);
@@ -265,8 +265,9 @@ export class RestEndpointsService {
           const prev = current.find((c) => c.name.toLowerCase() === name.toLowerCase());
           const secret = h.secret ?? prev?.secret ?? true;
           // Se o valor vier vazio e for segredo já salvo, preserva o valor guardado (RN-08).
-          if (h.template !== undefined) return {name,value:h.value??'',secret,template:h.template};
-          if (prev?.parts && secret && !h.value) return {...prev,name};
+          if (typeof h.template === 'string') return {name,value:h.value??'',secret,template:h.template};
+          if (prev?.parts && h.template === null && !h.value) throw new BadRequestException('Informe o novo valor literal ou remova o header.');
+          if (prev?.parts && h.template === undefined && secret && !h.value) return {...prev,name};
           const value = h.value !== undefined && h.value !== '' ? h.value : secret ? (prev?.value ?? '') : (h.value ?? '');
           return { name, value, secret };
         });
