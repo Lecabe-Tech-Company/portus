@@ -1,6 +1,6 @@
 'use client';
 
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import {
   AlertTriangle,
@@ -9,6 +9,7 @@ import {
   FileUp,
   Globe,
   Layers,
+  Loader2,
   Lock,
   Plus,
   Search,
@@ -31,7 +32,8 @@ import { api, errorMessage } from '@/lib/api';
 import { slugify, useApi } from '@/lib/hooks';
 import { cn } from '@/lib/utils';
 import type {
-  ApiImportCommitResponse,
+  ApiImportJobProgress,
+  ApiImportJobStartResponse,
   ApiImportPreviewResponse,
   HttpMethod,
   ImportedOperationPreview,
@@ -59,6 +61,7 @@ const SUPPORTED_BADGES = [
   'Stoplight',
   'Mintlify',
   'Postman v2',
+  'Docs HTML / Markdown (Stripe, etc.)',
 ];
 
 const METHODS: (HttpMethod | 'all')[] = ['all', 'GET', 'POST', 'PUT', 'PATCH', 'DELETE'];
@@ -79,6 +82,7 @@ export default function ImportApiPage() {
   const [analyzing, setAnalyzing] = useState(false);
   const [switchingSpecUrl, setSwitchingSpecUrl] = useState<string | null>(null);
   const [portalSpecs, setPortalSpecs] = useState<{ url: string; label: string }[]>([]);
+  const [portalSpecSearch, setPortalSpecSearch] = useState('');
   const [previewError, setPreviewError] = useState<string | null>(null);
 
   // Passo 2: revisão & commit
@@ -97,9 +101,23 @@ export default function ImportApiPage() {
   const [slugOverrides, setSlugOverrides] = useState<Record<string, string>>({});
   const [opSearch, setOpSearch] = useState('');
   const [opMethod, setOpMethod] = useState<HttpMethod | 'all'>('all');
+  const [visibleOpsLimit, setVisibleOpsLimit] = useState(150);
   const [committing, setCommitting] = useState(false);
+  const [importJob, setImportJob] = useState<ApiImportJobProgress | null>(null);
   const [commitError, setCommitError] = useState<string | null>(null);
   const [serverConflictSlugs, setServerConflictSlugs] = useState<Set<string>>(new Set());
+  const eventSourceRef = useRef<EventSource | null>(null);
+
+  function closeImportStream() {
+    if (eventSourceRef.current) {
+      eventSourceRef.current.close();
+      eventSourceRef.current = null;
+    }
+  }
+
+  useEffect(() => {
+    return () => closeImportStream();
+  }, []);
 
   function effectiveSlug(op: ImportedOperationPreview): string {
     return (slugOverrides[op.key] ?? op.slug).trim().toLowerCase();
@@ -116,6 +134,9 @@ export default function ImportApiPage() {
   }
 
   function hydratePreview(data: ApiImportPreviewResponse, preservePortalSpecs = false) {
+    closeImportStream();
+    setImportJob(null);
+    setCommitting(false);
     setPreview(data);
     if (data.discoveredSpecs && data.discoveredSpecs.length > 1) {
       setPortalSpecs(data.discoveredSpecs);
@@ -126,6 +147,7 @@ export default function ImportApiPage() {
     setServerConflictSlugs(new Set());
     setOpSearch('');
     setOpMethod('all');
+    setVisibleOpsLimit(150);
 
     if (data.matchedService) {
       setServiceMode('existing');
@@ -159,10 +181,9 @@ export default function ImportApiPage() {
     }
     setSharedHeaders(headerRows);
 
-    // Pré-selecionar até maxCommitOperations compatíveis sem conflito de slug
+    // Pré-selecionar todos os endpoints compatíveis sem conflito de slug (sem limite fixo)
     const initialSelected = new Set<string>();
     for (const op of data.operations) {
-      if (initialSelected.size >= data.maxCommitOperations) break;
       if (op.compatible && !op.slugConflict) initialSelected.add(op.key);
     }
     setSelectedKeys(initialSelected);
@@ -211,8 +232,8 @@ export default function ImportApiPage() {
 
   function onFileSelected(file: File | null) {
     if (!file) return;
-    if (file.size > 1_572_864) {
-      toast.error('Arquivo excede o limite de 1.5 MiB.');
+    if (file.size > 10_485_760) {
+      toast.error('Arquivo excede o limite de 10 MiB.');
       return;
     }
     const reader = new FileReader();
@@ -266,10 +287,6 @@ export default function ImportApiPage() {
     setSelectedKeys((prev) => {
       const next = new Set(prev);
       if (checked) {
-        if (next.size >= preview.maxCommitOperations) {
-          toast.info(`Limite de ${preview.maxCommitOperations} endpoints por importação.`);
-          return prev;
-        }
         next.add(op.key);
       } else {
         next.delete(op.key);
@@ -282,7 +299,6 @@ export default function ImportApiPage() {
     if (!preview) return;
     const next = new Set<string>();
     for (const op of preview.operations) {
-      if (next.size >= preview.maxCommitOperations) break;
       if (op.compatible && predicate(op)) next.add(op.key);
     }
     setSelectedKeys(next);
@@ -315,8 +331,79 @@ export default function ImportApiPage() {
     toast.success('Slugs conflitantes ajustados automaticamente.');
   }
 
+  function handleJobTerminal(data: ApiImportJobProgress) {
+    closeImportStream();
+    setImportJob(data);
+    setCommitting(false);
+
+    if (data.status === 'completed') {
+      toast.success(
+        `${data.created} endpoint${data.created === 1 ? '' : 's'} importado${data.created === 1 ? '' : 's'}${data.service ? ` no serviço "${data.service.name}"` : ''}!`,
+      );
+    } else if (data.status === 'failed') {
+      const msg = data.error || 'Não foi possível concluir a importação.';
+      setCommitError(msg);
+      if (Array.isArray(data.conflicts) && data.conflicts.length) {
+        setServerConflictSlugs(new Set(data.conflicts));
+      }
+      toast.error(msg);
+    }
+  }
+
+  function subscribeToImportJob(jobId: string) {
+    closeImportStream();
+    const es = new EventSource(`/api/rest-endpoints/import/jobs/${encodeURIComponent(jobId)}/stream`);
+    eventSourceRef.current = es;
+
+    const parsePayload = (ev: MessageEvent): ApiImportJobProgress | null => {
+      try {
+        return JSON.parse(String(ev.data)) as ApiImportJobProgress;
+      } catch {
+        return null;
+      }
+    };
+
+    es.addEventListener('progress', (ev) => {
+      const data = parsePayload(ev as MessageEvent);
+      if (data) setImportJob(data);
+    });
+
+    es.addEventListener('completed', (ev) => {
+      const data = parsePayload(ev as MessageEvent);
+      if (data) handleJobTerminal(data);
+    });
+
+    es.addEventListener('failed', (ev) => {
+      const data = parsePayload(ev as MessageEvent);
+      if (data) handleJobTerminal(data);
+    });
+
+    es.onerror = () => {
+      // Caso o proxy reinicie a conexão SSE, verificar o snapshot atual do job antes de exibir erro
+      if (eventSourceRef.current !== es) return;
+      closeImportStream();
+      void (async () => {
+        try {
+          const snapshot = await api.get<ApiImportJobProgress>(`/rest-endpoints/import/jobs/${encodeURIComponent(jobId)}`);
+          if (snapshot.status === 'completed' || snapshot.status === 'failed') {
+            handleJobTerminal(snapshot);
+            return;
+          }
+          setImportJob(snapshot);
+          // Reabrir SSE após breve espera enquanto o job segue rodando em background
+          setTimeout(() => {
+            subscribeToImportJob(jobId);
+          }, 900);
+        } catch (err) {
+          setCommitting(false);
+          setCommitError(errorMessage(err));
+        }
+      })();
+    };
+  }
+
   async function commitImport() {
-    if (!preview) return;
+    if (!preview || committing) return;
     if (!selectedOps.length) {
       setCommitError('Selecione ao menos um endpoint para importar.');
       return;
@@ -336,6 +423,17 @@ export default function ImportApiPage() {
 
     setCommitting(true);
     setCommitError(null);
+    setImportJob({
+      jobId: '',
+      status: 'queued',
+      phaseLabel: `Enviando ${selectedOps.length} endpoint${selectedOps.length === 1 ? '' : 's'} para processamento...`,
+      total: selectedOps.length,
+      processed: 0,
+      created: 0,
+      percent: 0,
+      startedAt: new Date().toISOString(),
+    });
+
     try {
       const payload = {
         service:
@@ -373,20 +471,24 @@ export default function ImportApiPage() {
         })),
       };
 
-      const res = await api.post<ApiImportCommitResponse>('/rest-endpoints/import/commit', payload);
-      toast.success(
-        `${res.createdCount} endpoint${res.createdCount === 1 ? '' : 's'} importado${res.createdCount === 1 ? '' : 's'}${res.service ? ` no serviço "${res.service.name}"` : ''}!`,
-      );
-      router.push('/endpoints');
+      const started = await api.post<ApiImportJobStartResponse>('/rest-endpoints/import/jobs', payload);
+      setImportJob((prev) => ({
+        jobId: started.jobId,
+        status: started.status,
+        phaseLabel: 'Conectando ao progresso em tempo real...',
+        total: started.total,
+        processed: prev?.processed ?? 0,
+        created: prev?.created ?? 0,
+        percent: 1,
+        startedAt: prev?.startedAt ?? new Date().toISOString(),
+      }));
+      subscribeToImportJob(started.jobId);
     } catch (err) {
       const msg = errorMessage(err);
       setCommitError(msg);
-      const conflicts = (err as { body?: { conflicts?: string[] } })?.body?.conflicts;
-      if (Array.isArray(conflicts) && conflicts.length) {
-        setServerConflictSlugs(new Set(conflicts));
-      }
+      setImportJob(null);
+      setCommitting(false);
     }
-    setCommitting(false);
   }
 
   return (
@@ -523,7 +625,7 @@ export default function ImportApiPage() {
                           Arquivo carregado: <strong className="text-[var(--title)]">{fileName}</strong>
                         </>
                       ) : (
-                        'Selecione um arquivo .json, .yaml ou .yml (máx. 1.5 MiB) ou cole o conteúdo abaixo.'
+                        'Selecione um arquivo .json, .yaml ou .yml (máx. 10 MiB) ou cole o conteúdo abaixo.'
                       )}
                     </span>
                     <label className="inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-[var(--radius-control)] border border-[var(--border)] bg-white px-3 text-[12.5px] font-medium text-[var(--title)] transition-colors hover:bg-[var(--surface-muted)]">
@@ -597,31 +699,56 @@ export default function ImportApiPage() {
           </div>
 
           {portalSpecs.length > 1 && (
-            <div className="flex flex-wrap items-center gap-2 rounded-[var(--radius-card)] border border-[var(--border)] bg-white px-4 py-3 text-[12.5px]">
-              <span className="font-medium text-[var(--title)]">
-                Este portal publica {portalSpecs.length} especificações OpenAPI:
-              </span>
-              <div className="flex flex-wrap gap-1.5">
-                {portalSpecs.map((spec) => {
-                  const active = preview.specUrl === spec.url;
-                  const loadingThis = switchingSpecUrl === spec.url;
-                  return (
-                    <button
-                      key={spec.url}
-                      type="button"
-                      disabled={Boolean(switchingSpecUrl)}
-                      onClick={() => switchPortalSpec(spec.url)}
-                      className={cn(
-                        'code-block inline-flex h-7 cursor-pointer items-center gap-1.5 rounded-full border px-3 text-[12px] font-medium transition-colors disabled:opacity-60',
-                        active
-                          ? 'border-[var(--accent)] bg-[var(--accent-soft)] text-[var(--accent-strong)]'
-                          : 'border-[var(--border)] bg-white text-[var(--text)] hover:bg-[var(--surface-muted)]',
-                      )}
-                    >
-                      {loadingThis ? 'Carregando…' : spec.label}
-                    </button>
-                  );
-                })}
+            <div className="grid gap-2.5 rounded-[var(--radius-card)] border border-[var(--border)] bg-white px-4 py-3 text-[12.5px]">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <span className="font-medium text-[var(--title)]">
+                  {preview.detectedFormat === 'docs'
+                    ? `Este portal possui ${portalSpecs.length} seções de API — clique em uma seção para importar todos os endpoints dela:`
+                    : `Este portal publica ${portalSpecs.length} especificações OpenAPI:`}
+                </span>
+                {portalSpecs.length > 8 && (
+                  <div className="relative w-full sm:w-64">
+                    <Search
+                      className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-[var(--placeholder)]"
+                      aria-hidden="true"
+                    />
+                    <Input
+                      type="search"
+                      placeholder="Filtrar seções/APIs (ex.: Customers)"
+                      className="h-8 pl-8 text-[12px]"
+                      value={portalSpecSearch}
+                      onChange={(e) => setPortalSpecSearch(e.target.value)}
+                    />
+                  </div>
+                )}
+              </div>
+              <div className="flex max-h-36 flex-wrap gap-1.5 overflow-y-auto">
+                {portalSpecs
+                  .filter(
+                    (spec) =>
+                      !portalSpecSearch.trim() ||
+                      `${spec.label} ${spec.url}`.toLowerCase().includes(portalSpecSearch.trim().toLowerCase()),
+                  )
+                  .map((spec) => {
+                    const active = preview.specUrl === spec.url;
+                    const loadingThis = switchingSpecUrl === spec.url;
+                    return (
+                      <button
+                        key={spec.url}
+                        type="button"
+                        disabled={Boolean(switchingSpecUrl)}
+                        onClick={() => switchPortalSpec(spec.url)}
+                        className={cn(
+                          'code-block inline-flex h-7 cursor-pointer items-center gap-1.5 rounded-full border px-3 text-[12px] font-medium transition-colors disabled:opacity-60',
+                          active
+                            ? 'border-[var(--accent)] bg-[var(--accent-soft)] text-[var(--accent-strong)]'
+                            : 'border-[var(--border)] bg-white text-[var(--text)] hover:bg-[var(--surface-muted)]',
+                        )}
+                      >
+                        {loadingThis ? 'Carregando…' : spec.label}
+                      </button>
+                    );
+                  })}
               </div>
             </div>
           )}
@@ -834,8 +961,8 @@ export default function ImportApiPage() {
           {/* Checklist de endpoints */}
           <Panel>
             <PanelHead
-              title={`4. Endpoints para importar (${selectedOps.length} de ${preview.summary.compatible} compatíveis · máx. ${preview.maxCommitOperations})`}
-              description="Revise os endpoints detectados, ajuste slugs se necessário e selecione o que deseja criar."
+              title={`4. Endpoints para importar (${selectedOps.length} de ${preview.summary.compatible} compatíveis)`}
+              description="Revise os endpoints detectados, ajuste slugs se necessário e selecione o que deseja criar — sem limite de quantidade."
             >
               {conflictCount > 0 && (
                 <Button type="button" variant="outline" size="sm" onClick={resolveSlugConflicts}>
@@ -864,7 +991,10 @@ export default function ImportApiPage() {
                     placeholder="Filtrar por path, nome, slug ou tag"
                     className="pl-8"
                     value={opSearch}
-                    onChange={(e) => setOpSearch(e.target.value)}
+                    onChange={(e) => {
+                      setOpSearch(e.target.value);
+                      setVisibleOpsLimit(150);
+                    }}
                   />
                 </div>
                 <div className="flex flex-wrap gap-1.5">
@@ -872,7 +1002,10 @@ export default function ImportApiPage() {
                     <button
                       key={m}
                       type="button"
-                      onClick={() => setOpMethod(m)}
+                      onClick={() => {
+                        setOpMethod(m);
+                        setVisibleOpsLimit(150);
+                      }}
                       className={cn(
                         'h-8 cursor-pointer rounded-full border px-2.5 text-[12px] font-medium transition-colors',
                         opMethod === m
@@ -887,7 +1020,7 @@ export default function ImportApiPage() {
               </div>
 
               <ul className="max-h-[480px] divide-y divide-[var(--border)] overflow-y-auto rounded-[var(--radius-control)] border border-[var(--border)] bg-white">
-                {filteredOps.map((op) => {
+                {filteredOps.slice(0, visibleOpsLimit).map((op) => {
                   const checked = selectedKeys.has(op.key);
                   const curSlug = effectiveSlug(op);
                   const conflict = checked && hasConflict(op);
@@ -897,7 +1030,7 @@ export default function ImportApiPage() {
                         <Checkbox
                           className="mt-1"
                           checked={checked}
-                          disabled={!op.compatible}
+                          disabled={!op.compatible || committing}
                           onCheckedChange={(v) => toggleOp(op, Boolean(v))}
                         />
                         <HttpMethodBadge method={op.method} />
@@ -927,6 +1060,7 @@ export default function ImportApiPage() {
                           <div className="w-full sm:w-52">
                             <Input
                               aria-label={`Slug para ${op.name}`}
+                              disabled={committing}
                               className={cn(
                                 'code-block h-8 text-[12px]',
                                 conflict && 'border-[var(--destructive)] focus-visible:ring-[var(--destructive)]/25',
@@ -946,12 +1080,127 @@ export default function ImportApiPage() {
                     </li>
                   );
                 })}
+                {filteredOps.length > visibleOpsLimit && (
+                  <li className="flex flex-wrap items-center justify-between gap-2 bg-[var(--surface-footer)]/60 px-4 py-3 text-[12.5px] text-[var(--muted)]">
+                    <span>
+                      Exibindo <strong className="text-[var(--title)]">{visibleOpsLimit}</strong> de{' '}
+                      <strong className="text-[var(--title)]">{filteredOps.length}</strong> endpoints filtrados.
+                    </span>
+                    <div className="flex items-center gap-2">
+                      <Button
+                        type="button"
+                        variant="outline"
+                        size="sm"
+                        onClick={() => setVisibleOpsLimit((n) => n + 150)}
+                      >
+                        Mostrar +150
+                      </Button>
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        size="sm"
+                        onClick={() => setVisibleOpsLimit(filteredOps.length)}
+                      >
+                        Mostrar todos ({filteredOps.length})
+                      </Button>
+                    </div>
+                  </li>
+                )}
                 {!filteredOps.length && (
                   <li className="px-4 py-8 text-center text-[13px] text-[var(--muted)]">Nenhum endpoint encontrado com esse filtro.</li>
                 )}
               </ul>
             </div>
           </Panel>
+
+          {/* Barra de progresso em tempo real (SSE) */}
+          {importJob && (
+            <div
+              role="status"
+              aria-live="polite"
+              className={cn(
+                'grid gap-3 rounded-[var(--radius-card)] border px-5 py-4 transition-colors',
+                importJob.status === 'completed'
+                  ? 'border-[var(--success)]/40 bg-[var(--success)]/5'
+                  : importJob.status === 'failed'
+                    ? 'border-[var(--destructive)]/40 bg-[var(--destructive)]/5'
+                    : 'border-[var(--accent)]/40 bg-white',
+              )}
+            >
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex items-center gap-2">
+                  {importJob.status === 'completed' ? (
+                    <CheckCircle2 className="h-4 w-4 text-[var(--success)]" />
+                  ) : importJob.status === 'failed' ? (
+                    <AlertTriangle className="h-4 w-4 text-[var(--destructive)]" />
+                  ) : (
+                    <Loader2 className="h-4 w-4 animate-spin text-[var(--accent-strong)]" />
+                  )}
+                  <span className="text-[13.5px] font-semibold text-[var(--title)]">{importJob.phaseLabel}</span>
+                </div>
+                <div className="flex items-center gap-2 text-[12.5px] tabular-nums text-[var(--text)]">
+                  <span>
+                    <strong className="text-[var(--title)]">{importJob.created}</strong> / {importJob.total} endpoints
+                  </span>
+                  <Badge
+                    variant={
+                      importJob.status === 'completed' ? 'positive' : importJob.status === 'failed' ? 'destructive' : 'outline'
+                    }
+                  >
+                    {importJob.percent}%
+                  </Badge>
+                </div>
+              </div>
+
+              <div className="h-2.5 w-full overflow-hidden rounded-full bg-[var(--surface-muted)]">
+                <div
+                  className={cn(
+                    'h-full rounded-full transition-all duration-300 ease-out',
+                    importJob.status === 'completed'
+                      ? 'bg-[var(--success)]'
+                      : importJob.status === 'failed'
+                        ? 'bg-[var(--destructive)]'
+                        : 'bg-[var(--accent)]',
+                  )}
+                  style={{ width: `${Math.max(2, Math.min(100, importJob.percent))}%` }}
+                />
+              </div>
+
+              {importJob.currentSlug && importJob.status !== 'completed' && importJob.status !== 'failed' && (
+                <p className="flex flex-wrap items-center gap-1.5 text-[12px] text-[var(--muted)]">
+                  <span>Processando:</span>
+                  <code className="code-block rounded bg-[var(--surface-muted)] px-1.5 py-0.5 text-[11.5px] text-[var(--title)]">
+                    {importJob.currentSlug}
+                  </code>
+                  {importJob.currentName && <span className="truncate">{importJob.currentName}</span>}
+                </p>
+              )}
+
+              {importJob.status === 'completed' && (
+                <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
+                  <p className="text-[12.5px] text-[var(--text)]">
+                    <strong className="text-[var(--title)]">{importJob.created}</strong> endpoint
+                    {importJob.created === 1 ? '' : 's'} criado{importJob.created === 1 ? '' : 's'}
+                    {importJob.service ? (
+                      <>
+                        {' '}
+                        no serviço <strong className="text-[var(--title)]">{importJob.service.name}</strong>
+                      </>
+                    ) : null}
+                    .
+                  </p>
+                  <div className="flex items-center gap-2">
+                    <Button type="button" variant="outline" size="sm" onClick={() => { setImportJob(null); setPreview(null); }}>
+                      Importar outra API
+                    </Button>
+                    <Button type="button" size="sm" onClick={() => router.push('/endpoints')}>
+                      Ver endpoints importados
+                    </Button>
+                  </div>
+                </div>
+              )}
+            </div>
+          )}
 
           {commitError && <ErrorState message={commitError} />}
 
@@ -961,17 +1210,19 @@ export default function ImportApiPage() {
               {selectedOps.length === 1 ? '' : 's'} para importação ({draftMode ? 'como rascunho' : 'ativos imediatamente'}).
             </p>
             <div className="flex items-center gap-2">
-              <Button type="button" variant="outline" onClick={() => setPreview(null)}>
+              <Button type="button" variant="outline" disabled={committing} onClick={() => { closeImportStream(); setImportJob(null); setPreview(null); }}>
                 Voltar
               </Button>
               <Button
                 type="button"
                 size="lg"
                 loading={committing}
-                disabled={!selectedOps.length || conflictCount > 0}
+                disabled={!selectedOps.length || conflictCount > 0 || importJob?.status === 'completed'}
                 onClick={commitImport}
               >
-                Importar {selectedOps.length} endpoint{selectedOps.length === 1 ? '' : 's'}
+                {committing
+                  ? `Importando (${importJob?.percent ?? 0}%)...`
+                  : `Importar ${selectedOps.length} endpoint${selectedOps.length === 1 ? '' : 's'}`}
               </Button>
             </div>
           </div>
