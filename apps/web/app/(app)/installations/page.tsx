@@ -133,6 +133,7 @@ export default function ConnectorsPage() {
   const catalog = useApi<Template[]>('/catalog');
   const mine = useApi<Template[]>('/templates/mine');
 
+  const [category, setCategory] = useState<string | null>(null);
   const [tab, setTab] = useState<TabKey>('all');
   const [q, setQ] = useState('');
   const [kind, setKind] = useState<'all' | 'builtin' | 'stdio' | 'remote'>('all');
@@ -190,7 +191,7 @@ export default function ConnectorsPage() {
     [catalogWithInstall],
   );
 
-  const filteredCatalog = useMemo(() => {
+  const matchingCatalog = useMemo(() => {
     const term = q.trim().toLowerCase();
     return catalogWithInstall.filter(({ t, installed }) => {
       if (tab === 'available' && installed) return false;
@@ -201,6 +202,14 @@ export default function ConnectorsPage() {
       return `${t.name} ${t.slug} ${t.description} ${t.packageRef ?? ''} ${t.url ?? ''}`.toLowerCase().includes(term);
     });
   }, [catalogWithInstall, tab, kind, q]);
+
+  const categoryCounts = useMemo(() => {
+    const counts = new Map<string, number>();
+    for (const { t } of matchingCatalog) counts.set(t.category, (counts.get(t.category) ?? 0) + 1);
+    return [...counts].sort(([a], [b]) => a.localeCompare(b, 'pt-BR'));
+  }, [matchingCatalog]);
+  const filteredCatalog = category === null ? matchingCatalog : matchingCatalog.filter(({ t }) => t.category === category);
+  const showCategories = tab === 'all' || tab === 'available';
 
   const statusCounts = useMemo(() => {
     const c: Partial<Record<InstallationStatus, number>> = {};
@@ -226,7 +235,7 @@ export default function ConnectorsPage() {
 
   const catalogPager = usePagination(filteredCatalog, {
     pageSize,
-    resetKey: `${tab}|${kind}|${q}`,
+    resetKey: `${tab}|${kind}|${q}|${category ?? ''}`,
     itemLabel: 'conectores',
   });
   const installedPager = usePagination(filteredInstalled, {
@@ -337,7 +346,19 @@ export default function ConnectorsPage() {
         )}
 
         {/* Âncora medida pelo ResizeObserver para ajustar o mosaico à viewport sem rolagem vertical */}
-        <div ref={mosaicAnchorRef}>
+        <div className={showCategories ? 'grid items-start gap-4 md:grid-cols-[10rem_minmax(0,1fr)]' : undefined}>
+          {showCategories && (
+            <nav aria-label="Categorias" className="grid max-h-44 gap-1 overflow-y-auto rounded-lg border border-[var(--border)] p-2 md:max-h-[65vh]">
+              <h2 className="px-2 py-1 text-sm font-semibold">Categorias</h2>
+              {([[null, matchingCatalog.length], ...categoryCounts] as [string | null, number][]).map(([name, count]) => (
+                <button key={name ?? ''} type="button" aria-pressed={category === name} onClick={() => setCategory(name)}
+                  className={cn('flex items-center justify-between gap-2 rounded px-2 py-1.5 text-left text-sm', category === name && 'bg-[var(--accent)] text-[var(--on-accent)]')}>
+                  <span className="min-w-0 break-words">{name ?? 'Todas'}</span><span className="tabular-nums">{count}</span>
+                </button>
+              ))}
+            </nav>
+          )}
+          <div className="min-w-0" ref={mosaicAnchorRef}>
           {/* Catálogo completo e Não instalados */}
           {(tab === 'all' || tab === 'available') && (
             <TabsContent value={tab}>
@@ -661,6 +682,7 @@ export default function ConnectorsPage() {
               </section>
             )}
           </TabsContent>
+          </div>
         </div>
       </Tabs>
 

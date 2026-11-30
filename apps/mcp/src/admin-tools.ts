@@ -59,6 +59,7 @@ export const ADMIN_TOOL_NAMES = [
   'list_catalog',
   'publish_catalog_mcp',
   'manage_catalog_mcp',
+  'update_connector_category',
   'list_mcps',
   'register_mcp',
   'manage_mcp',
@@ -75,7 +76,7 @@ export interface AdminToolContext {
   allowAdminTools?: boolean;
 }
 
-/** Definição das 8 tools administrativas expostas por trás de list_mcp_tools / call_mcp_tool no MCP "plugway-admin". */
+/** Definição das tools administrativas expostas por trás de list_mcp_tools / call_mcp_tool no MCP "plugway-admin". */
 export const ADMIN_CACHED_TOOLS: CachedTool[] = [
   {
     name: 'list_catalog',
@@ -151,6 +152,20 @@ export const ADMIN_CACHED_TOOLS: CachedTool[] = [
         note: { type: 'string', description: 'Motivo (obrigatório quando action="reject").' },
         logoUrl: { type: ['string', 'null'], description: 'URL pública de imagem (https://...), data URI base64 (JPG/PNG/SVG/WebP/AVIF até 512 KB) ou null para remover.' },
       },
+      additionalProperties: false,
+    },
+  },
+  {
+    name: 'update_connector_category',
+    description: 'Atualiza a categoria de um conector do catálogo. Use list_catalog para obter o UUID.',
+    annotations: { readOnlyHint: false, idempotentHint: true },
+    inputSchema: {
+      type: 'object',
+      properties: {
+        connectorId: { type: 'string', format: 'uuid' },
+        category: { type: 'string', minLength: 1, maxLength: 80 },
+      },
+      required: ['connectorId', 'category'],
       additionalProperties: false,
     },
   },
@@ -551,6 +566,7 @@ export async function callAdminTool(
             slug: true,
             description: true,
             logoUrl: true,
+            category: true,
             transport: true,
             runtime: true,
             command: true,
@@ -615,9 +631,11 @@ export async function callAdminTool(
           validatedUrl = input.url;
         }
 
+        let category: string | undefined;
         if (input.supersedesId) {
-          const prev = await prisma.template.findUnique({ where: { id: input.supersedesId }, select: { id: true } });
+          const prev = await prisma.template.findUnique({ where: { id: input.supersedesId }, select: { category: true } });
           if (!prev) return fail('Versão anterior (supersedesId) não encontrada.');
+          category = prev.category;
         }
 
         const created = await prisma.template.create({
@@ -625,6 +643,7 @@ export async function callAdminTool(
             name: input.name,
             slug,
             description: input.description ?? '',
+            category,
             logoUrl: validatedLogo,
             transport: input.transport,
             runtime: input.transport === 'stdio' ? input.runtime! : null,
@@ -662,6 +681,14 @@ export async function callAdminTool(
           catalogUrl: `${env.appUrl}/installations`,
           next: `Use call_mcp_tool({ mcp: "plugway-admin", tool: "register_mcp", arguments: { source: "template", templateId: "${created.id}" } }) para instalar agora.`,
         });
+      }
+
+      case 'update_connector_category': {
+        const parsed = z.object({ connectorId: z.string().uuid(), category: z.string().trim().min(1).max(80) }).safeParse(rawArgs);
+        if (!parsed.success) return fail(`Argumentos inválidos: ${formatZodError(parsed.error)}`);
+        const { connectorId, category } = parsed.data;
+        const result = await prisma.template.updateMany({ where: { id: connectorId }, data: { category } });
+        return result.count ? json({ ok: true, connectorId, category }) : fail('Conector não encontrado no catálogo.');
       }
 
       case 'manage_catalog_mcp': {

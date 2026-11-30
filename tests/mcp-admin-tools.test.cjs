@@ -43,7 +43,7 @@ test('hub ALWAYS exposes strictly list_mcp_tools and call_mcp_tool at top level 
   }
 });
 
-test('plugway-admin virtual MCP defines all 8 admin tools and ranks properly in list_mcp_tools semantic/keyword search', async () => {
+test('plugway-admin virtual MCP defines the admin tools and ranks properly in list_mcp_tools semantic/keyword search', async () => {
   assert.deepEqual(
     ADMIN_CACHED_TOOLS.map((t) => t.name),
     [...ADMIN_TOOL_NAMES],
@@ -274,6 +274,15 @@ test('plugway-admin behind list_mcp_tools/call_mcp_tool enforces role + grant.al
 
       const savedTpl = await prisma.template.findUnique({ where: { id: pubData.template.id }, select: { logoUrl: true } });
       assert.ok(savedTpl?.logoUrl?.startsWith('data:image/png;base64,'));
+
+      const changeCategory = (category) => client.callTool({
+        name: 'call_mcp_tool',
+        arguments: { mcp: PLUGWAY_ADMIN_SLUG, tool: 'update_connector_category', arguments: { connectorId: pubData.template.id, category } },
+      });
+      assert.ok((await changeCategory('  ')).isError);
+      const changed = await changeCategory(' Dados ');
+      assert.ok(!changed.isError, changed.content[0].text);
+      assert.equal((await prisma.template.findUniqueOrThrow({ where: { id: pubData.template.id } })).category, 'Dados');
 
       // Update logo from an SVG image URL via manage_catalog_mcp
       const logoRes = await client.callTool({

@@ -52,6 +52,7 @@ export const templateSelect = {
   id: true,
   name: true,
   slug: true,
+  category: true,
   description: true,
   logoUrl: true,
   transport: true,
@@ -140,14 +141,17 @@ export class CatalogController implements OnModuleInit {
       const err = validatePackageRef(body.runtime, body.packageRef);
       if (err) throw new BadRequestException({ message: 'Pacote inválido', fields: { packageRef: err } });
     }
+    let category: string | undefined;
     if (body.supersedesId) {
       const prev = await prisma.template.findUnique({ where: { id: body.supersedesId } });
       if (!prev || (prev.authorId !== user.id && user.role !== 'admin')) throw new BadRequestException('Versão anterior inválida');
+      category = prev.category;
     }
     const isAdmin = user.role === 'admin';
     const t = await prisma.template.create({
       data: {
         ...body,
+        category,
         logoUrl: body.logoUrl ?? null,
         runtime: body.transport === 'stdio' ? body.runtime : null,
         packageRef: body.transport === 'stdio' ? body.packageRef : null,

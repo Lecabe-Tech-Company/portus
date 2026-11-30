@@ -288,6 +288,7 @@ export interface ConfigField {
 }
 
 export interface Template {
+  category: string;
   id: string;
   name: string;
   slug: string;
