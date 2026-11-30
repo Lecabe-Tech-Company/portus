@@ -3,5 +3,6 @@
 **/.next
 **/*.tsbuildinfo
 .git
+.agents
 .env
 .env.*
