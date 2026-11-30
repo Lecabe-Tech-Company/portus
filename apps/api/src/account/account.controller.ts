@@ -29,7 +29,7 @@ export class AccountController {
   /** LGPD: exporta os dados da conta. Segredos (config, tokens) nunca saem. */
   @Get('export')
   async export(@CurrentUser() user: User, @Res({ passthrough: true }) res: Response) {
-    const [installations, grants, templates, logs, restEndpoints] = await Promise.all([
+    const [installations, grants, templates, logs, restEndpoints, tokenTotal] = await Promise.all([
       prisma.installation.findMany({
         where: { userId: user.id },
         select: { id: true, slug: true, name: true, transport: true, url: true, upstreamAuth: true, status: true, templateId: true, createdAt: true },
@@ -44,6 +44,7 @@ export class AccountController {
       prisma.template.findMany({ where: { authorId: user.id } }),
       prisma.callLog.findMany({ where: { userId: user.id }, orderBy: { createdAt: 'desc' } }),
       prisma.restEndpoint.findMany({ where: { userId: user.id }, orderBy: { slug: 'asc' } }),
+      prisma.accountTokenTotal.findUnique({ where: { userId: user.id } }),
     ]);
     res.setHeader('Content-Disposition', `attachment; filename="plugway-export-${new Date().toISOString().slice(0, 10)}.json"`);
     return {
@@ -68,6 +69,11 @@ export class AccountController {
       grants,
       templates: templates.map(({ oauthClientSecret, ...t }) => t),
       callLogs: logs,
+      accountTokenTotal: {
+        inputTokens: (tokenTotal?.inputTokens ?? BigInt(0)).toString(),
+        outputTokens: (tokenTotal?.outputTokens ?? BigInt(0)).toString(),
+        totalTokens: ((tokenTotal?.inputTokens ?? BigInt(0)) + (tokenTotal?.outputTokens ?? BigInt(0))).toString(),
+      },
     };
   }
 

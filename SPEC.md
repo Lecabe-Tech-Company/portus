@@ -135,6 +135,9 @@ AccessGrant 1──* CallLog
 **AccessGrantInstallation**
 `grantId`, `installationId`, `allowedTools` (JSON, `null` = todas; v1 sempre `null`).
 
+**AccountTokenTotal**
+`userId` (PK/FK, exclusão em cascata), `inputTokens`, `outputTokens` (BigInt). Acumulador por conta, sem payload e independente da retenção de logs.
+
 **CallLog**
 `id`, `grantId`, `installationId`, `tool`, `status` (`ok`|`tool_error`|`timeout`|`denied`|`upstream_error`), `durationMs`, `requestBytes`, `responseBytes`, `createdAt`. Sem payload.
 
@@ -156,7 +159,8 @@ AccessGrant 1──* CallLog
 - **CU-12 Gerenciar credenciais.** Lista única de tokens e grants OAuth: editar escopo, revogar, ver último uso.
 - **CU-13 Ver logs.** Lista filtrável de `CallLog` por credencial, instalação, status, período.
 - **CU-14 Excluir conta.** Confirmação por senha + MFA → encerra processos, apaga instalações, segredos, grants, logs; templates públicos aprovados ficam anonimizados.
-- **CU-15 Exportar dados.** JSON com perfil, instalações (sem segredos), credenciais (sem hash), templates, logs.
+- **CU-15 Exportar dados.** JSON com perfil, instalações (sem segredos), credenciais (sem hash), templates, logs e total acumulado de tokens.
+- **CU-16 Consultar tokens acumulados.** Usuário abre Visão geral → vê total de entrada + saída, sem filtro temporal e com indicação da limitação histórica → link para `/tokens`. Conta nova mostra zero; falha de consulta oferece nova tentativa.
 
 ---
 
@@ -175,6 +179,8 @@ AccessGrant 1──* CallLog
 - **RN-11** Log de chamadas: só metadados, retenção 30 dias.
 - **RN-12** Usuário suspenso: credenciais param de funcionar e processos são encerrados.
 - **RN-13** Login: rate limit por IP e por email; bloqueio progressivo após falhas.
+- **RN-14** O dashboard exibe o total acumulado de tokens de entrada + saída das chamadas registradas (descoberta e execução), incluindo erros, de todos os MCPs e credenciais da conta autenticada. O acumulador começa com os logs ainda disponíveis na migração; registros já eliminados não podem ser recuperados. Para contagens nulas, usar `ceil(bytes / 4)` por direção. A limpeza de logs de 30 dias não reduz o acumulado. O agregado integra a exportação e é excluído com a conta. Não representa cobrança de modelos.
+
 
 ---
 
@@ -355,6 +361,8 @@ Três resources:
 | ADR-18 | DCR do hub (`POST /register`) roteado só em POST no Caddy | `GET /register` é a página de cadastro do web. |
 | ADR-15 | Sem quotas na v1 | Decisão do dono. Risco aceito: um usuário pode subir muitos processos stdio; só o idle-kill e os limites por processo contêm. |
 | ADR-19 | Endpoints REST nativos via MCP oficial `plugway-rest` (`transport=builtin`) | Permite comunicação via MCP e REST mantendo o hub estritamente com 2 tools (`list_mcp_tools` e `call_mcp_tool`). Endpoints validam `body` contra `inputSchema`, expõem `outputSchema` na descoberta, suportam mapeamento de path/query params e mesclam cabeçalhos padrões (protegendo cabeçalhos marcados como `secret` contra sobrescrita pelo agente). |
+
+| ADR-20 | Acumulador de tokens por conta, com trigger PostgreSQL após inserção de `CallLog` e backfill transacional | Evita perda pela retenção, dupla contagem na migração e alteração dos caminhos de logging; API retorna BigInt como strings decimais. |
 
 ---
 

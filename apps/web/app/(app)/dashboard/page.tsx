@@ -4,12 +4,41 @@ import Link from 'next/link';
 import { Check, ShieldAlert } from 'lucide-react';
 import { ClientSnippets } from '@/components/client-snippets';
 import { PageHeader } from '@/components/page-header';
-import { Panel, PanelHead } from '@/components/panel';
+import { Panel, PanelHead, Stat } from '@/components/panel';
+import { ErrorState } from '@/components/empty-state';
+import { Skeleton } from '@/components/ui/skeleton';
 import { UsageOverview } from '@/components/usage-overview';
 import { useMe } from '@/lib/auth';
 import { useApi } from '@/lib/hooks';
 import type { Grant, InstallationSummary } from '@/lib/types';
 import { cn } from '@/lib/utils';
+
+interface AccountTokenTotal {
+  inputTokens: string;
+  outputTokens: string;
+  totalTokens: string;
+}
+
+const tokenFormat = new Intl.NumberFormat('pt-BR');
+
+function TokenTotalCard() {
+  const { data, error, loading, reload } = useApi<AccountTokenTotal>('/stats/tokens/total');
+  if (error) return <ErrorState message={error} onRetry={reload} />;
+  if (loading || !data) return <Skeleton className="h-36 w-full" />;
+  return (
+    <Panel>
+      <PanelHead title="Tokens movimentados na conta" description="Acumulado de entrada e saída, independente dos últimos 7 dias.">
+        <Link href="/tokens" className="text-[12.5px] font-medium text-primary hover:underline">Ver detalhes</Link>
+      </PanelHead>
+      <Stat
+        label="Total acumulado"
+        value={tokenFormat.format(BigInt(data.totalTokens))}
+        hint={`${tokenFormat.format(BigInt(data.inputTokens))} entrada · ${tokenFormat.format(BigInt(data.outputTokens))} saída`}
+      />
+      <p className="px-5 pb-4 text-[12px] text-[var(--muted)]">Histórico disponível na implantação + novas chamadas. Inclui estimativas; não é uma métrica de cobrança.</p>
+    </Panel>
+  );
+}
 
 function Steps({ installs, grants }: { installs: number; grants: number }) {
   const steps = [
@@ -68,6 +97,7 @@ export default function DashboardPage() {
       )}
       <div className="grid gap-5">
         {ready && (nInst === 0 || nGrants === 0) && <Steps installs={nInst} grants={nGrants} />}
+        <TokenTotalCard />
         <UsageOverview days={7} compact />
         <Panel id="conectar">
           <PanelHead title="Conecte seu agente" description="Use OAuth (sem token) ou cole um token criado em Credenciais." />
