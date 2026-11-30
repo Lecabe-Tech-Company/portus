@@ -19,6 +19,10 @@ import { ConsentController } from './oauth/consent.controller';
 import { RestEndpointsController } from './rest-endpoints/rest-endpoints.controller';
 import { StoredValuesController } from './stored-values/stored-values.controller';
 import { RestEndpointsService } from './rest-endpoints/rest-endpoints.service';
+import { RestImportController } from './rest-endpoints/rest-import.controller';
+import { RestImportService } from './rest-endpoints/rest-import.service';
+import { RestServicesController } from './rest-services/rest-services.controller';
+import { RestServicesService } from './rest-services/rest-services.service';
 
 @Module({
   imports: [ScheduleModule.forRoot()],
@@ -33,6 +37,8 @@ import { RestEndpointsService } from './rest-endpoints/rest-endpoints.service';
     LogsController,
     ConsentController,
     AdminController,
+    RestServicesController,
+    RestImportController,
     RestEndpointsController,
     StoredValuesController,
   ],
@@ -41,6 +47,8 @@ import { RestEndpointsService } from './rest-endpoints/rest-endpoints.service';
     MailerService,
     AuthService,
     InstallationsService,
+    RestServicesService,
+    RestImportService,
     RestEndpointsService,
     JobsService,
     { provide: APP_GUARD, useClass: SessionGuard },

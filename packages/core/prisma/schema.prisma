@@ -38,6 +38,7 @@ model User {
   templates     Template[]     @relation("TemplateAuthor")
   reviewed      Template[]     @relation("TemplateReviewer")
   restEndpoints RestEndpoint[]
+  restServices  RestService[]
   storedValues  StoredValue[]
   accountTokenTotal AccountTokenTotal?
 }
@@ -302,10 +303,36 @@ enum RestResponsePolicy {
   redacted_body
 }
 
+/// Serviço / App que agrupa endpoints REST do usuário (manual ou importado via OpenAPI/Swagger/Scribe/Postman).
+model RestService {
+  id           String         @id @default(uuid())
+  userId       String
+  user         User           @relation(fields: [userId], references: [id], onDelete: Cascade)
+  slug         String
+  name         String
+  description  String         @default("")
+  /// URL base opcional da API (ex.: https://api.exemplo.com/v1).
+  baseUrl      String?
+  /// URL de documentação usada na importação (ex.: https://api.exemplo.com/docs).
+  docsUrl      String?
+  /// Formato de origem: manual, openapi3, swagger2, postman, scribe.
+  sourceFormat String?
+  createdAt    DateTime       @default(now())
+  updatedAt    DateTime       @updatedAt
+
+  endpoints    RestEndpoint[]
+
+  @@unique([userId, slug])
+  @@unique([userId, id])
+  @@index([userId])
+}
+
 model RestEndpoint {
   id           String     @id @default(uuid())
   userId       String
   user         User       @relation(fields: [userId], references: [id], onDelete: Cascade)
+  serviceId    String?
+  service      RestService? @relation(fields: [serviceId], references: [id], onDelete: SetNull)
   slug         String
   name         String
   description  String     @default("")
@@ -332,6 +359,7 @@ model RestEndpoint {
   @@unique([userId, slug])
   @@unique([userId, id])
   @@index([userId, enabled])
+  @@index([userId, serviceId])
 }
 
 /// Acumulado de tokens independente da retenção de CallLog (RN-14).

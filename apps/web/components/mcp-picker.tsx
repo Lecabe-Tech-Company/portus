@@ -147,13 +147,48 @@ function EndpointScopePanel({
   const filtered = useMemo(() => {
     const term = q.trim().toLowerCase();
     if (!term) return endpoints;
-    return endpoints.filter((e) => `${e.name} ${e.slug} ${e.method} ${e.url}`.toLowerCase().includes(term));
+    return endpoints.filter((e) =>
+      `${e.name} ${e.slug} ${e.method} ${e.url} ${e.service?.name ?? ''} ${e.service?.slug ?? ''}`.toLowerCase().includes(term),
+    );
   }, [endpoints, q]);
+
+  const grouped = useMemo(() => {
+    const map = new Map<string, { key: string; name: string; slug: string | null; items: EndpointScopeSummary[] }>();
+    for (const ep of filtered) {
+      const key = ep.service?.id ?? '__unassigned__';
+      const existing = map.get(key);
+      if (existing) existing.items.push(ep);
+      else {
+        map.set(key, {
+          key,
+          name: ep.service?.name ?? 'Sem serviço (Avulsos)',
+          slug: ep.service?.slug ?? null,
+          items: [ep],
+        });
+      }
+    }
+    return [...map.values()].sort((a, b) => {
+      if (a.key === '__unassigned__') return 1;
+      if (b.key === '__unassigned__') return -1;
+      return a.name.localeCompare(b.name, 'pt-BR');
+    });
+  }, [filtered]);
+
+  const hasServices = useMemo(() => endpoints.some((e) => e.service != null), [endpoints]);
 
   function toggleEndpoint(id: string, checked: boolean) {
     const base = allowedEndpoints === null ? new Set(allIds) : new Set(allowedEndpoints);
     if (checked) base.add(id);
     else base.delete(id);
+    onChange([...base]);
+  }
+
+  function toggleGroup(groupIds: string[], checked: boolean) {
+    const base = allowedEndpoints === null ? new Set(allIds) : new Set(allowedEndpoints);
+    for (const id of groupIds) {
+      if (checked) base.add(id);
+      else base.delete(id);
+    }
     onChange([...base]);
   }
 
@@ -198,7 +233,7 @@ function EndpointScopePanel({
             type="search"
             value={q}
             onChange={(e) => setQ(e.target.value)}
-            placeholder="Filtrar endpoints por nome, slug, método ou URL"
+            placeholder="Filtrar endpoints por serviço, nome, slug, método ou URL"
             aria-label="Filtrar endpoints REST"
             className="h-8 w-full rounded-[var(--radius-control)] border border-[var(--border)] bg-white pl-8 pr-3 text-[12.5px] text-[var(--title)] placeholder:text-[var(--placeholder)] focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-[var(--focus-ring)]"
           />
@@ -211,28 +246,49 @@ function EndpointScopePanel({
         </p>
       )}
 
-      <ul className="max-h-64 divide-y divide-[var(--border)] overflow-y-auto rounded-[var(--radius-control)] border border-[var(--border)] bg-white">
-        {filtered.map((ep) => {
-          const checked = selectedSet.has(ep.id);
+      <div className="max-h-72 overflow-y-auto rounded-[var(--radius-control)] border border-[var(--border)] bg-white">
+        {grouped.map((group) => {
+          const groupIds = group.items.map((e) => e.id);
+          const groupSelectedCount = groupIds.filter((id) => selectedSet.has(id)).length;
+          const allGroupSelected = groupSelectedCount === groupIds.length;
           return (
-            <li key={ep.id}>
-              <label className="flex cursor-pointer items-start gap-2.5 px-3 py-2 hover:bg-[var(--surface-muted)]">
-                <Checkbox className="mt-0.5" checked={checked} onCheckedChange={(v) => toggleEndpoint(ep.id, Boolean(v))} />
-                <HttpMethodBadge method={ep.method} />
-                <span className="min-w-0 flex-1">
-                  <span className="flex flex-wrap items-center gap-1.5">
-                    <span className="text-[12.5px] font-medium text-[var(--title)]">{ep.name}</span>
-                    <span className="code-block text-[11px] text-[var(--muted)]">{ep.slug}</span>
-                    {!ep.enabled && <Badge variant="neutral">Desativado</Badge>}
+            <div key={group.key} className="border-b border-[var(--border)] last:border-b-0">
+              {hasServices && (
+                <label className="flex cursor-pointer items-center gap-2 border-b border-[var(--border)] bg-[var(--surface-muted)]/60 px-3 py-1.5 text-[11.5px] font-medium text-[var(--title)]">
+                  <Checkbox checked={allGroupSelected} onCheckedChange={(v) => toggleGroup(groupIds, Boolean(v))} />
+                  <span className="truncate">{group.name}</span>
+                  {group.slug && <span className="code-block text-[10.5px] font-normal text-[var(--muted)]">{group.slug}</span>}
+                  <span className="ml-auto font-normal text-[var(--muted)]">
+                    {groupSelectedCount}/{groupIds.length}
                   </span>
-                  <span className="code-block block truncate text-[11px] text-[var(--muted)]">{ep.url}</span>
-                </span>
-              </label>
-            </li>
+                </label>
+              )}
+              <ul className="divide-y divide-[var(--border)]">
+                {group.items.map((ep) => {
+                  const checked = selectedSet.has(ep.id);
+                  return (
+                    <li key={ep.id}>
+                      <label className="flex cursor-pointer items-start gap-2.5 px-3 py-2 hover:bg-[var(--surface-muted)]">
+                        <Checkbox className="mt-0.5" checked={checked} onCheckedChange={(v) => toggleEndpoint(ep.id, Boolean(v))} />
+                        <HttpMethodBadge method={ep.method} />
+                        <span className="min-w-0 flex-1">
+                          <span className="flex flex-wrap items-center gap-1.5">
+                            <span className="text-[12.5px] font-medium text-[var(--title)]">{ep.name}</span>
+                            <span className="code-block text-[11px] text-[var(--muted)]">{ep.slug}</span>
+                            {!ep.enabled && <Badge variant="neutral">Desativado</Badge>}
+                          </span>
+                          <span className="code-block block truncate text-[11px] text-[var(--muted)]">{ep.url}</span>
+                        </span>
+                      </label>
+                    </li>
+                  );
+                })}
+              </ul>
+            </div>
           );
         })}
-        {!filtered.length && <li className="px-3 py-4 text-center text-[12px] text-[var(--muted)]">Nenhum endpoint encontrado para “{q}”.</li>}
-      </ul>
+        {!filtered.length && <p className="px-3 py-4 text-center text-[12px] text-[var(--muted)]">Nenhum endpoint encontrado para “{q}”.</p>}
+      </div>
     </div>
   );
 }
@@ -270,7 +326,7 @@ export function McpPicker({
         i.name.toLowerCase().includes(term) ||
         i.slug.toLowerCase().includes(term) ||
         (i.tools ?? []).some((t) => t.name.toLowerCase().includes(term)) ||
-        (i.endpoints ?? []).some((e) => `${e.name} ${e.slug} ${e.url}`.toLowerCase().includes(term)),
+        (i.endpoints ?? []).some((e) => `${e.name} ${e.slug} ${e.url} ${e.service?.name ?? ''} ${e.service?.slug ?? ''}`.toLowerCase().includes(term)),
     );
   }, [items, q]);
 

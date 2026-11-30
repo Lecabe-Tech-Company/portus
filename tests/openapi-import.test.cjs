@@ -1,0 +1,507 @@
+const { test, before, after } = require('node:test');
+const assert = require('node:assert/strict');
+const http = require('node:http');
+const { once } = require('node:events');
+const { randomBytes } = require('node:crypto');
+
+assert.equal(process.env.PLUGWAY_TEST_DISPOSABLE, '1');
+assert.equal(process.env.NODE_ENV, 'test');
+process.env.ENCRYPTION_KEY = process.env.ENCRYPTION_KEY || randomBytes(32).toString('hex');
+
+const {
+  parseApiSpec,
+  discoverApiSpecFromUrl,
+  SpecImportError,
+  NetworkPolicyError,
+  MAX_SPEC_BYTES,
+} = require('../packages/core/dist/index');
+
+const SAMPLE_OPENAPI_3_YAML = `
+openapi: 3.0.3
+info:
+  title: Pedidos ERP API
+  description: API oficial de pedidos e clientes
+  version: 1.0.0
+servers:
+  - url: https://api.erp.example.com/v1
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+    apiKeyHeader:
+      type: apiKey
+      in: header
+      name: X-Api-Key
+    queryKey:
+      type: apiKey
+      in: query
+      name: api_key
+  schemas:
+    BaseEntity:
+      type: object
+      properties:
+        id:
+          type: string
+    OrderInput:
+      allOf:
+        - $ref: '#/components/schemas/BaseEntity'
+        - type: object
+          required:
+            - customerId
+            - amount
+          properties:
+            customerId:
+              type: string
+            amount:
+              type: number
+            note:
+              type: string
+              nullable: true
+    OrderOutput:
+      type: object
+      properties:
+        id:
+          type: string
+        status:
+          type: string
+paths:
+  /orders:
+    get:
+      operationId: listOrders
+      summary: Listar pedidos
+      tags: [Pedidos]
+      parameters:
+        - name: page
+          in: query
+          required: false
+          schema:
+            type: integer
+            default: 1
+      responses:
+        '200':
+          description: ok
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/OrderOutput'
+    post:
+      operationId: createOrder
+      summary: Criar pedido
+      tags: [Pedidos]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/OrderInput'
+      responses:
+        '201':
+          description: created
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/OrderOutput'
+  /orders/{orderId}:
+    parameters:
+      - name: orderId
+        in: path
+        required: true
+        schema:
+          type: string
+    put:
+      operationId: replaceOrder
+      summary: Substituir pedido
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/OrderInput'
+      responses:
+        '200':
+          description: ok
+    patch:
+      operationId: patchOrder
+      summary: Atualizar status do pedido
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                status:
+                  type: string
+      responses:
+        '200':
+          description: ok
+    delete:
+      operationId: deleteOrder
+      summary: Remover pedido
+      responses:
+        '204':
+          description: deleted
+  /orders/upload:
+    post:
+      operationId: uploadReceipt
+      summary: Upload de comprovante
+      requestBody:
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+      responses:
+        '200':
+          description: ok
+`;
+
+const SAMPLE_SWAGGER_2_JSON = JSON.stringify({
+  swagger: '2.0',
+  info: { title: 'CRM Legado', version: '2.0' },
+  host: 'crm.example.com',
+  basePath: '/api',
+  schemes: ['https'],
+  securityDefinitions: {
+    ApiKeyAuth: { type: 'apiKey', in: 'header', name: 'X-CRM-Key' },
+  },
+  definitions: {
+    Lead: {
+      type: 'object',
+      required: ['email'],
+      properties: { email: { type: 'string' }, score: { type: 'integer' } },
+    },
+  },
+  paths: {
+    '/leads/{id}': {
+      get: {
+        summary: 'Buscar lead',
+        parameters: [
+          { name: 'id', in: 'path', required: true, type: 'string' },
+          { name: 'verbose', in: 'query', required: false, type: 'boolean' },
+        ],
+        responses: {
+          200: { description: 'ok', schema: { $ref: '#/definitions/Lead' } },
+        },
+      },
+      post: {
+        summary: 'Criar lead',
+        parameters: [
+          { name: 'id', in: 'path', required: true, type: 'string' },
+          { name: 'body', in: 'body', required: true, schema: { $ref: '#/definitions/Lead' } },
+        ],
+        responses: { 201: { description: 'created' } },
+      },
+    },
+  },
+});
+
+const SAMPLE_POSTMAN_SCRIBE = JSON.stringify({
+  info: {
+    name: 'Laravel Scribe API',
+    description: 'Generated by Knuckles Scribe',
+    schema: 'https://schema.getpostman.com/json/collection/v2.1.0/collection.json',
+  },
+  auth: {
+    type: 'bearer',
+    bearer: [{ key: 'token', value: 'SUPER_SECRET_DO_NOT_IMPORT_12345', type: 'string' }],
+  },
+  variable: [{ key: 'baseUrl', value: 'https://laravel.example.com/api' }],
+  item: [
+    {
+      name: 'Clientes',
+      item: [
+        {
+          name: 'Listar clientes',
+          request: {
+            method: 'GET',
+            header: [{ key: 'X-Tenant', value: 'secret-tenant-val' }],
+            url: {
+              raw: '{{baseUrl}}/clients/:clientId?active=true',
+              variable: [{ key: 'clientId', value: '42', description: 'ID do cliente' }],
+              query: [{ key: 'active', value: 'true', description: 'Filtrar ativos' }],
+            },
+          },
+          response: [{ code: 200, body: '{"id":42,"name":"Acme"}' }],
+        },
+        {
+          name: 'Criar cliente',
+          request: {
+            method: 'POST',
+            url: '{{baseUrl}}/clients',
+            body: { mode: 'raw', raw: '{"name":"Acme","credit":100.5}' },
+          },
+          response: [],
+        },
+      ],
+    },
+  ],
+});
+
+let fixtureServer;
+let crossOriginServer;
+let origin;
+let crossOrigin;
+let crossOriginHits = 0;
+
+async function listen(server) {
+  server.listen(0, '127.0.0.1');
+  await once(server, 'listening');
+  return 'http://127.0.0.1:' + server.address().port;
+}
+
+async function close(server) {
+  if (!server) return;
+  server.closeAllConnections();
+  await new Promise((r) => server.close(r));
+}
+
+before(async () => {
+  crossOriginServer = http.createServer((_req, res) => {
+    crossOriginHits++;
+    res.writeHead(200, { 'content-type': 'application/json' }).end(SAMPLE_SWAGGER_2_JSON);
+  });
+  crossOrigin = await listen(crossOriginServer);
+
+  fixtureServer = http.createServer((req, res) => {
+    const reqPath = (req.url || '/').split('?')[0];
+
+    // 1. Knuckles Scribe HTML docs -> links to /docs.openapi (YAML) & /docs.postman
+    if (reqPath === '/scribe-docs') {
+      res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' }).end(`
+        <!doctype html><html><head><title>API Docs - Scribe</title></head>
+        <body>
+          <p>Powered by Knuckles Scribe</p>
+          <a href="/docs.postman">View Postman collection</a>
+          <a href="/docs.openapi">View OpenAPI spec</a>
+        </body></html>
+      `);
+      return;
+    }
+    if (reqPath === '/docs.openapi') {
+      res.writeHead(200, { 'content-type': 'application/yaml' }).end(SAMPLE_OPENAPI_3_YAML);
+      return;
+    }
+    if (reqPath === '/docs.postman') {
+      res.writeHead(200, { 'content-type': 'application/json' }).end(SAMPLE_POSTMAN_SCRIBE);
+      return;
+    }
+
+    // 2. NestJS / swagger-ui-express HTML + swagger-ui-init.js with embedded swaggerDoc
+    if (reqPath === '/swagger') {
+      res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' }).end(`
+        <!doctype html><html><body>
+          <div id="swagger-ui"></div>
+          <script src="/swagger/swagger-ui-init.js"></script>
+        </body></html>
+      `);
+      return;
+    }
+    if (reqPath === '/swagger/swagger-ui-init.js') {
+      res.writeHead(200, { 'content-type': 'application/javascript' }).end(
+        `window.onload = function() { var options = { "swaggerDoc": ${SAMPLE_SWAGGER_2_JSON}, "customOptions": {} }; SwaggerUIBundle(options); };`,
+      );
+      return;
+    }
+
+    // 3. Redoc HTML -> spec-url="/redoc-spec.yaml"
+    if (reqPath === '/redoc') {
+      res.writeHead(200, { 'content-type': 'text/html' }).end(
+        `<!doctype html><html><body><redoc spec-url="/redoc-spec.yaml"></redoc></body></html>`,
+      );
+      return;
+    }
+    if (reqPath === '/redoc-spec.yaml') {
+      res.writeHead(200, { 'content-type': 'text/yaml' }).end(SAMPLE_OPENAPI_3_YAML);
+      return;
+    }
+
+    // 4. Scalar HTML -> data-url="/scalar-spec.json"
+    if (reqPath === '/scalar') {
+      res.writeHead(200, { 'content-type': 'text/html' }).end(
+        `<!doctype html><html><body><script id="api-reference" data-url="/scalar-spec.json"></script></body></html>`,
+      );
+      return;
+    }
+    if (reqPath === '/scalar-spec.json') {
+      res.writeHead(200, { 'content-type': 'application/json' }).end(SAMPLE_SWAGGER_2_JSON);
+      return;
+    }
+
+    // 5. Well-known fallback: root returns plain HTML with no links, /openapi.json serves spec
+    if (reqPath === '/wellknown') {
+      res.writeHead(200, { 'content-type': 'text/html' }).end('<html><body>Welcome to API</body></html>');
+      return;
+    }
+    if (reqPath === '/openapi.json') {
+      res.writeHead(200, { 'content-type': 'application/json' }).end(SAMPLE_SWAGGER_2_JSON);
+      return;
+    }
+
+    // 6. Cross-origin spec link in HTML MUST be ignored (zero requests to crossOriginServer!)
+    if (reqPath === '/cross-origin-docs') {
+      res.writeHead(200, { 'content-type': 'text/html' }).end(
+        `<html><body><redoc spec-url="${crossOrigin}/evil.json"></redoc></body></html>`,
+      );
+      return;
+    }
+
+    res.writeHead(404).end('not found');
+  });
+  origin = await listen(fixtureServer);
+});
+
+after(async () => {
+  await close(fixtureServer);
+  await close(crossOriginServer);
+  delete process.env.ALLOW_PRIVATE_UPSTREAMS;
+});
+
+test('T39 OpenAPI 3.0 YAML parser covers 5 HTTP methods, local $ref, allOf, nullable, auth schemes and incompatibility', () => {
+  const preview = parseApiSpec(SAMPLE_OPENAPI_3_YAML);
+  assert.equal(preview.detectedFormat, 'openapi3');
+  assert.equal(preview.serviceSuggestion.name, 'Pedidos ERP API');
+  assert.equal(preview.serviceSuggestion.slug, 'pedidos-erp-api');
+  assert.deepEqual(preview.servers, ['https://api.erp.example.com/v1']);
+
+  assert.equal(preview.summary.total, 6);
+  assert.equal(preview.summary.compatible, 5);
+  assert.equal(preview.summary.incompatible, 1);
+
+  const methods = new Set(preview.operations.filter((o) => o.compatible).map((o) => o.method));
+  assert.deepEqual(methods, new Set(['GET', 'POST', 'PUT', 'PATCH', 'DELETE']));
+
+  const postOp = preview.operations.find((o) => o.method === 'POST' && o.path === '/orders');
+  assert.ok(postOp?.inputSchema);
+  assert.deepEqual(postOp.inputSchema.required, ['customerId', 'amount']);
+  assert.ok(postOp.inputSchema.properties.id, 'allOf merged BaseEntity.id');
+  assert.deepEqual(postOp.inputSchema.properties.note.type, ['string', 'null']);
+  assert.ok(postOp.outputSchema?.properties?.status);
+
+  const uploadOp = preview.operations.find((o) => o.path === '/orders/upload');
+  assert.equal(uploadOp.compatible, false);
+  assert.match(uploadOp.incompatibleReason, /multipart/i);
+
+  const queryAuth = preview.authSchemes.find((a) => a.key === 'queryKey');
+  assert.ok(queryAuth?.warning, 'apiKey in query emits warning');
+  assert.ok(preview.authSchemes.some((a) => a.headerName === 'Authorization'));
+  assert.ok(preview.authSchemes.some((a) => a.headerName === 'X-Api-Key'));
+});
+
+test('Swagger 2.0 JSON parser resolves definitions, basePath/host and body parameter', () => {
+  const preview = parseApiSpec(SAMPLE_SWAGGER_2_JSON);
+  assert.equal(preview.detectedFormat, 'swagger2');
+  assert.deepEqual(preview.servers, ['https://crm.example.com/api']);
+  assert.equal(preview.summary.compatible, 2);
+
+  const getLead = preview.operations.find((o) => o.method === 'GET');
+  assert.equal(getLead.urlParams.length, 2);
+  assert.equal(getLead.urlParams.find((p) => p.name === 'id').in, 'path');
+  assert.equal(getLead.urlParams.find((p) => p.name === 'verbose').type, 'boolean');
+  assert.ok(getLead.outputSchema?.properties?.email);
+
+  const postLead = preview.operations.find((o) => o.method === 'POST');
+  assert.ok(postLead.inputSchema?.properties?.email);
+});
+
+test('Postman / Knuckles Scribe collection imports paths/schemas without copying literal credentials (RN-EVO-072)', () => {
+  const preview = parseApiSpec(SAMPLE_POSTMAN_SCRIBE);
+  assert.equal(preview.detectedFormat, 'postman');
+  assert.equal(preview.serviceSuggestion.sourceFormat, 'scribe');
+  assert.equal(preview.servers[0], 'https://laravel.example.com/api');
+  assert.equal(preview.operations.length, 2);
+
+  const serialized = JSON.stringify(preview);
+  assert.ok(!serialized.includes('SUPER_SECRET_DO_NOT_IMPORT_12345'), 'must never copy bearer token literal');
+  assert.ok(!serialized.includes('secret-tenant-val'), 'must never copy header value literal');
+
+  const getOp = preview.operations.find((o) => o.method === 'GET');
+  assert.equal(getOp.path, '/clients/{clientId}');
+  assert.ok(getOp.urlParams.some((p) => p.in === 'path' && p.name === 'clientId'));
+  assert.ok(getOp.urlParams.some((p) => p.in === 'query' && p.name === 'active'));
+  assert.ok(getOp.outputSchema?.properties?.name);
+});
+
+test('T41 security negatives: external $ref, custom YAML tags and oversized spec are rejected with zero I/O', () => {
+  const externalRefSpec = JSON.stringify({
+    openapi: '3.0.3',
+    info: { title: 'Evil', version: '1.0' },
+    paths: {
+      '/x': {
+        post: {
+          requestBody: {
+            content: { 'application/json': { schema: { $ref: 'http://169.254.169.254/latest/meta-data/' } } },
+          },
+          responses: { 200: { description: 'ok' } },
+        },
+      },
+    },
+  });
+  assert.throws(
+    () => parseApiSpec(externalRefSpec),
+    (err) => err instanceof SpecImportError && err.code === 'EXTERNAL_REF_DENIED',
+  );
+
+  const customTagYaml = 'openapi: 3.0.3\ninfo:\n  title: !!js/function "function(){}"\npaths: {}\n';
+  assert.throws(
+    () => parseApiSpec(customTagYaml),
+    (err) => err instanceof SpecImportError && err.code === 'YAML_UNSAFE_TAG',
+  );
+
+  const huge = 'a'.repeat(MAX_SPEC_BYTES + 10);
+  assert.throws(
+    () => parseApiSpec(huge),
+    (err) => err instanceof SpecImportError && err.code === 'SPEC_TOO_LARGE',
+  );
+});
+
+test('Smart URL auto-discovery detects Knuckles Scribe, NestJS Swagger UI init.js, Redoc, Scalar and well-known fallback', async () => {
+  process.env.ALLOW_PRIVATE_UPSTREAMS = '1';
+
+  // Knuckles Scribe HTML -> prefers /docs.openapi (OpenAPI 3) over /docs.postman
+  const scribe = await discoverApiSpecFromUrl(`${origin}/scribe-docs`);
+  assert.equal(scribe.preview.detectedFormat, 'openapi3');
+  assert.match(scribe.preview.detectedFramework, /Scribe/i);
+  assert.equal(scribe.specUrl, `${origin}/docs.openapi`);
+  assert.equal(scribe.preview.summary.compatible, 5);
+
+  // NestJS / swagger-ui-express -> extracts embedded swaggerDoc from swagger-ui-init.js
+  const nestSwagger = await discoverApiSpecFromUrl(`${origin}/swagger`);
+  assert.equal(nestSwagger.preview.detectedFormat, 'swagger2');
+  assert.equal(nestSwagger.preview.serviceSuggestion.name, 'CRM Legado');
+
+  // Redoc -> follows same-origin spec-url
+  const redoc = await discoverApiSpecFromUrl(`${origin}/redoc`);
+  assert.equal(redoc.preview.detectedFormat, 'openapi3');
+  assert.equal(redoc.specUrl, `${origin}/redoc-spec.yaml`);
+
+  // Scalar -> follows same-origin data-url
+  const scalar = await discoverApiSpecFromUrl(`${origin}/scalar`);
+  assert.equal(scalar.preview.detectedFormat, 'swagger2');
+  assert.equal(scalar.specUrl, `${origin}/scalar-spec.json`);
+
+  // Well-known probing fallback (/openapi.json)
+  const wk = await discoverApiSpecFromUrl(`${origin}/wellknown`);
+  assert.equal(wk.preview.detectedFormat, 'swagger2');
+  assert.equal(wk.specUrl, `${origin}/openapi.json`);
+});
+
+test('URL auto-discovery enforces SSRF block on private IPs and never fetches cross-origin spec links', async () => {
+  delete process.env.ALLOW_PRIVATE_UPSTREAMS;
+  await assert.rejects(
+    discoverApiSpecFromUrl('http://169.254.169.254/latest/meta-data/'),
+    (err) => err instanceof NetworkPolicyError && err.code === 'DESTINATION_DENIED',
+  );
+  await assert.rejects(
+    discoverApiSpecFromUrl(`${origin}/scribe-docs`),
+    (err) => err instanceof NetworkPolicyError && err.code === 'DESTINATION_DENIED',
+  );
+
+  // Even when loopback is allowed in disposable test mode, cross-origin spec links MUST NOT be fetched
+  process.env.ALLOW_PRIVATE_UPSTREAMS = '1';
+  crossOriginHits = 0;
+  // Note: /cross-origin-docs falls through to well-known /openapi.json on same origin, but crossOriginServer MUST receive 0 hits
+  const res = await discoverApiSpecFromUrl(`${origin}/cross-origin-docs`);
+  assert.equal(crossOriginHits, 0, 'cross-origin spec link must never be fetched');
+  assert.equal(res.specUrl, `${origin}/openapi.json`);
+});

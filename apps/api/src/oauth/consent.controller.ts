@@ -55,7 +55,15 @@ export class ConsentController {
     const userEndpoints = hasBuiltin
       ? await prisma.restEndpoint.findMany({
           where: { userId: user.id },
-          select: { id: true, slug: true, name: true, method: true, url: true, enabled: true },
+          select: {
+            id: true,
+            slug: true,
+            name: true,
+            method: true,
+            url: true,
+            enabled: true,
+            service: { select: { id: true, slug: true, name: true } },
+          },
           orderBy: [{ enabled: 'desc' }, { slug: 'asc' }],
         })
       : [];
