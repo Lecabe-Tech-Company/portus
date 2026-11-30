@@ -144,7 +144,7 @@ export interface ImportedOperationPreview {
 }
 
 export interface ApiImportPreviewResponse {
-  detectedFormat: 'openapi3' | 'swagger2' | 'postman';
+  detectedFormat: 'openapi3' | 'swagger2' | 'postman' | 'docs';
   detectedFramework: string;
   specUrl: string | null;
   discoveredSpecs?: { url: string; label: string }[];
@@ -167,13 +167,45 @@ export interface ApiImportPreviewResponse {
     truncated: boolean;
   };
   matchedService: { id: string; slug: string; name: string; baseUrl: string | null } | null;
-  maxCommitOperations: number;
+  maxCommitOperations: number | null;
 }
 
 export interface ApiImportCommitResponse {
   service: RestServiceRef | null;
   createdCount: number;
   endpoints: { id: string; slug: string; name: string; method: HttpMethod; enabled: boolean }[];
+}
+
+export type ApiImportJobStatus =
+  | 'queued'
+  | 'validating'
+  | 'creating_service'
+  | 'importing'
+  | 'refreshing'
+  | 'completed'
+  | 'failed';
+
+export interface ApiImportJobStartResponse {
+  jobId: string;
+  status: ApiImportJobStatus;
+  total: number;
+}
+
+export interface ApiImportJobProgress {
+  jobId: string;
+  status: ApiImportJobStatus;
+  phaseLabel: string;
+  total: number;
+  processed: number;
+  created: number;
+  percent: number;
+  currentSlug?: string;
+  currentName?: string;
+  service?: RestServiceRef | null;
+  error?: string;
+  conflicts?: string[];
+  startedAt: string;
+  finishedAt?: string;
 }
 
 export interface RestEndpointTestResult {

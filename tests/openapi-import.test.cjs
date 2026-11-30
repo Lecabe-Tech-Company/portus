@@ -405,6 +405,156 @@ before(async () => {
       return;
     }
 
+    // 8b. Mintlify v2 (Vite/React Router) com múltiplos OpenAPI em metadados de navegação
+    if (reqPath === '/mintlify-v2/transactions/create') {
+      const html = `<!doctype html><html><head><link data-mint-head rel="alternate" type="text/markdown" href="/mintlify-v2/transactions/create.md"></head><body><script>window.__mintAssets="/_mintlify/assets";window.__DATA__={"nav":[{"title":"Checkout","openapi":"openapi/checkout.json GET /checkout/links","href":"/mintlify-v2/checkout/links"},{"title":"Criar transação","openapi":"openapi/psp.json POST /transactions","href":"/mintlify-v2/transactions/create"}]};</script></body></html>`;
+      res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' }).end(html);
+      return;
+    }
+    if (reqPath === '/openapi/psp.json') {
+      res.writeHead(200, { 'content-type': 'application/json' }).end(SAMPLE_SWAGGER_2_JSON);
+      return;
+    }
+    if (reqPath === '/openapi/checkout.json') {
+      res.writeHead(200, { 'content-type': 'application/yaml' }).end(SAMPLE_OPENAPI_3_YAML);
+      return;
+    }
+
+    // 9. Multi-page HTML/Markdown API Docs portal (Stripe-style window.__INITIAL_STATE__.navigation + .md child pages)
+    if (reqPath === '/api-portal' || reqPath === '/api-portal/customers') {
+      const accept = String(req.headers.accept || '');
+      if (accept.startsWith('application/json')) {
+        res.writeHead(200, { 'content-type': 'application/json; charset=utf-8' }).end(JSON.stringify({ article: { title: 'Acme' } }));
+        return;
+      }
+      const initState = {
+        navigation: {
+          topics: [
+            {
+              text: 'Customers',
+              href: '/api-portal/customers',
+              children: [
+                { text: 'The Customer object', href: '/api-portal/customers/object', children: [] },
+                { text: 'Create a customer', href: '/api-portal/customers/create', children: [] },
+                { text: 'List customers', href: '/api-portal/customers/list', children: [] },
+                { text: 'Delete a customer', href: '/api-portal/customers/delete', children: [] },
+              ],
+            },
+            {
+              text: 'Charges',
+              href: '/api-portal/charges',
+              children: [
+                { text: 'Retrieve a charge', href: '/api-portal/charges/retrieve', children: [] },
+              ],
+            },
+          ],
+        },
+      };
+      res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' }).end(
+        `<!doctype html><html><head><title>Acme Payments API Reference</title></head><body><script>window.__INITIAL_STATE__ = ${JSON.stringify(initState)};</script></body></html>`,
+      );
+      return;
+    }
+    if (reqPath === '/api-portal/customers/create.md') {
+      res.writeHead(200, { 'content-type': 'text/markdown; charset=utf-8' }).end(`# Create a customer
+
+Creates a new customer object.
+
+## Request
+
+\`\`\`curl
+curl -X POST https://api.acme-pay.example.com/v1/customers \\
+  -H "Authorization: Bearer sk_live_NEVER_COPY_THIS_SECRET" \\
+  --json '{"email":"ana@example.com","name":"Ana"}'
+\`\`\`
+
+### Response
+
+\`\`\`json
+{"id":"cus_123","email":"ana@example.com","active":true}
+\`\`\`
+
+## Parameters
+
+- \`email\` (string, required)
+  Customer email address.
+- \`name\` (string, optional)
+  Full name.
+`);
+      return;
+    }
+    if (reqPath === '/api-portal/customers/list.md') {
+      res.writeHead(200, { 'content-type': 'text/markdown; charset=utf-8' }).end(`# List customers
+
+Returns a list of customers.
+
+## Request
+
+\`\`\`curl
+curl -G https://api.acme-pay.example.com/v1/customers \\
+  -u "sk_live_NEVER_COPY_BASIC:" \\
+  -d limit=10
+\`\`\`
+
+### Response
+
+\`\`\`json
+{"data":[{"id":"cus_123"}]}
+\`\`\`
+
+## Parameters
+
+- \`limit\` (integer, optional)
+  Maximum number of items.
+`);
+      return;
+    }
+    if (reqPath === '/api-portal/customers/delete.md') {
+      res.writeHead(200, { 'content-type': 'text/markdown; charset=utf-8' }).end(`# Delete a customer
+
+Deletes a customer permanently.
+
+## Request
+
+\`\`\`curl
+curl -X DELETE https://api.acme-pay.example.com/v1/customers/{{CUSTOMER_ID}} \\
+  -u "sk_live_NEVER_COPY_BASIC:"
+\`\`\`
+
+### Response
+
+\`\`\`json
+{"id":"cus_123","deleted":true}
+\`\`\`
+
+## Parameters
+
+- \`id\` (string, required)
+  Unique identifier for the customer.
+`);
+      return;
+    }
+    if (reqPath === '/api-portal/charges/retrieve.md') {
+      res.writeHead(200, { 'content-type': 'text/markdown; charset=utf-8' }).end(`# Retrieve a charge
+
+Retrieves charge details.
+
+## Request
+
+\`\`\`curl
+curl https://api.acme-pay.example.com/v1/charges/ch_3MmlLrLkdIwHu7ix0snN0B15 \\
+  -u "sk_live_NEVER_COPY_BASIC:"
+\`\`\`
+
+### Response
+
+\`\`\`json
+{"id":"ch_3MmlLrLkdIwHu7ix0snN0B15","amount":1099}
+\`\`\`
+`);
+      return;
+    }
+
     res.writeHead(404).end('not found');
   });
   origin = await listen(fixtureServer);
@@ -445,6 +595,30 @@ test('T39 OpenAPI 3.0 YAML parser covers 5 HTTP methods, local $ref, allOf, null
   assert.ok(queryAuth?.warning, 'apiKey in query emits warning');
   assert.ok(preview.authSchemes.some((a) => a.headerName === 'Authorization'));
   assert.ok(preview.authSchemes.some((a) => a.headerName === 'X-Api-Key'));
+});
+
+test('Large OpenAPI spec with 350+ operations parses all endpoints without truncation', () => {
+  const paths = {};
+  for (let i = 1; i <= 350; i++) {
+    paths[`/items/resource-${i}`] = {
+      get: {
+        operationId: `getResource${i}`,
+        summary: `Get resource ${i}`,
+        responses: { 200: { description: 'ok' } },
+      },
+    };
+  }
+  const bigSpec = JSON.stringify({
+    openapi: '3.0.3',
+    info: { title: 'Big Enterprise API', version: '1.0.0' },
+    servers: [{ url: 'https://big.example.com/v1' }],
+    paths,
+  });
+  const preview = parseApiSpec(bigSpec);
+  assert.equal(preview.summary.total, 350);
+  assert.equal(preview.summary.compatible, 350);
+  assert.equal(preview.summary.truncated, false);
+  assert.equal(new Set(preview.operations.map((o) => o.slug)).size, 350);
 });
 
 test('Swagger 2.0 JSON parser resolves definitions, basePath/host and body parameter', () => {
@@ -551,10 +725,67 @@ test('Smart URL auto-discovery detects Knuckles Scribe, NestJS Swagger UI init.j
   assert.equal(readmeDir.specUrl, `${origin}/openapi/auth-api.json`);
   assert.equal(readmeDir.preview.discoveredSpecs?.length, 2);
 
+  // Mintlify v2 portal -> prioritizes spec matching current page (/openapi/psp.json) and exposes sibling specs
+  const mintlifyV2 = await discoverApiSpecFromUrl(`${origin}/mintlify-v2/transactions/create`);
+  assert.equal(mintlifyV2.preview.detectedFramework, 'Mintlify');
+  assert.equal(mintlifyV2.specUrl, `${origin}/openapi/psp.json`);
+  assert.equal(mintlifyV2.preview.discoveredSpecs?.length, 2);
+  assert.ok(mintlifyV2.preview.discoveredSpecs.some((s) => s.url === `${origin}/openapi/checkout.json`));
+
   // Well-known probing fallback (/openapi.json)
   const wk = await discoverApiSpecFromUrl(`${origin}/wellknown`);
   assert.equal(wk.preview.detectedFormat, 'swagger2');
   assert.equal(wk.specUrl, `${origin}/openapi.json`);
+});
+
+test('Same-origin child-page docs crawler extracts endpoints from child .md pages (Stripe-style) without copying secrets', async () => {
+  process.env.ALLOW_PRIVATE_UPSTREAMS = '1';
+  // Dedicated loopback server with NO /openapi.json so crawler Tier 5 is exercised!
+  const docsOnlyServer = http.createServer((req, res) => {
+    const reqPath = (req.url || '/').split('?')[0];
+    if (reqPath.startsWith('/api-portal')) {
+      fixtureServer.emit('request', req, res);
+      return;
+    }
+    res.writeHead(404).end('not found');
+  });
+  const docsOrigin = await listen(docsOnlyServer);
+  try {
+    const crawled = await discoverApiSpecFromUrl(`${docsOrigin}/api-portal`);
+    assert.equal(crawled.preview.detectedFormat, 'docs');
+    assert.equal(crawled.preview.servers[0], 'https://api.acme-pay.example.com');
+    assert.equal(crawled.preview.summary.total, 4);
+    assert.equal(crawled.preview.discoveredSpecs?.length, 2);
+
+    const createOp = crawled.preview.operations.find((o) => o.method === 'POST' && o.path === '/v1/customers');
+    assert.ok(createOp?.inputSchema?.properties?.email);
+    assert.deepEqual(createOp.inputSchema.required, ['email']);
+    assert.ok(createOp.outputSchema?.properties?.active);
+
+    const delOp = crawled.preview.operations.find((o) => o.method === 'DELETE' && o.path === '/v1/customers/{customer_id}');
+    assert.ok(delOp);
+    assert.ok(delOp.urlParams.some((p) => p.in === 'path' && p.name === 'customer_id' && p.description.includes('Unique identifier')));
+    assert.equal(delOp.inputSchema, null, 'id doc param must merge into customer_id path param instead of creating body schema');
+
+    const chargeOp = crawled.preview.operations.find((o) => o.method === 'GET' && o.path === '/v1/charges/{id}');
+    assert.ok(chargeOp, 'literal example ID ch_3Mml... must be normalized to {id}');
+    assert.ok(chargeOp.urlParams.some((p) => p.in === 'path' && p.name === 'id'));
+
+    const listOp = crawled.preview.operations.find((o) => o.method === 'GET' && o.path === '/v1/customers');
+    assert.ok(listOp?.urlParams.some((p) => p.in === 'query' && p.name === 'limit'));
+
+    // Subpágina de seção (ex.: /api-portal/customers) faz crawl apenas daquela seção mas preserva as seções irmãs do portal
+    const subSection = await discoverApiSpecFromUrl(`${docsOrigin}/api-portal/customers`);
+    assert.equal(subSection.preview.detectedFormat, 'docs');
+    assert.equal(subSection.preview.summary.total, 3);
+    assert.equal(subSection.preview.discoveredSpecs?.length, 2);
+
+    const serialized = JSON.stringify(crawled.preview);
+    assert.ok(!serialized.includes('sk_live_NEVER_COPY_THIS_SECRET'), 'must never copy bearer token from curl');
+    assert.ok(!serialized.includes('sk_live_NEVER_COPY_BASIC'), 'must never copy basic auth from curl');
+  } finally {
+    await close(docsOnlyServer);
+  }
 });
 
 test('URL auto-discovery enforces SSRF block on private IPs and never fetches cross-origin spec links', async () => {

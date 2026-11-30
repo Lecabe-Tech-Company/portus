@@ -20,6 +20,14 @@
 		-Server
 	}
 
+	@api_sse path /api/rest-endpoints/import/jobs/*/stream
+	handle @api_sse {
+		# SSE de progresso de importação: sem buffer.
+		reverse_proxy api:3001 {
+			flush_interval -1
+		}
+	}
+
 	@api path /api /api/*
 	handle @api {
 		reverse_proxy api:3001
