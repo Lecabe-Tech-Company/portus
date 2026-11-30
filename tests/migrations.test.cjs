@@ -18,6 +18,7 @@ const policyMigration = '20261130033000_rest_response_policy';
 const storedValuesMigration = '20261130040000_stored_values';
 const grantEndpointsMigration = '20261130050000_grant_allowed_endpoints';
 const restServicesMigration = '20261130060000_rest_services';
+const restServiceAuthMigration = '20261130070000_rest_service_auth';
 const previous = ['20261127041227_init', '20261127210000_call_tokens', '20261130000000_rest_endpoints'];
 
 test('B17/T59 migration of populated legacy schema and repeat deploy', { timeout: 120000 }, async () => {
@@ -75,9 +76,15 @@ test('B17/T59 migration of populated legacy schema and repeat deploy', { timeout
     deploy();
     copy(restServicesMigration);
     deploy();
+    copy(restServiceAuthMigration);
     deploy();
-    assert.equal((await db.restEndpoint.findUniqueOrThrow({ where: { id: legacy.id } })).serviceId, null);
+    deploy();
+    const epAfter = await db.restEndpoint.findUniqueOrThrow({ where: { id: legacy.id } });
+    assert.equal(epAfter.serviceId, null);
+    assert.equal(epAfter.useServiceAuth, true);
     const svc = await db.restService.create({ data: { userId: user.id, slug: 'erp', name: 'ERP', sourceFormat: 'openapi3' } });
+    assert.equal(svc.authType, 'none');
+    assert.equal(svc.authStatus, 'idle');
     await db.restEndpoint.update({ where: { id: legacy.id }, data: { serviceId: svc.id } });
     assert.equal((await db.restEndpoint.findUniqueOrThrow({ where: { id: legacy.id } })).serviceId, svc.id);
     // Deleting a service detaches endpoints (SetNull) without deleting them.

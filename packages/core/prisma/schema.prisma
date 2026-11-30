@@ -303,24 +303,48 @@ enum RestResponsePolicy {
   redacted_body
 }
 
+/// Modo de autenticação gerenciada por serviço REST (OAuth 2.0 / endpoint de token customizado).
+enum RestServiceAuthType {
+  none
+  oauth2_client_credentials
+  oauth2_authorization_code
+  custom_token
+}
+
 /// Serviço / App que agrupa endpoints REST do usuário (manual ou importado via OpenAPI/Swagger/Scribe/Postman).
 model RestService {
-  id           String         @id @default(uuid())
-  userId       String
-  user         User           @relation(fields: [userId], references: [id], onDelete: Cascade)
-  slug         String
-  name         String
-  description  String         @default("")
+  id                 String              @id @default(uuid())
+  userId             String
+  user               User                @relation(fields: [userId], references: [id], onDelete: Cascade)
+  slug               String
+  name               String
+  description        String              @default("")
   /// URL base opcional da API (ex.: https://api.exemplo.com/v1).
-  baseUrl      String?
+  baseUrl            String?
   /// URL de documentação usada na importação (ex.: https://api.exemplo.com/docs).
-  docsUrl      String?
+  docsUrl            String?
   /// Formato de origem: manual, openapi3, swagger2, postman, scribe.
-  sourceFormat String?
-  createdAt    DateTime       @default(now())
-  updatedAt    DateTime       @updatedAt
+  sourceFormat       String?
+  /// Autenticação gerenciada do serviço (herdada automaticamente pelos endpoints do serviço).
+  authType           RestServiceAuthType @default(none)
+  /// JSON cifrado (AES-256-GCM) com credenciais/configurações do fluxo de autenticação.
+  authConfig         String?
+  /// JSON cifrado (AES-256-GCM) com o token atual ({ accessToken, refreshToken?, tokenType?, obtainedAt, expiresAt? }).
+  authToken          String?
+  /// Data de expiração do accessToken em cache (metadado legível para status na UI).
+  authTokenExpiresAt DateTime?
+  /// Estado do token gerenciado: idle | active | needs_auth | error.
+  authStatus         String              @default("idle")
+  /// Último erro sanitizado na renovação/conexão do token (nunca contém credenciais).
+  authLastError      String?
+  /// Última obtenção ou renovação bem-sucedida de token.
+  authUpdatedAt      DateTime?
+  /// JSON cifrado (AES-256-GCM) com { verifier, nonce } do fluxo OAuth2 Authorization Code em andamento.
+  authCodeVerifier   String?
+  createdAt          DateTime            @default(now())
+  updatedAt          DateTime            @updatedAt
 
-  endpoints    RestEndpoint[]
+  endpoints          RestEndpoint[]
 
   @@unique([userId, slug])
   @@unique([userId, id])
@@ -333,6 +357,8 @@ model RestEndpoint {
   user         User       @relation(fields: [userId], references: [id], onDelete: Cascade)
   serviceId    String?
   service      RestService? @relation(fields: [serviceId], references: [id], onDelete: SetNull)
+  /// Quando true (padrão), herda automaticamente o token gerenciado do RestService pai.
+  useServiceAuth Boolean  @default(true)
   slug         String
   name         String
   description  String     @default("")

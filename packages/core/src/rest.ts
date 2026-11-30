@@ -8,6 +8,7 @@ import { prisma, type HttpMethod, type RestEndpoint } from './db';
 import { assertPublicUrl, parsePublicUrl, NetworkPolicyError } from './net';
 import { pinnedHttpRequest, assertRedirectOrigin, isSensitiveHeader } from './pinned-http';
 import { valueRefSchema, headerTemplate, hasReferenceSyntax, publicMappings, assertProtectedInputs, prepareRestReferences, RestReferenceError, type HeaderPart } from './rest-references';
+import { resolveServiceAuthHeader, RestServiceAuthError, type ResolvedServiceAuth } from './rest-service-auth';
 import type { InstallationConfig } from './templates';
 import type { CachedTool, LoadedInstallation } from './upstream';
 
@@ -654,9 +655,30 @@ export async function executeRestEndpoint(endpoint: RestEndpoint, input: RestCal
 
     const prepared = await prepareRestReferences(endpoint, storedHeaders, mappings, signal);
     const protectedUrl = mappings.some(m=>m.variableRef);
-    let currentUrl = await buildEndpointUrl(endpoint.url, prepared.mappings, effectiveInput, signal);
-    const resolved = await prepared.resolveHeaders(currentUrl);
-    const defaultHeaders = resolved.headers;
+    const initialUrl = await buildEndpointUrl(endpoint.url, prepared.mappings, effectiveInput, signal);
+    const resolved = await prepared.resolveHeaders(initialUrl);
+    const defaultHeaders = [...resolved.headers];
+
+    // Herança automática da autenticação gerenciada do serviço (OAuth 2.0 / Custom Token)
+    let serviceAuth: ResolvedServiceAuth | null = null;
+    if (endpoint.serviceId && endpoint.useServiceAuth !== false) {
+      serviceAuth = await resolveServiceAuthHeader(endpoint.serviceId, endpoint.userId, {
+        endpointId: endpoint.id,
+        signal,
+      });
+      if (serviceAuth) {
+        const lowerAuthName = serviceAuth.headerName.toLowerCase();
+        const filtered = defaultHeaders.filter((h) => h.name.toLowerCase() !== lowerAuthName);
+        filtered.push({
+          name: serviceAuth.headerName,
+          value: serviceAuth.headerValue,
+          secret: true,
+        });
+        defaultHeaders.length = 0;
+        defaultHeaders.push(...filtered);
+      }
+    }
+
     assertRestInputBounds(endpoint, effectiveInput, defaultHeaders);
     const currentHeaders = mergeEndpointHeaders(defaultHeaders, effectiveInput.headers, hasBody);
     // Defaults Accept/Content-Type are not counted as user-supplied fields.
@@ -664,43 +686,85 @@ export async function executeRestEndpoint(endpoint: RestEndpoint, input: RestCal
     if (userNames.size > 30) inputLimit();
     const secrets = [
       ...resolved.secrets,
+      ...(serviceAuth ? [serviceAuth.secretValue, serviceAuth.headerValue] : []),
       ...defaultHeaders.filter(h => h.secret || isSensitiveHeader(h.name)).map(h => h.value),
       ...Object.entries(currentHeaders).filter(([name]) => isSensitiveHeader(name)).map(([, value]) => value),
     ].filter(Boolean);
     const sensitive = secrets.length > 0;
-    const variants = sensitiveVariants(secrets);
+    let variants = sensitiveVariants(secrets);
     check();
-    let currentMethod: string = method;
-    let res: Response | null = null;
-    for (let hop = 0; hop <= MAX_REDIRECTS; hop++) {
-      check();
-      res = await pinnedHttpRequest(currentUrl, {
-        method: currentMethod, headers: currentHeaders,
-        body: currentMethod === 'GET' || currentMethod === 'HEAD' ? undefined : currentBody,
-        signal, sensitive,
-        onDispatch: () => { check(); if (currentMethod !== 'GET' && currentMethod !== 'HEAD') mutationDispatched = true; },
-      });
-      if (res.status >= 300 && res.status < 400) {
-        const location = res.headers.get('location');
-        if (!location) break;
-        void res.body?.cancel().catch(() => undefined);
-        if (protectedUrl) throw new RestReferenceError();
-        if (hop === MAX_REDIRECTS) throw new NetworkPolicyError('REDIRECT_LIMIT', 'Limite de redirecionamentos atingido');
-      if (/[\\\u0000-\u0020\u007f]/.test(location) || location.includes('#')) {
-        throw new NetworkPolicyError('URL_INVALID', 'Localização de redirecionamento inválida');
-      }
-      const nextUrl = parsePublicUrl(new URL(location, currentUrl).toString());
-      assertRedirectOrigin(currentUrl, nextUrl);
 
-        if (res.status === 303 || ((res.status === 301 || res.status === 302) && currentMethod === 'POST')) {
-          currentMethod = 'GET';
-          currentBody = undefined;
+    const dispatchWithRedirects = async (startUrl: URL, startMethod: string, startBody: string | undefined) => {
+      let url = startUrl;
+      let m = startMethod;
+      let b = startBody;
+      let response: Response | null = null;
+      for (let hop = 0; hop <= MAX_REDIRECTS; hop++) {
+        check();
+        response = await pinnedHttpRequest(url, {
+          method: m,
+          headers: currentHeaders,
+          body: m === 'GET' || m === 'HEAD' ? undefined : b,
+          signal,
+          sensitive,
+          onDispatch: () => {
+            check();
+            if (m !== 'GET' && m !== 'HEAD') mutationDispatched = true;
+          },
+        });
+        if (response.status >= 300 && response.status < 400) {
+          const location = response.headers.get('location');
+          if (!location) break;
+          void response.body?.cancel().catch(() => undefined);
+          if (protectedUrl) throw new RestReferenceError();
+          if (hop === MAX_REDIRECTS) throw new NetworkPolicyError('REDIRECT_LIMIT', 'Limite de redirecionamentos atingido');
+          if (/[\\\u0000-\u0020\u007f]/.test(location) || location.includes('#')) {
+            throw new NetworkPolicyError('URL_INVALID', 'Localização de redirecionamento inválida');
+          }
+          const nextUrl = parsePublicUrl(new URL(location, url).toString());
+          assertRedirectOrigin(url, nextUrl);
+
+          if (response.status === 303 || ((response.status === 301 || response.status === 302) && m === 'POST')) {
+            m = 'GET';
+            b = undefined;
+          }
+          url = nextUrl;
+          continue;
         }
-        currentUrl = nextUrl;
-        continue;
+        break;
       }
-      break;
+      return { response, finalUrl: url };
+    };
+
+    let { response: res, finalUrl: currentUrl } = await dispatchWithRedirects(initialUrl, method, currentBody);
+
+    // Retry automático (máximo 1 vez) em 401/403 quando o token gerenciado do serviço pode ter expirado/sido revogado
+    if (
+      res &&
+      serviceAuth &&
+      endpoint.serviceId &&
+      ((res.status === 401 && serviceAuth.retryOn401) || (res.status === 403 && serviceAuth.retryOn403))
+    ) {
+      void res.body?.cancel().catch(() => undefined);
+      const refreshed = await resolveServiceAuthHeader(endpoint.serviceId, endpoint.userId, {
+        endpointId: endpoint.id,
+        forceRefresh: true,
+        previousToken: serviceAuth.secretValue,
+        signal,
+      });
+      if (refreshed) {
+        for (const existingKey of Object.keys(currentHeaders)) {
+          if (existingKey.toLowerCase() === refreshed.headerName.toLowerCase()) delete currentHeaders[existingKey];
+        }
+        currentHeaders[refreshed.headerName] = refreshed.headerValue;
+        secrets.push(refreshed.secretValue, refreshed.headerValue);
+        variants = sensitiveVariants(secrets);
+        const retried = await dispatchWithRedirects(initialUrl, method, currentBody);
+        res = retried.response;
+        currentUrl = retried.finalUrl;
+      }
     }
+
     if (!res) throw new RestExecutionError('UPSTREAM_ERROR', 'Falha na comunicação com a API de destino.');
     const { text, truncated } = await readBoundedText(res, signal);
     check();
@@ -738,6 +802,9 @@ export async function executeRestEndpoint(endpoint: RestEndpoint, input: RestCal
     }
     if (parentSignal?.aborted) throw new RestExecutionError('REST_CANCELLED', 'Execução REST cancelada.', mutationDispatched);
     if (error instanceof RestReferenceError) throw new RestExecutionError('REST_REFERENCE_INVALID', error.message, mutationDispatched);
+    if (error instanceof RestServiceAuthError) {
+      throw new RestExecutionError(error.code, error.message, mutationDispatched);
+    }
     if (error instanceof RestValidationError) throw error;
     const code = error instanceof NetworkPolicyError || error instanceof RestExecutionError ? error.code : 'UPSTREAM_ERROR';
     const safe = publicRestError(new RestExecutionError(code, '', mutationDispatched));
