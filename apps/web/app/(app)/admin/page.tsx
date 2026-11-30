@@ -112,11 +112,32 @@ function OAuthClientDialog({ t, onClose, onDone }: { t: Template; onClose: () =>
 
 const TSTATUS = { pending: ['warning', 'Em revisão'], approved: ['positive', 'Aprovado'], rejected: ['destructive', 'Recusado'] } as const;
 
-function Templates() {
+function Templates({ onChanged }: { onChanged?: () => void }) {
   const [status, setStatus] = useState<'pending' | 'approved' | 'rejected' | ''>('pending');
   const { data, error, loading, reload } = useApi<Template[]>(`/admin/templates${status ? `?status=${status}` : ''}`);
   const [review, setReview] = useState<{ t: Template; action: 'approve' | 'reject' } | null>(null);
   const [oauth, setOauth] = useState<Template | null>(null);
+  const [deletingId, setDeletingId] = useState<string | null>(null);
+
+  async function remove(t: Template) {
+    const desc =
+      t.installCount > 0
+        ? `Este MCP será removido do catálogo e ${t.installCount} ${t.installCount === 1 ? 'instalação ativa será removida e desconectada' : 'instalações ativas serão removidas e desconectadas'}. Essa ação não pode ser desfeita.`
+        : 'Este MCP será removido permanentemente do catálogo. Essa ação não pode ser desfeita.';
+    const ok = await confirmAction({ title: `Excluir ${t.name}?`, description: desc, destructive: true, confirmLabel: 'Excluir' });
+    if (!ok) return;
+    setDeletingId(t.id);
+    try {
+      await api.del(`/admin/templates/${t.id}`);
+      toast.success('Template excluído.');
+      await reload();
+      onChanged?.();
+    } catch (err) {
+      toast.error(errorMessage(err));
+    }
+    setDeletingId(null);
+  }
+
   return (
     <Panel>
       <PanelHead title="Templates" description="Confira pacote, versão exata e campos antes de aprovar.">
@@ -155,19 +176,20 @@ function Templates() {
               )}
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <span className="text-[12px] text-[var(--placeholder)]">
-                  {t.author ? `${t.author.name} · ${t.author.email ?? ''}` : 'Plugway'} · {formatDate(t.createdAt)}
+                  {t.author ? `${t.author.name} · ${t.author.email ?? ''}` : 'Plugway'} · {formatDate(t.createdAt)} · {t.installCount} {t.installCount === 1 ? 'instalação' : 'instalações'}
                 </span>
                 <span className="flex gap-2">
                   {t.upstreamAuth === 'oauth' && <Button size="sm" variant="outline" onClick={() => setOauth(t)}>App OAuth</Button>}
                   {t.transport !== 'builtin' && t.status !== 'rejected' && <Button size="sm" variant="destructive-outline" onClick={() => setReview({ t, action: 'reject' })}>Recusar</Button>}
                   {t.transport !== 'builtin' && t.status !== 'approved' && <Button size="sm" onClick={() => setReview({ t, action: 'approve' })}>Aprovar</Button>}
+                  {t.transport !== 'builtin' && <Button size="sm" variant="destructive-outline" loading={deletingId === t.id} onClick={() => remove(t)}>Excluir</Button>}
                 </span>
               </div>
             </li>
           );
         })}
       </ul>
-      {review && <ReviewDialog {...review} onClose={() => setReview(null)} onDone={() => { setReview(null); void reload(); }} />}
+      {review && <ReviewDialog {...review} onClose={() => setReview(null)} onDone={() => { setReview(null); void reload(); onChanged?.(); }} />}
       {oauth && <OAuthClientDialog t={oauth} onClose={() => setOauth(null)} onDone={() => { setOauth(null); void reload(); }} />}
     </Panel>
   );
@@ -258,7 +280,7 @@ export default function AdminPage() {
           <TabsTrigger value="templates">Templates</TabsTrigger>
           <TabsTrigger value="users">Usuários</TabsTrigger>
         </TabsList>
-        <TabsContent value="templates" className="mt-5"><Templates /></TabsContent>
+        <TabsContent value="templates" className="mt-5"><Templates onChanged={() => void stats.reload()} /></TabsContent>
         <TabsContent value="users" className="mt-5"><Users /></TabsContent>
       </Tabs>
     </>

@@ -2,17 +2,21 @@
 
 import Link from 'next/link';
 import { useMemo, useState } from 'react';
-import { BookOpen, Check, Download, Globe, Package, Search, Webhook } from 'lucide-react';
+import { BookOpen, Check, Download, Globe, Package, Search, Trash2, Webhook } from 'lucide-react';
+import { toast } from 'react-toastify';
 import { EmptyState, ErrorState } from '@/components/empty-state';
 import { PageHeader } from '@/components/page-header';
 import { Panel } from '@/components/panel';
 import { TRANSPORT_LABEL } from '@/components/status';
 import { TemplateDialog } from '@/components/template-form';
 import { Badge, StatusBadge } from '@/components/ui/badge';
-import { Button } from '@/components/ui/button';
+import { Button, IconButton } from '@/components/ui/button';
+import { confirmAction } from '@/components/ui/confirm-dialog';
 import { Input } from '@/components/ui/input';
 import { Skeleton } from '@/components/ui/skeleton';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
+import { api, errorMessage } from '@/lib/api';
+import { useMe } from '@/lib/auth';
 import { formatDate, useApi } from '@/lib/hooks';
 import { cn } from '@/lib/utils';
 import type { InstallationSummary, Template } from '@/lib/types';
@@ -25,7 +29,17 @@ function installedOf(installs: InstallationSummary[] | null | undefined, t: Temp
   return installs?.find((i) => i.template && (i.template.id === t.id || i.template.slug === t.slug)) ?? null;
 }
 
-function TemplateCard({ t, installed }: { t: Template; installed: InstallationSummary | null }) {
+function TemplateCard({
+  t,
+  installed,
+  deleting,
+  onDelete,
+}: {
+  t: Template;
+  installed: InstallationSummary | null;
+  deleting?: boolean;
+  onDelete?: (t: Template) => void;
+}) {
   const builtin = t.transport === 'builtin';
   const Icon = builtin ? Webhook : t.transport === 'stdio' ? Package : Globe;
   const required = t.configSchema.filter((c) => c.required).length;
@@ -54,6 +68,18 @@ function TemplateCard({ t, installed }: { t: Template; installed: InstallationSu
               {builtin ? 'nativo · REST via MCP' : (t.packageRef ?? t.url)}
             </p>
           </div>
+          {onDelete && (
+            <IconButton
+              size="sm"
+              aria-label={`Excluir ${t.name}`}
+              title="Excluir do catálogo"
+              className="shrink-0 text-[var(--muted)] hover:bg-[var(--danger-soft)] hover:text-destructive"
+              loading={deleting}
+              onClick={() => onDelete(t)}
+            >
+              <Trash2 aria-hidden="true" />
+            </IconButton>
+          )}
         </div>
         <p className="mt-3 line-clamp-3 flex-1 text-[13px] leading-5 text-[var(--muted)]">{t.description || 'Sem descrição.'}</p>
         <div className="mt-4 flex flex-wrap gap-1.5">
@@ -92,6 +118,7 @@ function TemplateCard({ t, installed }: { t: Template; installed: InstallationSu
 const STATUS = { pending: ['warning', 'Em revisão'], approved: ['positive', 'Aprovado'], rejected: ['destructive', 'Recusado'] } as const;
 
 export default function CatalogPage() {
+  const me = useMe();
   const catalog = useApi<Template[]>('/catalog');
   const mine = useApi<Template[]>('/templates/mine');
   const installs = useApi<InstallationSummary[]>('/installations');
@@ -99,6 +126,26 @@ export default function CatalogPage() {
   const [q, setQ] = useState('');
   const [kind, setKind] = useState<'all' | 'builtin' | 'stdio' | 'remote'>('all');
   const [dialog, setDialog] = useState<{ base: Template | null } | null>(null);
+  const [deletingId, setDeletingId] = useState<string | null>(null);
+  const canDelete = me.role === 'admin' && me.mfaEnabled;
+
+  async function removeTemplate(t: Template) {
+    const desc =
+      t.installCount > 0
+        ? `Este MCP será removido do catálogo e ${t.installCount} ${t.installCount === 1 ? 'instalação ativa será removida e desconectada' : 'instalações ativas serão removidas e desconectadas'}. Essa ação não pode ser desfeita.`
+        : 'Este MCP será removido permanentemente do catálogo. Essa ação não pode ser desfeita.';
+    const ok = await confirmAction({ title: `Excluir ${t.name}?`, description: desc, destructive: true, confirmLabel: 'Excluir' });
+    if (!ok) return;
+    setDeletingId(t.id);
+    try {
+      await api.del(`/admin/templates/${t.id}`);
+      toast.success('MCP excluído do catálogo.');
+      await Promise.all([catalog.reload(), mine.reload(), installs.reload()]);
+    } catch (err) {
+      toast.error(errorMessage(err));
+    }
+    setDeletingId(null);
+  }
 
   const withInstall = useMemo(
     () => (catalog.data ?? []).map((t) => ({ t, installed: installedOf(installs.data, t) })),
@@ -193,7 +240,15 @@ export default function CatalogPage() {
             </Panel>
           )}
           <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-            {list.map(({ t, installed }) => <TemplateCard key={t.id} t={t} installed={installed} />)}
+            {list.map(({ t, installed }) => (
+              <TemplateCard
+                key={t.id}
+                t={t}
+                installed={installed}
+                deleting={deletingId === t.id}
+                onDelete={canDelete && t.transport !== 'builtin' ? removeTemplate : undefined}
+              />
+            ))}
           </div>
         </TabsContent>
 

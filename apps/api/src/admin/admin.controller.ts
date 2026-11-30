@@ -1,6 +1,6 @@
-import { BadRequestException, Body, Controller, Get, HttpCode, NotFoundException, Param, ParseUUIDPipe, Patch, Post, Query } from '@nestjs/common';
+import { BadRequestException, Body, Controller, Delete, Get, HttpCode, NotFoundException, Param, ParseUUIDPipe, Patch, Post, Query } from '@nestjs/common';
 import { z } from 'zod';
-import { encrypt, prisma, stopStdio, type TemplateStatus, type User } from '@plugway/core';
+import { encrypt, prisma, remotePool, stopStdio, type TemplateStatus, type User } from '@plugway/core';
 import { AdminOnly, CurrentUser } from '../common/session';
 import { ZodPipe } from '../common/zod';
 import { publicTemplate, templateSelect } from '../catalog/catalog.controller';
@@ -64,6 +64,22 @@ export class AdminController {
       select: templateSelect,
     });
     return publicTemplate(updated);
+  }
+
+  /** Remove um template do catálogo e desconecta/remove instalações vinculadas. */
+  @Delete('templates/:id')
+  @HttpCode(200)
+  async removeTemplate(@Param('id', ParseUUIDPipe) id: string) {
+    const t = await prisma.template.findUnique({ where: { id }, select: { id: true, transport: true } });
+    if (!t) throw new NotFoundException('Template não encontrado');
+    if (t.transport === 'builtin') throw new BadRequestException('Tools oficiais do Plugway não podem ser excluídas');
+    const insts = await prisma.installation.findMany({ where: { templateId: id }, select: { id: true, transport: true } });
+    await Promise.all(insts.map((i) => (i.transport === 'stdio' ? stopStdio(i.id) : remotePool.drop(i.id))));
+    await prisma.$transaction([
+      prisma.installation.deleteMany({ where: { templateId: id } }),
+      prisma.template.delete({ where: { id } }),
+    ]);
+    return { ok: true, removedInstallations: insts.length };
   }
 
   @Get('users')
