@@ -11,13 +11,21 @@ import { Input } from '@/components/ui/input';
 import { Skeleton } from '@/components/ui/skeleton';
 import { ApiError, api, errorMessage } from '@/lib/api';
 import { fetchMe } from '@/lib/auth';
-import type { GrantScopeMap, InstallationStatus, ToolSummary } from '@/lib/types';
+import type { EndpointScopeSummary, GrantScopeMap, InstallationStatus, ToolSummary, Transport } from '@/lib/types';
 
 type Request = {
   clientName: string;
   redirectHost: string;
   scopes: string[];
-  installations: { id: string; slug: string; name: string; status: InstallationStatus; tools?: ToolSummary[] }[];
+  installations: {
+    id: string;
+    slug: string;
+    name: string;
+    transport?: Transport;
+    status: InstallationStatus;
+    tools?: ToolSummary[];
+    endpoints?: EndpointScopeSummary[];
+  }[];
 };
 
 function Consent() {
@@ -39,7 +47,9 @@ function Consent() {
         setReq(r);
         setName(r.clientName);
         const initial: GrantScopeMap = {};
-        for (const i of r.installations) if (i.status !== 'disabled') initial[i.id] = null;
+        for (const i of r.installations) {
+          if (i.status !== 'disabled') initial[i.id] = { allowedTools: null, allowedEndpoints: null };
+        }
         setScope(initial);
       } catch (err) {
         setError(err instanceof ApiError && err.status === 404 ? 'Este pedido de autorização expirou. Volte ao seu cliente e conecte de novo.' : errorMessage(err));
@@ -50,7 +60,11 @@ function Consent() {
   async function decide(kind: 'approve' | 'deny') {
     setBusy(kind);
     try {
-      const installations = Object.entries(scope).map(([installationId, allowedTools]) => ({ installationId, allowedTools }));
+      const installations = Object.entries(scope).map(([installationId, entry]) => ({
+        installationId,
+        allowedTools: entry.allowedTools,
+        allowedEndpoints: entry.allowedEndpoints,
+      }));
       const res = await api.post<{ redirectUrl: string }>(
         `/oauth/requests/${encodeURIComponent(id)}/${kind}`,
         kind === 'approve' ? { installations, name } : {},
@@ -72,11 +86,11 @@ function Consent() {
           <span className="text-[var(--accent)]">{req.clientName}</span> quer acessar seus MCPs
         </h1>
         <p className="mt-1.5 text-[13.5px] text-[var(--muted)]">
-          Depois de autorizar, você volta para <strong className="code-block text-[var(--title)]">{req.redirectHost}</strong>. O cliente só vê os MCPs e tools marcados abaixo.
+          Depois de autorizar, você volta para <strong className="code-block text-[var(--title)]">{req.redirectHost}</strong>. O cliente só vê os MCPs, tools e endpoints REST marcados abaixo.
         </p>
       </div>
       <div className="grid gap-2">
-        <p className="text-[13px] font-medium text-[var(--title)]">MCPs e tools liberados</p>
+        <p className="text-[13px] font-medium text-[var(--title)]">MCPs, tools e endpoints REST liberados</p>
         <McpPicker items={req.installations} value={scope} onChange={setScope} />
       </div>
       <FormField id="cname" label="Nome desta conexão" hint="Aparece em Credenciais. Você pode revogar quando quiser.">

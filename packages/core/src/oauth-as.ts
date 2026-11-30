@@ -24,6 +24,8 @@ export interface GrantInstallationScope {
   installationId: string;
   /** null = todas as tools; array = apenas as tools listadas. */
   allowedTools: string[] | null;
+  /** null = todos os endpoints REST da instalação; array = apenas os IDs listados (builtin). */
+  allowedEndpoints?: string[] | null;
 }
 
 export interface IssuedCode extends PendingAuthorization {

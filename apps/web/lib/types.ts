@@ -122,8 +122,24 @@ export interface ToolSummary {
   readOnly?: boolean;
 }
 
-/** Mapa installationId -> null (todas as tools) ou lista de nomes de tools liberadas. */
-export type GrantScopeMap = Record<string, string[] | null>;
+export interface EndpointScopeSummary {
+  id: string;
+  slug: string;
+  name: string;
+  method: HttpMethod;
+  url: string;
+  enabled: boolean;
+}
+
+export interface GrantScopeEntry {
+  /** null = todas as tools; array = apenas as tools listadas. */
+  allowedTools: string[] | null;
+  /** null = todos os endpoints REST da instalação; array = apenas os IDs listados (builtin). */
+  allowedEndpoints: string[] | null;
+}
+
+/** Mapa installationId -> escopo de tools e endpoints REST liberados. */
+export type GrantScopeMap = Record<string, GrantScopeEntry>;
 
 export interface InstallationSummary {
   id: string;
@@ -137,6 +153,7 @@ export interface InstallationSummary {
   template: Pick<Template, 'id' | 'name' | 'slug' | 'transport' | 'runtime' | 'packageRef' | 'status'> | null;
   toolCount: number;
   tools?: ToolSummary[];
+  endpoints?: EndpointScopeSummary[];
   toolsRefreshedAt: string | null;
   createdAt: string;
   updatedAt: string;
@@ -174,9 +191,13 @@ export interface Grant {
     id: string;
     slug: string;
     name: string;
+    transport?: Transport;
     status: InstallationStatus;
     toolCount?: number;
     allowedTools?: string[] | null;
+    endpointCount?: number;
+    allowedEndpoints?: string[] | null;
+    allowedEndpointSlugs?: string[] | null;
   }[];
 }
 

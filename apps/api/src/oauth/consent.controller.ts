@@ -3,6 +3,7 @@ import { z } from 'zod';
 import {
   OAUTH_CODE_TTL_SEC,
   buildRedirect,
+  configuredEndpointIds,
   oauthCodeKey,
   oauthRequestKey,
   prisma,
@@ -47,17 +48,31 @@ export class ConsentController {
     const req = await this.pending(id);
     const installations = await prisma.installation.findMany({
       where: { userId: user.id },
-      select: { id: true, slug: true, name: true, status: true, transport: true, toolCache: { select: { tools: true } } },
+      select: { id: true, slug: true, name: true, status: true, transport: true, config: true, toolCache: { select: { tools: true } } },
       orderBy: { name: 'asc' },
     });
+    const hasBuiltin = installations.some((i) => i.transport === 'builtin');
+    const userEndpoints = hasBuiltin
+      ? await prisma.restEndpoint.findMany({
+          where: { userId: user.id },
+          select: { id: true, slug: true, name: true, method: true, url: true, enabled: true },
+          orderBy: [{ enabled: 'desc' }, { slug: 'asc' }],
+        })
+      : [];
     return {
       clientName: req.clientName ?? 'Cliente MCP',
       redirectHost: new URL(req.redirectUri).host,
       scopes: req.scopes,
-      installations: installations.map(({ toolCache, ...i }) => ({
-        ...i,
-        tools: summarizeTools(toolCache?.tools),
-      })),
+      installations: installations.map(({ toolCache, config, ...i }) => {
+        const instEndpointIds = i.transport === 'builtin' ? configuredEndpointIds({ config }) : null;
+        return {
+          ...i,
+          tools: summarizeTools(toolCache?.tools),
+          ...(i.transport === 'builtin'
+            ? { endpoints: instEndpointIds ? userEndpoints.filter((e) => instEndpointIds.includes(e.id)) : userEndpoints }
+            : {}),
+        };
+      }),
     };
   }
 

@@ -1,6 +1,6 @@
 import { BadRequestException, Body, Controller, Delete, Get, HttpCode, NotFoundException, Param, ParseUUIDPipe, Patch, Post } from '@nestjs/common';
 import { z } from 'zod';
-import { newAccessToken, Prisma, prisma, type GrantInstallationScope, type User } from '@plugway/core';
+import { configuredEndpointIds, newAccessToken, Prisma, prisma, type GrantInstallationScope, type User } from '@plugway/core';
 import { CurrentUser } from '../common/session';
 import { ZodPipe } from '../common/zod';
 
@@ -8,6 +8,8 @@ export const grantScopeItemSchema = z.object({
   installationId: z.string().uuid(),
   /** null = todas as tools; array = apenas as tools especificadas. */
   allowedTools: z.array(z.string().trim().min(1).max(200)).max(2000).nullable().optional(),
+  /** null = todos os endpoints REST da instalação; array = apenas os IDs listados (builtin). */
+  allowedEndpoints: z.array(z.string().uuid()).max(500).nullable().optional(),
 });
 
 const createSchema = z.object({
@@ -30,7 +32,9 @@ export const grantInclude = {
           id: true,
           slug: true,
           name: true,
+          transport: true,
           status: true,
+          config: true,
           toolCache: { select: { tools: true } },
         },
       },
@@ -39,8 +43,14 @@ export const grantInclude = {
   oauthClient: { select: { clientId: true, metadata: true } },
 } satisfies Prisma.AccessGrantInclude;
 
-export function publicGrant(g: Prisma.AccessGrantGetPayload<{ include: typeof grantInclude }>) {
+type EndpointMeta = { id: string; slug: string; enabled: boolean };
+
+export function publicGrant(
+  g: Prisma.AccessGrantGetPayload<{ include: typeof grantInclude }>,
+  userEndpoints: EndpointMeta[] = [],
+) {
   const meta = g.oauthClient?.metadata as { client_name?: string; client_uri?: string } | undefined;
+  const slugById = new Map(userEndpoints.map((e) => [e.id, e.slug]));
   return {
     id: g.id,
     type: g.type,
@@ -56,13 +66,33 @@ export function publicGrant(g: Prisma.AccessGrantGetPayload<{ include: typeof gr
       const allowedTools = Array.isArray(row.allowedTools)
         ? (row.allowedTools as unknown[]).filter((t): t is string => typeof t === 'string')
         : null;
+      const isBuiltin = row.installation.transport === 'builtin';
+      const allowedEndpoints =
+        isBuiltin && Array.isArray(row.allowedEndpoints)
+          ? (row.allowedEndpoints as unknown[]).filter((id): id is string => typeof id === 'string')
+          : null;
+      let endpointCount: number | undefined;
+      if (isBuiltin) {
+        const instIds = configuredEndpointIds(row.installation);
+        endpointCount = instIds
+          ? userEndpoints.filter((e) => e.enabled && instIds.includes(e.id)).length
+          : userEndpoints.filter((e) => e.enabled).length;
+      }
       return {
         id: row.installation.id,
         slug: row.installation.slug,
         name: row.installation.name,
+        transport: row.installation.transport,
         status: row.installation.status,
         toolCount: cached.length,
         allowedTools,
+        ...(isBuiltin
+          ? {
+              endpointCount,
+              allowedEndpoints,
+              allowedEndpointSlugs: allowedEndpoints ? allowedEndpoints.map((id) => slugById.get(id)).filter((s): s is string => Boolean(s)) : null,
+            }
+          : {}),
       };
     }),
   };
@@ -85,22 +115,42 @@ export async function normalizeGrantScopes(
     ? input.installations.map((s) => ({
         installationId: s.installationId,
         allowedTools: s.allowedTools == null ? null : [...new Set(s.allowedTools)],
+        allowedEndpoints: s.allowedEndpoints == null ? null : [...new Set(s.allowedEndpoints)],
       }))
-    : (input.installationIds ?? []).map((installationId) => ({ installationId, allowedTools: null }));
+    : (input.installationIds ?? []).map((installationId) => ({ installationId, allowedTools: null, allowedEndpoints: null }));
 
   const byId = new Map<string, GrantInstallationScope>();
   for (const s of raw) byId.set(s.installationId, s);
   const uniqueIds = [...byId.keys()];
   if (uniqueIds.length) await assertOwnInstallations(userId, uniqueIds);
+
+  const allEndpointIds = [...new Set([...byId.values()].flatMap((s) => s.allowedEndpoints ?? []))];
+  if (allEndpointIds.length) {
+    const epCount = await prisma.restEndpoint.count({ where: { userId, id: { in: allEndpointIds } } });
+    if (epCount !== allEndpointIds.length) {
+      throw new BadRequestException({ message: 'Endpoint REST inválido', fields: { installations: 'Endpoint REST inválido' } });
+    }
+  }
   return [...byId.values()];
 }
 
 @Controller('grants')
 export class GrantsController {
+  private async userEndpoints(userId: string): Promise<EndpointMeta[]> {
+    return prisma.restEndpoint.findMany({
+      where: { userId },
+      select: { id: true, slug: true, enabled: true },
+      orderBy: { slug: 'asc' },
+    });
+  }
+
   @Get()
   async list(@CurrentUser() user: User) {
-    const rows = await prisma.accessGrant.findMany({ where: { userId: user.id }, include: grantInclude, orderBy: { createdAt: 'desc' } });
-    return rows.map(publicGrant);
+    const [rows, endpoints] = await Promise.all([
+      prisma.accessGrant.findMany({ where: { userId: user.id }, include: grantInclude, orderBy: { createdAt: 'desc' } }),
+      this.userEndpoints(user.id),
+    ]);
+    return rows.map((r) => publicGrant(r, endpoints));
   }
 
   /** CU-10: o token aparece uma única vez nesta resposta. */
@@ -108,24 +158,28 @@ export class GrantsController {
   async create(@CurrentUser() user: User, @Body(new ZodPipe(createSchema)) body: z.infer<typeof createSchema>) {
     const scopes = await normalizeGrantScopes(user.id, body);
     const { token, hash, display } = newAccessToken('token');
-    const g = await prisma.accessGrant.create({
-      data: {
-        userId: user.id,
-        type: 'token',
-        name: body.name,
-        tokenPrefix: display,
-        tokenHash: hash,
-        expiresAt: body.expiresInDays ? new Date(Date.now() + body.expiresInDays * 86400_000) : null,
-        installations: {
-          create: scopes.map((s) => ({
-            installationId: s.installationId,
-            allowedTools: s.allowedTools == null ? Prisma.DbNull : s.allowedTools,
-          })),
+    const [g, endpoints] = await Promise.all([
+      prisma.accessGrant.create({
+        data: {
+          userId: user.id,
+          type: 'token',
+          name: body.name,
+          tokenPrefix: display,
+          tokenHash: hash,
+          expiresAt: body.expiresInDays ? new Date(Date.now() + body.expiresInDays * 86400_000) : null,
+          installations: {
+            create: scopes.map((s) => ({
+              installationId: s.installationId,
+              allowedTools: s.allowedTools == null ? Prisma.DbNull : s.allowedTools,
+              allowedEndpoints: s.allowedEndpoints == null ? Prisma.DbNull : s.allowedEndpoints,
+            })),
+          },
         },
-      },
-      include: grantInclude,
-    });
-    return { grant: publicGrant(g), token };
+        include: grantInclude,
+      }),
+      this.userEndpoints(user.id),
+    ]);
+    return { grant: publicGrant(g, endpoints), token };
   }
 
   @Patch(':id')
@@ -138,22 +192,26 @@ export class GrantsController {
     if (!g) throw new NotFoundException('Credencial não encontrada');
     const hasScope = body.installations !== undefined || body.installationIds !== undefined;
     const scopes = hasScope ? await normalizeGrantScopes(user.id, body) : undefined;
-    const updated = await prisma.$transaction(async (tx) => {
-      if (scopes) {
-        await tx.accessGrantInstallation.deleteMany({ where: { grantId: id } });
-        if (scopes.length) {
-          await tx.accessGrantInstallation.createMany({
-            data: scopes.map((s) => ({
-              grantId: id,
-              installationId: s.installationId,
-              allowedTools: s.allowedTools == null ? Prisma.DbNull : s.allowedTools,
-            })),
-          });
+    const [updated, endpoints] = await Promise.all([
+      prisma.$transaction(async (tx) => {
+        if (scopes) {
+          await tx.accessGrantInstallation.deleteMany({ where: { grantId: id } });
+          if (scopes.length) {
+            await tx.accessGrantInstallation.createMany({
+              data: scopes.map((s) => ({
+                grantId: id,
+                installationId: s.installationId,
+                allowedTools: s.allowedTools == null ? Prisma.DbNull : s.allowedTools,
+                allowedEndpoints: s.allowedEndpoints == null ? Prisma.DbNull : s.allowedEndpoints,
+              })),
+            });
+          }
         }
-      }
-      return tx.accessGrant.update({ where: { id }, data: { name: body.name }, include: grantInclude });
-    });
-    return publicGrant(updated);
+        return tx.accessGrant.update({ where: { id }, data: { name: body.name }, include: grantInclude });
+      }),
+      this.userEndpoints(user.id),
+    ]);
+    return publicGrant(updated, endpoints);
   }
 
   @Delete(':id')

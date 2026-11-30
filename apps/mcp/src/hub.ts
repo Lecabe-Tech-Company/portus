@@ -5,6 +5,7 @@ import { z } from 'zod';
 import {
   CALL_TIMEOUT_MS,
   NeedsAuthError,
+  builtinToolsFor,
   callUpstreamTool,
   countTokens,
   resultText,
@@ -35,6 +36,8 @@ export interface ScopeEntry {
   tools: CachedTool[];
   /** null = todas as tools liberadas; array = apenas as tools listadas. */
   allowedTools: string[] | null;
+  /** null = todos os endpoints REST da instalação; array = apenas os IDs listados (builtin). */
+  allowedEndpoints: string[] | null;
 }
 
 export function parseAllowedTools(raw: unknown): string[] | null {
@@ -59,10 +62,15 @@ async function scope(grantId: string): Promise<ScopeEntry[]> {
     where: { grantId },
     include: { installation: { include: { toolCache: true, template: { select: { description: true } } } } },
   });
-  return rows
-    .map(({ installation: i, allowedTools: rawAllowed }) => {
+  const entries = await Promise.all(
+    rows.map(async ({ installation: i, allowedTools: rawAllowed, allowedEndpoints: rawEndpoints }) => {
       const allowedTools = parseAllowedTools(rawAllowed);
-      const cached = (i.toolCache?.tools as CachedTool[] | undefined) ?? [];
+      const allowedEndpoints = i.transport === 'builtin' ? parseAllowedTools(rawEndpoints) : null;
+      // Quando a credencial restringe endpoints REST, monta as descrições/instruções só com os liberados (sem vazar slugs bloqueados).
+      const cached =
+        i.transport === 'builtin' && allowedEndpoints !== null
+          ? await builtinToolsFor(i, allowedEndpoints)
+          : ((i.toolCache?.tools as CachedTool[] | undefined) ?? []);
       return {
         id: i.id,
         slug: i.slug,
@@ -72,9 +80,11 @@ async function scope(grantId: string): Promise<ScopeEntry[]> {
         description: i.template?.description ?? '',
         tools: filterAllowedTools(cached, allowedTools),
         allowedTools,
+        allowedEndpoints,
       };
-    })
-    .sort((a, b) => a.slug.localeCompare(b.slug));
+    }),
+  );
+  return entries.sort((a, b) => a.slug.localeCompare(b.slug));
 }
 
 function summary(text: string | undefined, max = 160) {
@@ -351,7 +361,9 @@ export function buildHubServer(ctx: { grantId: string; userId: string }) {
         });
         // Tool final de gateway aninhado: roteia pelo call_mcp_tool do upstream (mesma credencial).
         const target = entry.tools.find((t) => t.name === tool);
-        const upstream = target?.via === 'gateway' ? callUpstreamTool(inst, 'call_mcp_tool', { tool, arguments: args }) : callUpstreamTool(inst, tool, args, builtinSignal);
+        const upstream = target?.via === 'gateway'
+          ? callUpstreamTool(inst, 'call_mcp_tool', { tool, arguments: args })
+          : callUpstreamTool(inst, tool, args, builtinSignal, entry.allowedEndpoints);
         const result = await Promise.race([upstream, timeout]).finally(() => clearTimeout(timer));
         const outText = resultText(result);
         const resolvedEndpoint = inst.transport === 'builtin' ? result._meta?.['plugway/endpoint'] : undefined;

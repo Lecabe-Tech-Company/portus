@@ -15,6 +15,7 @@ const root = path.resolve(__dirname, '..');
 const source = path.join(root, 'packages/core/prisma');
 const latest = '20261130024000_account_token_total';
 const policyMigration = '20261130033000_rest_response_policy';
+const grantEndpointsMigration = '20261130040000_grant_allowed_endpoints';
 const previous = ['20261127041227_init', '20261127210000_call_tokens', '20261130000000_rest_endpoints'];
 
 test('B17/T59 migration of populated legacy schema and repeat deploy', { timeout: 120000 }, async () => {
@@ -52,6 +53,8 @@ test('B17/T59 migration of populated legacy schema and repeat deploy', { timeout
     deploy();
     assert.equal((await db.restEndpoint.findUniqueOrThrow({ where: { userId_slug: { userId: user.id, slug: 'legacy' } } })).responsePolicy, 'metadata_only');
     assert.equal((await db.restEndpoint.findUniqueOrThrow({ where: { userId_slug: { userId: user.id, slug: 'legacy' } } })).headers, 'fixture-ciphertext-placeholder');
+    copy(grantEndpointsMigration);
+    deploy();
     deploy();
     total = await db.accountTokenTotal.findUniqueOrThrow({ where: { userId: user.id } });
     assert.equal(total.inputTokens, 3n);

@@ -1,23 +1,29 @@
 'use client';
 
 import { useMemo, useState } from 'react';
-import { ChevronDown, ChevronRight, Search, Wrench } from 'lucide-react';
+import { ChevronDown, ChevronRight, Search, Webhook, Wrench } from 'lucide-react';
 import { Badge } from '@/components/ui/badge';
 import { Checkbox } from '@/components/ui/checkbox';
-import { InstallationStatusBadge } from '@/components/status';
+import { HttpMethodBadge, InstallationStatusBadge } from '@/components/status';
 import { cn } from '@/lib/utils';
-import type { GrantScopeMap, InstallationStatus, ToolSummary } from '@/lib/types';
+import type { EndpointScopeSummary, GrantScopeEntry, GrantScopeMap, InstallationStatus, ToolSummary, Transport } from '@/lib/types';
 
 type Item = {
   id: string;
   slug: string;
   name: string;
+  transport?: Transport;
   status: InstallationStatus;
   tools?: ToolSummary[];
+  endpoints?: EndpointScopeSummary[];
 };
+
+type ExpandedTab = 'tools' | 'endpoints' | null;
 
 /** A partir de quantos itens a busca aparece. */
 const SEARCH_FROM = 6;
+
+const DEFAULT_SCOPE: GrantScopeEntry = { allowedTools: null, allowedEndpoints: null };
 
 function ToolScopePanel({
   tools,
@@ -40,7 +46,6 @@ function ToolScopePanel({
   }, [tools, q]);
 
   function toggleTool(toolName: string, checked: boolean) {
-    // Se estava em "Todas" (null) e o usuário desmarca uma tool, muda para lista explícita sem aquela tool.
     const base = allowedTools === null ? new Set(allNames) : new Set(allowedTools);
     if (checked) base.add(toolName);
     else base.delete(toolName);
@@ -51,10 +56,7 @@ function ToolScopePanel({
     <div className="border-t border-[var(--border)] bg-[var(--surface-footer)] px-4 py-3">
       <div className="flex flex-wrap items-center justify-between gap-2 pb-2.5">
         <label className="flex cursor-pointer items-center gap-2 text-[12.5px] font-medium text-[var(--title)]">
-          <Checkbox
-            checked={allowedTools === null}
-            onCheckedChange={(v) => onChange(v ? null : [...allNames])}
-          />
+          <Checkbox checked={allowedTools === null} onCheckedChange={(v) => onChange(v ? null : [...allNames])} />
           Liberar todas as tools (inclusive futuras)
         </label>
         <div className="flex flex-wrap items-center gap-1.5 text-[11.5px]">
@@ -110,35 +112,133 @@ function ToolScopePanel({
           return (
             <li key={t.name}>
               <label className="flex cursor-pointer items-start gap-2.5 px-3 py-2 hover:bg-[var(--surface-muted)]">
-                <Checkbox
-                  className="mt-0.5"
-                  checked={checked}
-                  onCheckedChange={(v) => toggleTool(t.name, Boolean(v))}
-                />
+                <Checkbox className="mt-0.5" checked={checked} onCheckedChange={(v) => toggleTool(t.name, Boolean(v))} />
                 <span className="min-w-0 flex-1">
                   <span className="flex flex-wrap items-center gap-1.5">
                     <span className="code-block text-[12px] font-medium text-[var(--title)]">{t.name}</span>
                     {t.readOnly && <Badge variant="positive">leitura</Badge>}
                   </span>
-                  {t.description && (
-                    <span className="block truncate text-[11.5px] text-[var(--muted)]">{t.description}</span>
-                  )}
+                  {t.description && <span className="block truncate text-[11.5px] text-[var(--muted)]">{t.description}</span>}
                 </span>
               </label>
             </li>
           );
         })}
-        {!filtered.length && (
-          <li className="px-3 py-4 text-center text-[12px] text-[var(--muted)]">Nenhuma tool encontrada para “{q}”.</li>
-        )}
+        {!filtered.length && <li className="px-3 py-4 text-center text-[12px] text-[var(--muted)]">Nenhuma tool encontrada para “{q}”.</li>}
+      </ul>
+    </div>
+  );
+}
+
+function EndpointScopePanel({
+  endpoints,
+  allowedEndpoints,
+  onChange,
+}: {
+  endpoints: EndpointScopeSummary[];
+  allowedEndpoints: string[] | null;
+  onChange: (next: string[] | null) => void;
+}) {
+  const [q, setQ] = useState('');
+  const allIds = useMemo(() => endpoints.map((e) => e.id), [endpoints]);
+  const getIds = useMemo(() => endpoints.filter((e) => e.method === 'GET' && e.enabled).map((e) => e.id), [endpoints]);
+  const selectedSet = useMemo(() => new Set(allowedEndpoints ?? allIds), [allowedEndpoints, allIds]);
+
+  const filtered = useMemo(() => {
+    const term = q.trim().toLowerCase();
+    if (!term) return endpoints;
+    return endpoints.filter((e) => `${e.name} ${e.slug} ${e.method} ${e.url}`.toLowerCase().includes(term));
+  }, [endpoints, q]);
+
+  function toggleEndpoint(id: string, checked: boolean) {
+    const base = allowedEndpoints === null ? new Set(allIds) : new Set(allowedEndpoints);
+    if (checked) base.add(id);
+    else base.delete(id);
+    onChange([...base]);
+  }
+
+  return (
+    <div className="border-t border-[var(--border)] bg-[var(--surface-footer)] px-4 py-3">
+      <div className="flex flex-wrap items-center justify-between gap-2 pb-2.5">
+        <label className="flex cursor-pointer items-center gap-2 text-[12.5px] font-medium text-[var(--title)]">
+          <Checkbox checked={allowedEndpoints === null} onCheckedChange={(v) => onChange(v ? null : [...allIds])} />
+          Liberar todos os endpoints REST (inclusive futuros)
+        </label>
+        <div className="flex flex-wrap items-center gap-1.5 text-[11.5px]">
+          {getIds.length > 0 && (
+            <button
+              type="button"
+              onClick={() => onChange([...getIds])}
+              className="cursor-pointer rounded border border-[var(--border)] bg-white px-2 py-0.5 font-medium text-[var(--text)] transition-colors hover:bg-[var(--surface-muted)]"
+            >
+              Só GET ({getIds.length})
+            </button>
+          )}
+          <button
+            type="button"
+            onClick={() => onChange([...allIds])}
+            className="cursor-pointer rounded border border-[var(--border)] bg-white px-2 py-0.5 font-medium text-[var(--text)] transition-colors hover:bg-[var(--surface-muted)]"
+          >
+            Marcar todos
+          </button>
+          <button
+            type="button"
+            onClick={() => onChange([])}
+            className="cursor-pointer rounded border border-[var(--border)] bg-white px-2 py-0.5 font-medium text-[var(--text)] transition-colors hover:bg-[var(--surface-muted)]"
+          >
+            Limpar
+          </button>
+        </div>
+      </div>
+
+      {endpoints.length >= SEARCH_FROM && (
+        <div className="relative mb-2">
+          <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-[var(--placeholder)]" aria-hidden="true" />
+          <input
+            type="search"
+            value={q}
+            onChange={(e) => setQ(e.target.value)}
+            placeholder="Filtrar endpoints por nome, slug, método ou URL"
+            aria-label="Filtrar endpoints REST"
+            className="h-8 w-full rounded-[var(--radius-control)] border border-[var(--border)] bg-white pl-8 pr-3 text-[12.5px] text-[var(--title)] placeholder:text-[var(--placeholder)] focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-[var(--focus-ring)]"
+          />
+        </div>
+      )}
+
+      {allowedEndpoints !== null && allowedEndpoints.length === 0 && (
+        <p className="mb-2 rounded border border-[var(--warning-border)] bg-[var(--warning-soft)] px-2.5 py-1.5 text-[12px] text-[var(--warning)]">
+          Nenhum endpoint REST marcado: esta credencial não enxergará nem poderá chamar nenhum endpoint REST.
+        </p>
+      )}
+
+      <ul className="max-h-64 divide-y divide-[var(--border)] overflow-y-auto rounded-[var(--radius-control)] border border-[var(--border)] bg-white">
+        {filtered.map((ep) => {
+          const checked = selectedSet.has(ep.id);
+          return (
+            <li key={ep.id}>
+              <label className="flex cursor-pointer items-start gap-2.5 px-3 py-2 hover:bg-[var(--surface-muted)]">
+                <Checkbox className="mt-0.5" checked={checked} onCheckedChange={(v) => toggleEndpoint(ep.id, Boolean(v))} />
+                <HttpMethodBadge method={ep.method} />
+                <span className="min-w-0 flex-1">
+                  <span className="flex flex-wrap items-center gap-1.5">
+                    <span className="text-[12.5px] font-medium text-[var(--title)]">{ep.name}</span>
+                    <span className="code-block text-[11px] text-[var(--muted)]">{ep.slug}</span>
+                    {!ep.enabled && <Badge variant="neutral">Desativado</Badge>}
+                  </span>
+                  <span className="code-block block truncate text-[11px] text-[var(--muted)]">{ep.url}</span>
+                </span>
+              </label>
+            </li>
+          );
+        })}
+        {!filtered.length && <li className="px-3 py-4 text-center text-[12px] text-[var(--muted)]">Nenhum endpoint encontrado para “{q}”.</li>}
       </ul>
     </div>
   );
 }
 
 /**
- * Escolha dos MCPs e tools liberados para uma credencial (o "toolkit" daquele agente).
- * `value`: mapa { [installationId]: null (todas as tools) | string[] (tools específicas) }.
+ * Escolha dos MCPs, tools e endpoints REST liberados para uma credencial (o "toolkit" daquele agente).
  * `fill`: ocupa a altura toda (página); sem ele, a lista rola dentro de uma caixa (consentimento OAuth).
  */
 export function McpPicker({
@@ -153,11 +253,11 @@ export function McpPicker({
   fill?: boolean;
 }) {
   const [q, setQ] = useState('');
-  const [expanded, setExpanded] = useState<Record<string, boolean>>(() => {
-    // Já abre expandidos os MCPs que possuem restrição específica de tools ao editar.
-    const init: Record<string, boolean> = {};
-    for (const [id, allowed] of Object.entries(value)) {
-      if (allowed !== null) init[id] = true;
+  const [expanded, setExpanded] = useState<Record<string, ExpandedTab>>(() => {
+    const init: Record<string, ExpandedTab> = {};
+    for (const [id, entry] of Object.entries(value)) {
+      if (entry.allowedEndpoints !== null) init[id] = 'endpoints';
+      else if (entry.allowedTools !== null) init[id] = 'tools';
     }
     return init;
   });
@@ -169,7 +269,8 @@ export function McpPicker({
       (i) =>
         i.name.toLowerCase().includes(term) ||
         i.slug.toLowerCase().includes(term) ||
-        (i.tools ?? []).some((t) => t.name.toLowerCase().includes(term)),
+        (i.tools ?? []).some((t) => t.name.toLowerCase().includes(term)) ||
+        (i.endpoints ?? []).some((e) => `${e.name} ${e.slug} ${e.url}`.toLowerCase().includes(term)),
     );
   }, [items, q]);
 
@@ -182,7 +283,7 @@ export function McpPicker({
   function toggleVisible(on: boolean) {
     const next: GrantScopeMap = { ...value };
     if (on) {
-      for (const id of visibleIds) if (!(id in next)) next[id] = null;
+      for (const id of visibleIds) if (!(id in next)) next[id] = { ...DEFAULT_SCOPE };
     } else {
       for (const id of visibleIds) delete next[id];
     }
@@ -191,13 +292,18 @@ export function McpPicker({
 
   function toggleInstallation(id: string, checked: boolean) {
     const next: GrantScopeMap = { ...value };
-    if (checked) next[id] = null;
+    if (checked) next[id] = { ...DEFAULT_SCOPE };
     else delete next[id];
     onChange(next);
   }
 
-  function setTools(id: string, allowed: string[] | null) {
-    onChange({ ...value, [id]: allowed });
+  function setEntry(id: string, patch: Partial<GrantScopeEntry>) {
+    const cur = value[id] ?? DEFAULT_SCOPE;
+    onChange({ ...value, [id]: { ...cur, ...patch } });
+  }
+
+  function togglePanel(id: string, tab: 'tools' | 'endpoints') {
+    setExpanded((prev) => ({ ...prev, [id]: prev[id] === tab ? null : tab }));
   }
 
   return (
@@ -209,7 +315,7 @@ export function McpPicker({
             type="search"
             value={q}
             onChange={(e) => setQ(e.target.value)}
-            placeholder="Buscar MCP por nome, slug ou tool"
+            placeholder="Buscar MCP por nome, slug, tool ou endpoint REST"
             aria-label="Buscar MCP"
             className="h-10 w-full bg-white pl-9 pr-3 text-[13px] text-[var(--title)] placeholder:text-[var(--placeholder)] focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-inset focus-visible:ring-[var(--focus-ring)]"
           />
@@ -225,54 +331,82 @@ export function McpPicker({
       <ul className={cn('divide-y divide-[var(--border)]', !fill && 'max-h-80 overflow-y-auto')}>
         {visible.map((i) => {
           const isSelected = i.id in value;
-          const allowedTools = isSelected ? value[i.id] : null;
+          const entry = isSelected ? value[i.id] : DEFAULT_SCOPE;
           const tools = i.tools ?? [];
+          const endpoints = i.endpoints ?? [];
           const hasTools = tools.length > 0;
-          const isOpen = Boolean(expanded[i.id]) && isSelected && hasTools;
-          const restricted = isSelected && allowedTools !== null;
+          const hasEndpoints = i.transport === 'builtin' && endpoints.length > 0;
+          const openTab = isSelected ? expanded[i.id] ?? null : null;
+          const toolsRestricted = isSelected && entry.allowedTools !== null;
+          const endpointsRestricted = isSelected && entry.allowedEndpoints !== null;
 
           return (
             <li key={i.id} className="bg-white">
-              <div className="flex flex-wrap items-center gap-2.5 px-3 py-2.5 hover:bg-[var(--surface-muted)]">
+              <div className="flex flex-wrap items-center gap-2 px-3 py-2.5 hover:bg-[var(--surface-muted)]">
                 <label className="flex min-w-0 flex-1 cursor-pointer items-center gap-3">
-                  <Checkbox
-                    checked={isSelected}
-                    onCheckedChange={(v) => toggleInstallation(i.id, Boolean(v))}
-                  />
+                  <Checkbox checked={isSelected} onCheckedChange={(v) => toggleInstallation(i.id, Boolean(v))} />
                   <span className="min-w-0 flex-1">
                     <span className="block truncate text-[13px] font-medium text-[var(--title)]">{i.name}</span>
                     <span className="code-block block truncate text-[11.5px] text-[var(--muted)]">{i.slug}</span>
                   </span>
                 </label>
 
+                {isSelected && hasEndpoints && (
+                  <button
+                    type="button"
+                    aria-expanded={openTab === 'endpoints'}
+                    onClick={() => togglePanel(i.id, 'endpoints')}
+                    className={cn(
+                      'inline-flex h-7 cursor-pointer items-center gap-1.5 rounded-md border px-2 text-[11.5px] font-medium transition-colors focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-[var(--focus-ring)]',
+                      endpointsRestricted
+                        ? entry.allowedEndpoints!.length === 0
+                          ? 'border-[var(--warning-border)] bg-[var(--warning-soft)] text-[var(--warning)]'
+                          : 'border-[var(--accent)]/40 bg-[var(--accent-soft)] text-[var(--accent-strong)]'
+                        : 'border-[var(--border)] bg-white text-[var(--text)] hover:bg-[var(--surface-muted)]',
+                    )}
+                  >
+                    <Webhook className="h-3 w-3" aria-hidden="true" />
+                    {endpointsRestricted ? `${entry.allowedEndpoints!.length} de ${endpoints.length} endpoints` : `Todos (${endpoints.length} endpoints)`}
+                    {openTab === 'endpoints' ? <ChevronDown className="h-3.5 w-3.5" aria-hidden="true" /> : <ChevronRight className="h-3.5 w-3.5" aria-hidden="true" />}
+                  </button>
+                )}
+
                 {isSelected && hasTools && (
                   <button
                     type="button"
-                    aria-expanded={isOpen}
-                    onClick={() => setExpanded((prev) => ({ ...prev, [i.id]: !prev[i.id] }))}
+                    aria-expanded={openTab === 'tools'}
+                    onClick={() => togglePanel(i.id, 'tools')}
                     className={cn(
                       'inline-flex h-7 cursor-pointer items-center gap-1.5 rounded-md border px-2 text-[11.5px] font-medium transition-colors focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-[var(--focus-ring)]',
-                      restricted
-                        ? allowedTools.length === 0
+                      toolsRestricted
+                        ? entry.allowedTools!.length === 0
                           ? 'border-[var(--warning-border)] bg-[var(--warning-soft)] text-[var(--warning)]'
                           : 'border-[var(--accent)]/40 bg-[var(--accent-soft)] text-[var(--accent-strong)]'
                         : 'border-[var(--border)] bg-white text-[var(--text)] hover:bg-[var(--surface-muted)]',
                     )}
                   >
                     <Wrench className="h-3 w-3" aria-hidden="true" />
-                    {restricted ? `${allowedTools.length} de ${tools.length} tools` : `Todas (${tools.length})`}
-                    {isOpen ? <ChevronDown className="h-3.5 w-3.5" aria-hidden="true" /> : <ChevronRight className="h-3.5 w-3.5" aria-hidden="true" />}
+                    {toolsRestricted ? `${entry.allowedTools!.length} de ${tools.length} tools` : `Todas (${tools.length})`}
+                    {openTab === 'tools' ? <ChevronDown className="h-3.5 w-3.5" aria-hidden="true" /> : <ChevronRight className="h-3.5 w-3.5" aria-hidden="true" />}
                   </button>
                 )}
 
                 <InstallationStatusBadge status={i.status} />
               </div>
 
-              {isOpen && (
+              {openTab === 'endpoints' && hasEndpoints && (
+                <EndpointScopePanel
+                  endpoints={endpoints}
+                  allowedEndpoints={entry.allowedEndpoints}
+                  onChange={(next) => setEntry(i.id, { allowedEndpoints: next })}
+                />
+              )}
+
+              {openTab === 'tools' && hasTools && (
                 <ToolScopePanel
                   tools={tools}
-                  allowedTools={allowedTools}
-                  onChange={(next) => setTools(i.id, next)}
+                  allowedTools={entry.allowedTools}
+                  onChange={(next) => setEntry(i.id, { allowedTools: next })}
                 />
               )}
             </li>
