@@ -8,3 +8,8 @@ export * from './upstream-oauth';
 export * from './oauth-as';
 export * from './tokens';
 export * from './rest';
+export {
+  createStoredValue, listStoredValues, getStoredValue, updateStoredValue, removeStoredValue,
+  canonicalStoredOrigin, StoredValueError,
+  type StoredValueErrorCode, type StoredValueMetadata, type CreateStoredValueInput, type UpdateStoredValueInput,
+} from './stored-values';
