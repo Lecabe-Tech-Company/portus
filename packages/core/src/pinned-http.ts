@@ -45,6 +45,9 @@ export async function pinnedHttpRequest(
   options.signal.throwIfAborted();
   const target = await resolve(url.toString());
   options.signal.throwIfAborted();
+  if (process.env.NODE_ENV === 'test' && process.env.PLUGWAY_TEST_DISPOSABLE === '1' && !target.local) {
+    throw new NetworkPolicyError('DESTINATION_DENIED', 'Teste permite somente socket loopback');
+  }
   assertCredentialTransport(url, options.sensitive, target.local);
   const hostname = url.hostname.replace(/^\[|\]$/g, '');
   const headers = new Headers(options.headers);
