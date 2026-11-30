@@ -38,6 +38,7 @@ model User {
   templates     Template[]     @relation("TemplateAuthor")
   reviewed      Template[]     @relation("TemplateReviewer")
   restEndpoints RestEndpoint[]
+  accountTokenTotal AccountTokenTotal?
 }
 
 model Session {
@@ -319,4 +320,12 @@ model RestEndpoint {
 
   @@unique([userId, slug])
   @@index([userId, enabled])
+}
+
+/// Acumulado de tokens independente da retenção de CallLog (RN-14).
+model AccountTokenTotal {
+  userId       String @id
+  user         User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+  inputTokens  BigInt @default(0)
+  outputTokens BigInt @default(0)
 }

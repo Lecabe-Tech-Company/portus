@@ -37,6 +37,19 @@ export class LogsController {
     return { items, nextBefore: rows.length > limit ? items[items.length - 1].createdAt : null };
   }
 
+  /** RN-14: total da conta, independente da retenção de logs e sem filtro de período. */
+  @Get('stats/tokens/total')
+  async tokenTotal(@CurrentUser() user: User) {
+    const total = await prisma.accountTokenTotal.findUnique({ where: { userId: user.id } });
+    const input = total?.inputTokens ?? BigInt(0);
+    const output = total?.outputTokens ?? BigInt(0);
+    return {
+      inputTokens: input.toString(),
+      outputTokens: output.toString(),
+      totalTokens: (input + output).toString(),
+    };
+  }
+
   /** Painel de uso: volume, erros, latência, tools e MCPs mais usados. */
   @Get('stats/usage')
   async usage(@CurrentUser() user: User, @Query('days') daysRaw?: string) {
