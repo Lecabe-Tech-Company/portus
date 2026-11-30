@@ -275,10 +275,10 @@ export function buildHubServer(ctx: { grantId: string; userId: string }) {
       const inputTokens = countTokens(inText);
       const entries = await scope(ctx.grantId);
       const entry = entries.find((e) => e.slug === mcp);
-      const loggedTool =
-        entry?.transport === 'builtin' && tool === 'call_api_endpoint' && typeof args.slug === 'string' && args.slug.trim()
-          ? `call_api_endpoint:${args.slug.trim().toLowerCase()}`
-          : tool;
+      // Do not persist agent-supplied slug/tool as an execution identifier for REST.
+      let loggedTool = entry?.transport === 'builtin'
+        ? (['list_api_endpoints', 'get_api_endpoint', 'call_api_endpoint'].includes(tool) ? tool : 'call_api_endpoint')
+        : tool;
 
       const log = (status: CallStatus, responseBytes: number, error?: string, outputTokens = 0) =>
         prisma.callLog
@@ -326,6 +326,8 @@ export function buildHubServer(ctx: { grantId: string; userId: string }) {
         const upstream = target?.via === 'gateway' ? callUpstreamTool(inst, 'call_mcp_tool', { tool, arguments: args }) : callUpstreamTool(inst, tool, args, builtinSignal);
         const result = await Promise.race([upstream, timeout]).finally(() => clearTimeout(timer));
         const outText = resultText(result);
+        const resolvedEndpoint = inst.transport === 'builtin' ? result._meta?.['plugway/endpoint'] : undefined;
+        if (typeof resolvedEndpoint === 'string') loggedTool = `call_api_endpoint:${resolvedEndpoint}`;
         const restCode = inst.transport === 'builtin' && typeof result._meta?.['plugway/error_code'] === 'string'
           ? result._meta['plugway/error_code'] : undefined;
         await log(restCode === 'REST_TIMEOUT' ? 'timeout' : result.isError ? 'tool_error' : 'ok', Buffer.byteLength(outText), restCode, countTokens(outText));
