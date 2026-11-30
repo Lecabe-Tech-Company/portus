@@ -162,7 +162,7 @@ export default function TokensPage() {
       <PageHeader title="Tokens" description="Quanto contexto transita entre o agente e os MCPs. Entrada = o que o agente envia; saída = o que ele recebe.">
         <select
           aria-label="Filtrar por MCP"
-          className="h-8 rounded-[var(--radius-control)] border border-[var(--border)] bg-white px-2 text-[13px]"
+          className="h-8 rounded-[var(--radius-control)] border border-[var(--border)] bg-[var(--surface)] px-2.5 text-[13px] text-[var(--title)]"
           value={mcp}
           onChange={(e) => setMcp(e.target.value)}
         >

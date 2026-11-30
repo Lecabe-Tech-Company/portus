@@ -1,172 +1,549 @@
 'use client';
 
 import Link from 'next/link';
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
+import {
+  Check,
+  Download,
+  Globe,
+  Package,
+  Plug,
+  Plus,
+  Search,
+  Trash2,
+  Upload,
+  Webhook,
+} from 'lucide-react';
 import { toast } from 'react-toastify';
-import { Globe, Package, Plug, Search, Webhook } from 'lucide-react';
 import { EmptyState, ErrorState } from '@/components/empty-state';
 import { PageHeader } from '@/components/page-header';
-import { INSTALLATION_STATUS_LABEL, InstallationStatusBadge } from '@/components/status';
-import { Button } from '@/components/ui/button';
+import {
+  INSTALLATION_STATUS_LABEL,
+  InstallationStatusBadge,
+  TRANSPORT_LABEL,
+} from '@/components/status';
+import { TemplateDialog } from '@/components/template-form';
+import { Badge, StatusBadge } from '@/components/ui/badge';
+import { Button, IconButton } from '@/components/ui/button';
+import { confirmAction } from '@/components/ui/confirm-dialog';
+import { DataTableSection } from '@/components/ui/data-table';
 import { Input } from '@/components/ui/input';
 import { Skeleton } from '@/components/ui/skeleton';
-import { relativeTime, useApi } from '@/lib/hooks';
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
+import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
+import { api, errorMessage } from '@/lib/api';
+import { useMe } from '@/lib/auth';
+import { formatDate, relativeTime, useApi } from '@/lib/hooks';
+import type { InstallationStatus, InstallationSummary, Template } from '@/lib/types';
 import { cn } from '@/lib/utils';
-import type { InstallationStatus, InstallationSummary } from '@/lib/types';
 
-/** Quantos cards entram por vez ao rolar. */
-const PAGE = 24;
-const FILTERS: (InstallationStatus | 'all')[] = ['all', 'ok', 'error', 'needs_auth', 'pending', 'disabled'];
+type TabKey = 'all' | 'installed' | 'available' | 'mine';
 
-function McpTile({ i }: { i: InstallationSummary }) {
-  const builtin = i.transport === 'builtin';
-  const Icon = builtin ? Webhook : i.transport === 'stdio' ? Package : Globe;
-  const failing = Boolean(i.lastError) && i.status !== 'ok';
+const STATUS_FILTERS: (InstallationStatus | 'all')[] = ['all', 'ok', 'error', 'needs_auth', 'pending', 'disabled'];
+const REVIEW_STATUS = {
+  pending: ['warning', 'Em revisão'],
+  approved: ['positive', 'Aprovado'],
+  rejected: ['destructive', 'Recusado'],
+} as const;
+
+const selectCls =
+  'h-8 rounded-[var(--radius-control)] border border-[var(--border)] bg-[var(--surface)] px-2.5 text-[12.5px] text-[var(--title)] outline-none focus-visible:border-[var(--accent)] focus-visible:ring-[3px] focus-visible:ring-[var(--focus-ring)]';
+
+function installedOf(installs: InstallationSummary[] | null | undefined, t: Template) {
+  return installs?.find((i) => i.template && (i.template.id === t.id || i.template.slug === t.slug)) ?? null;
+}
+
+function TransportIcon({ transport }: { transport: string }) {
+  const builtin = transport === 'builtin';
+  const Icon = builtin ? Webhook : transport === 'stdio' ? Package : Globe;
   return (
-    <Link
-      href={`/installations/${i.id}`}
-      className="flex h-full flex-col gap-3 rounded-[var(--radius-card)] border border-[var(--border)] bg-white p-4 transition-colors hover:border-[var(--accent)] focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-[var(--focus-ring)]"
+    <span
+      className={cn(
+        'grid size-8 shrink-0 place-items-center rounded-[var(--radius-control)]',
+        builtin ? 'bg-[var(--accent-soft)] text-[var(--accent)]' : 'bg-[var(--surface-warm)] text-[var(--title)]',
+      )}
     >
-      <div className="flex items-start gap-3">
-        <span
-          className={cn(
-            'grid h-9 w-9 shrink-0 place-items-center rounded-lg',
-            builtin ? 'bg-[var(--accent-soft)] text-[var(--accent-strong)]' : 'bg-[var(--surface-muted)] text-[var(--title)]',
-          )}
-        >
-          <Icon className="h-4 w-4" aria-hidden="true" strokeWidth={1.75} />
-        </span>
-        <span className="min-w-0 flex-1">
-          <span className="block truncate text-[14px] font-medium text-[var(--title)]">{i.name}</span>
-          <span className="code-block block truncate text-[11.5px] text-[var(--muted)]">{i.slug}</span>
-        </span>
-        <InstallationStatusBadge status={i.status} />
-      </div>
-      <p className={cn('line-clamp-2 min-h-10 text-[12.5px] leading-5', failing ? 'text-[var(--danger)]' : 'code-block break-all text-[var(--muted)]')}>
-        {failing ? i.lastError : builtin ? 'Tool do Plugway · Endpoints REST' : (i.template?.packageRef ?? i.url)}
-      </p>
-      <p className="mt-auto flex items-center justify-between text-[12px] text-[var(--muted)]">
-        <span className="tabular font-medium text-[var(--title)]">{i.toolCount} tools</span>
-        <span>atualizado {relativeTime(i.toolsRefreshedAt)}</span>
-      </p>
-    </Link>
+      <Icon className="h-4 w-4" aria-hidden="true" strokeWidth={1.75} />
+    </span>
   );
 }
 
-export default function InstallationsPage() {
-  const { data, error, loading, reload } = useApi<InstallationSummary[]>('/installations', { pollMs: 15000 });
-  const [q, setQ] = useState('');
-  const [status, setStatus] = useState<InstallationStatus | 'all'>('all');
-  const [shown, setShown] = useState(PAGE);
-  const sentinel = useRef<HTMLDivElement>(null);
+export default function ConnectorsPage() {
+  const me = useMe();
+  const installs = useApi<InstallationSummary[]>('/installations', { pollMs: 15000 });
+  const catalog = useApi<Template[]>('/catalog');
+  const mine = useApi<Template[]>('/templates/mine');
 
-  // Retorno do callback OAuth com erro (o provedor recusou ou o state expirou).
+  const [tab, setTab] = useState<TabKey>('all');
+  const [q, setQ] = useState('');
+  const [kind, setKind] = useState<'all' | 'builtin' | 'stdio' | 'remote'>('all');
+  const [statusFilter, setStatusFilter] = useState<InstallationStatus | 'all'>('all');
+  const [dialog, setDialog] = useState<{ base: Template | null } | null>(null);
+  const [deletingId, setDeletingId] = useState<string | null>(null);
+
+  const canDeleteTemplate = me.role === 'admin' && me.mfaEnabled;
+
   useEffect(() => {
     const p = new URLSearchParams(window.location.search);
     if (p.get('oauth') === 'error') {
       toast.error(`Não foi possível conectar: ${p.get('reason') ?? 'erro desconhecido'}`);
       window.history.replaceState(null, '', '/installations');
     }
+    const requestedTab = p.get('tab');
+    if (requestedTab === 'installed' || requestedTab === 'available' || requestedTab === 'mine') {
+      setTab(requestedTab);
+    }
   }, []);
 
-  const counts = useMemo(() => {
-    const c: Partial<Record<InstallationStatus, number>> = {};
-    for (const i of data ?? []) c[i.status] = (c[i.status] ?? 0) + 1;
-    return c;
-  }, [data]);
+  async function removeTemplate(t: Template) {
+    const desc =
+      t.installCount > 0
+        ? `Este conector será removido do catálogo e ${t.installCount} ${t.installCount === 1 ? 'instalação ativa será removida e desconectada' : 'instalações ativas serão removidas e desconectadas'}. Essa ação não pode ser desfeita.`
+        : 'Este conector será removido permanentemente do catálogo. Essa ação não pode ser desfeita.';
+    const ok = await confirmAction({
+      title: `Excluir ${t.name}?`,
+      description: desc,
+      destructive: true,
+      confirmLabel: 'Excluir',
+    });
+    if (!ok) return;
+    setDeletingId(t.id);
+    try {
+      await api.del(`/admin/templates/${t.id}`);
+      toast.success('Conector excluído do catálogo.');
+      await Promise.all([catalog.reload(), mine.reload(), installs.reload()]);
+    } catch (err) {
+      toast.error(errorMessage(err));
+    }
+    setDeletingId(null);
+  }
 
-  const filtered = useMemo(() => {
+  const catalogWithInstall = useMemo(
+    () => (catalog.data ?? []).map((t) => ({ t, installed: installedOf(installs.data, t) })),
+    [catalog.data, installs.data],
+  );
+
+  const installedList = installs.data ?? [];
+  const availableCount = useMemo(
+    () => catalogWithInstall.filter((x) => !x.installed).length,
+    [catalogWithInstall],
+  );
+
+  const filteredCatalog = useMemo(() => {
     const term = q.trim().toLowerCase();
-    return (data ?? []).filter(
-      (i) =>
-        (status === 'all' || i.status === status) &&
-        (!term || `${i.name} ${i.slug} ${i.template?.packageRef ?? ''} ${i.url ?? ''}`.toLowerCase().includes(term)),
-    );
-  }, [data, q, status]);
+    return catalogWithInstall.filter(({ t, installed }) => {
+      if (tab === 'available' && installed) return false;
+      if (kind === 'builtin' && t.transport !== 'builtin') return false;
+      if (kind === 'stdio' && t.transport !== 'stdio') return false;
+      if (kind === 'remote' && t.transport !== 'http' && t.transport !== 'sse') return false;
+      if (!term) return true;
+      return `${t.name} ${t.slug} ${t.description} ${t.packageRef ?? ''} ${t.url ?? ''}`.toLowerCase().includes(term);
+    });
+  }, [catalogWithInstall, tab, kind, q]);
 
-  useEffect(() => setShown(PAGE), [q, status]);
+  const statusCounts = useMemo(() => {
+    const c: Partial<Record<InstallationStatus, number>> = {};
+    for (const i of installedList) c[i.status] = (c[i.status] ?? 0) + 1;
+    return c;
+  }, [installedList]);
 
-  // Infinite scroll: mais cards quando o fim da grade se aproxima da tela.
-  const hasMore = shown < filtered.length;
-  useEffect(() => {
-    const el = sentinel.current;
-    if (!el || !hasMore) return;
-    const io = new IntersectionObserver((entries) => {
-      if (entries[0]?.isIntersecting) setShown((n) => n + PAGE);
-    }, { rootMargin: '400px' });
-    io.observe(el);
-    return () => io.disconnect();
-  }, [hasMore, shown]);
+  const filteredInstalled = useMemo(() => {
+    const term = q.trim().toLowerCase();
+    return installedList.filter((i) => {
+      if (statusFilter !== 'all' && i.status !== statusFilter) return false;
+      if (!term) return true;
+      return `${i.name} ${i.slug} ${i.template?.packageRef ?? ''} ${i.url ?? ''}`.toLowerCase().includes(term);
+    });
+  }, [installedList, statusFilter, q]);
+
+  const loading = catalog.loading || installs.loading;
+  const error = catalog.error ?? installs.error;
 
   return (
     <>
       <PageHeader
-        title="Meus MCPs"
-        description="Cada MCP instalado aparece para o agente pelo seu slug, dentro de list_mcp_tools."
-        action={{ label: 'Instalar MCP', href: '/installations/new' }}
-      />
-      {error && <ErrorState message={error} onRetry={reload} />}
-      {loading && (
-        <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3 2xl:grid-cols-4">
-          {Array.from({ length: 6 }, (_, k) => (
-            <Skeleton key={k} className="h-36" />
-          ))}
-        </div>
-      )}
-      {data && !data.length && (
-        <EmptyState
-          icon={Plug}
-          title="Nenhum MCP ainda"
-          description="Instale do catálogo ou conecte um MCP remoto por URL."
-          action={
-            <Button asChild>
-              <Link href="/installations/new">Instalar o primeiro</Link>
-            </Button>
-          }
+        title="Conectores"
+        description="Explore o catálogo de conectores, gerencie os já instalados e conecte servidores remotos por URL."
+      >
+        <Button variant="outline" onClick={() => setDialog({ base: null })}>
+          <Upload className="h-3.5 w-3.5" /> Publicar no Catálogo
+        </Button>
+        <Button asChild>
+          <Link href="/installations/remote">
+            <Plus className="h-3.5 w-3.5" /> Conector Personalizado
+          </Link>
+        </Button>
+      </PageHeader>
+
+      {error && (
+        <ErrorState
+          message={error}
+          onRetry={() => {
+            void catalog.reload();
+            void installs.reload();
+          }}
         />
       )}
-      {data && data.length > 0 && (
-        <>
-          <div className="mb-4 flex flex-wrap items-center gap-2">
-            <div className="relative w-full sm:w-64">
-              <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-[var(--placeholder)]" aria-hidden="true" />
-              <Input type="search" aria-label="Buscar MCP" placeholder="Buscar por nome, slug ou pacote" className="pl-8" value={q} onChange={(e) => setQ(e.target.value)} />
+
+      <Tabs value={tab} onValueChange={(v) => setTab(v as TabKey)}>
+        <div className="mb-5 flex flex-wrap items-center justify-between gap-3">
+          <TabsList>
+            <TabsTrigger value="all">Catálogo ({catalogWithInstall.length})</TabsTrigger>
+            <TabsTrigger value="installed">Instalados ({installedList.length})</TabsTrigger>
+            <TabsTrigger value="available">Não instalados ({availableCount})</TabsTrigger>
+            {(mine.data?.length ?? 0) > 0 && (
+              <TabsTrigger value="mine">Minhas publicações ({mine.data!.length})</TabsTrigger>
+            )}
+          </TabsList>
+
+          {tab !== 'mine' && (
+            <div className="flex flex-wrap items-center gap-2">
+              <div className="relative w-full sm:w-64">
+                <Search
+                  className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-[var(--placeholder)]"
+                  aria-hidden="true"
+                />
+                <Input
+                  type="search"
+                  aria-label="Buscar conector"
+                  placeholder="Buscar por nome, slug ou pacote"
+                  className="pl-8"
+                  value={q}
+                  onChange={(e) => setQ(e.target.value)}
+                />
+              </div>
+
+              {(tab === 'all' || tab === 'available') && (
+                <select
+                  aria-label="Filtrar por tipo"
+                  className={selectCls}
+                  value={kind}
+                  onChange={(e) => setKind(e.target.value as typeof kind)}
+                >
+                  <option value="all">Todos os tipos</option>
+                  <option value="builtin">Nativo Plugway</option>
+                  <option value="stdio">Pacotes (stdio)</option>
+                  <option value="remote">Remotos (HTTP/SSE)</option>
+                </select>
+              )}
             </div>
-            <div role="radiogroup" aria-label="Filtrar por status" className="flex flex-wrap gap-1.5">
-              {FILTERS.filter((f) => f === 'all' || counts[f]).map((f) => (
+          )}
+        </div>
+
+        {/* Catálogo completo e Não instalados */}
+        {(tab === 'all' || tab === 'available') && (
+          <TabsContent value={tab}>
+            {loading && <Skeleton className="h-72 w-full" />}
+            {!loading && !filteredCatalog.length && (
+              <EmptyState
+                icon={Plug}
+                title={q || kind !== 'all' ? 'Nenhum conector encontrado' : 'Nenhum conector disponível nesta aba'}
+                description={
+                  q || kind !== 'all'
+                    ? 'Tente ajustar os filtros ou adicione um conector personalizado por URL.'
+                    : 'Todos os conectores do catálogo já estão instalados.'
+                }
+                action={
+                  q || kind !== 'all' ? (
+                    <Button
+                      variant="outline"
+                      onClick={() => {
+                        setQ('');
+                        setKind('all');
+                      }}
+                    >
+                      Limpar filtros
+                    </Button>
+                  ) : (
+                    <Button asChild>
+                      <Link href="/installations/remote">Conector Personalizado</Link>
+                    </Button>
+                  )
+                }
+              />
+            )}
+            {!loading && filteredCatalog.length > 0 && (
+              <DataTableSection>
+                <Table>
+                  <TableHeader>
+                    <TableRow>
+                      <TableHead>Conector</TableHead>
+                      <TableHead>Descrição</TableHead>
+                      <TableHead>Tipo</TableHead>
+                      <TableHead className="text-right">Instalações</TableHead>
+                      <TableHead className="text-right">Ação</TableHead>
+                    </TableRow>
+                  </TableHeader>
+                  <TableBody>
+                    {filteredCatalog.map(({ t, installed }) => {
+                      const builtin = t.transport === 'builtin';
+                      const required = t.configSchema.filter((c) => c.required).length;
+                      return (
+                        <TableRow key={t.id}>
+                          <TableCell className="min-w-[220px]">
+                            <div className="flex items-center gap-3">
+                              <TransportIcon transport={t.transport} />
+                              <div className="min-w-0">
+                                <div className="flex flex-wrap items-center gap-1.5">
+                                  <span className="font-semibold text-[var(--title)]">{t.name}</span>
+                                  {installed && (
+                                    <Badge variant="positive" className="gap-1">
+                                      <Check className="h-3 w-3" aria-hidden="true" strokeWidth={2.5} /> Instalado
+                                    </Badge>
+                                  )}
+                                  {t.visibility === 'private' && <Badge variant="neutral">Privado</Badge>}
+                                </div>
+                                <p className="code-block truncate text-[11.5px] text-[var(--muted)]">
+                                  {builtin ? 'nativo · APIs REST via Plugway' : (t.packageRef ?? t.url)}
+                                </p>
+                              </div>
+                            </div>
+                          </TableCell>
+                          <TableCell className="max-w-md">
+                            <p className="line-clamp-2 text-[12.5px] leading-5 text-[var(--muted)]">
+                              {t.description || 'Sem descrição.'}
+                            </p>
+                          </TableCell>
+                          <TableCell className="whitespace-nowrap">
+                            <div className="flex flex-wrap items-center gap-1.5">
+                              <Badge variant={builtin ? 'info' : 'outline'}>{TRANSPORT_LABEL[t.transport]}</Badge>
+                              {t.upstreamAuth === 'oauth' && <Badge variant="golden">OAuth</Badge>}
+                              {required > 0 && (
+                                <Badge variant="warning">
+                                  {required} campo{required > 1 ? 's' : ''}
+                                </Badge>
+                              )}
+                            </div>
+                          </TableCell>
+                          <TableCell className="tabular whitespace-nowrap text-right text-[12.5px] text-[var(--muted)]">
+                            <span className="inline-flex items-center gap-1">
+                              <Download className="h-3.5 w-3.5" aria-hidden="true" /> {t.installCount}
+                            </span>
+                          </TableCell>
+                          <TableCell className="whitespace-nowrap text-right">
+                            <div className="inline-flex items-center justify-end gap-1.5">
+                              {installed ? (
+                                <>
+                                  <Button asChild size="sm" variant="ghost">
+                                    <Link
+                                      href={`/installations/new?template=${t.id}`}
+                                      title="Instalar uma nova instância com outra configuração"
+                                    >
+                                      Outra
+                                    </Link>
+                                  </Button>
+                                  <Button asChild size="sm" variant="outline">
+                                    <Link href={`/installations/${installed.id}`}>Abrir</Link>
+                                  </Button>
+                                </>
+                              ) : (
+                                <Button asChild size="sm">
+                                  <Link href={`/installations/new?template=${t.id}`}>Instalar</Link>
+                                </Button>
+                              )}
+                              {canDeleteTemplate && !builtin && (
+                                <IconButton
+                                  size="sm"
+                                  aria-label={`Excluir ${t.name}`}
+                                  className="text-[var(--muted)] hover:bg-[var(--danger-soft)] hover:text-[var(--danger)]"
+                                  loading={deletingId === t.id}
+                                  onClick={() => removeTemplate(t)}
+                                >
+                                  <Trash2 aria-hidden="true" />
+                                </IconButton>
+                              )}
+                            </div>
+                          </TableCell>
+                        </TableRow>
+                      );
+                    })}
+                  </TableBody>
+                </Table>
+              </DataTableSection>
+            )}
+          </TabsContent>
+        )}
+
+        {/* Conectores instalados (catálogo + personalizados remotos) */}
+        <TabsContent value="installed">
+          {installedList.length > 0 && (
+            <div role="radiogroup" aria-label="Filtrar por status" className="mb-4 flex flex-wrap gap-1.5">
+              {STATUS_FILTERS.filter((f) => f === 'all' || statusCounts[f]).map((f) => (
                 <button
                   key={f}
                   type="button"
                   role="radio"
-                  aria-checked={status === f}
-                  onClick={() => setStatus(f)}
+                  aria-checked={statusFilter === f}
+                  onClick={() => setStatusFilter(f)}
                   className={cn(
-                    'h-8 rounded-full border px-3 text-[12.5px] font-medium transition-colors focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-[var(--focus-ring)]',
-                    status === f
-                      ? 'border-[var(--accent)] bg-[var(--accent-soft)] text-[var(--accent-strong)]'
-                      : 'border-[var(--border)] bg-white text-[var(--text)] hover:bg-[var(--surface-muted)]',
+                    'h-7.5 cursor-pointer rounded-md border px-2.5 text-[12px] font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--focus-ring)]',
+                    statusFilter === f
+                      ? 'border-[var(--accent)] bg-[var(--accent)] text-[var(--on-accent)]'
+                      : 'border-[var(--border)] bg-[var(--surface)] text-[var(--text)] hover:bg-[var(--surface-muted)]',
                   )}
                 >
                   {f === 'all' ? 'Todos' : INSTALLATION_STATUS_LABEL[f]}{' '}
-                  <span className="tabular text-[var(--muted)]">{f === 'all' ? data.length : counts[f]}</span>
+                  <span className="tabular opacity-75">{f === 'all' ? installedList.length : statusCounts[f]}</span>
                 </button>
               ))}
             </div>
-          </div>
-
-          {filtered.length ? (
-            <ul className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3 2xl:grid-cols-4">
-              {filtered.slice(0, shown).map((i) => (
-                <li key={i.id}>
-                  <McpTile i={i} />
-                </li>
-              ))}
-            </ul>
-          ) : (
-            <p className="py-10 text-center text-[13px] text-[var(--muted)]">Nenhum MCP com esse filtro.</p>
           )}
-          {hasMore && <div ref={sentinel} aria-hidden="true" className="h-10" />}
-        </>
+
+          {loading && <Skeleton className="h-64 w-full" />}
+          {!loading && !installedList.length && (
+            <EmptyState
+              icon={Plug}
+              title="Nenhum conector instalado ainda"
+              description="Escolha um conector no catálogo ou adicione um conector personalizado por URL."
+              action={
+                <div className="flex flex-wrap justify-center gap-2">
+                  <Button variant="outline" onClick={() => setTab('available')}>
+                    Explorar catálogo
+                  </Button>
+                  <Button asChild>
+                    <Link href="/installations/remote">Conector Personalizado</Link>
+                  </Button>
+                </div>
+              }
+            />
+          )}
+
+          {!loading && installedList.length > 0 && !filteredInstalled.length && (
+            <p className="py-10 text-center text-[13px] text-[var(--muted)]">
+              Nenhum conector instalado com esse filtro.
+            </p>
+          )}
+
+          {!loading && filteredInstalled.length > 0 && (
+            <DataTableSection>
+              <Table>
+                <TableHeader>
+                  <TableRow>
+                    <TableHead>Conector</TableHead>
+                    <TableHead>Origem</TableHead>
+                    <TableHead>Status</TableHead>
+                    <TableHead className="text-right">Ferramentas</TableHead>
+                    <TableHead className="text-right">Atualizado</TableHead>
+                    <TableHead className="text-right">Ação</TableHead>
+                  </TableRow>
+                </TableHeader>
+                <TableBody>
+                  {filteredInstalled.map((i) => {
+                    const failing = Boolean(i.lastError) && i.status !== 'ok';
+                    return (
+                      <TableRow key={i.id}>
+                        <TableCell>
+                          <Link
+                            href={`/installations/${i.id}`}
+                            className="group flex items-center gap-3 focus-visible:outline-none"
+                          >
+                            <TransportIcon transport={i.transport} />
+                            <div className="min-w-0">
+                              <span className="block truncate font-semibold text-[var(--title)] group-hover:underline">
+                                {i.name}
+                              </span>
+                              <span className="code-block block truncate text-[11.5px] text-[var(--muted)]">
+                                {i.slug}
+                              </span>
+                            </div>
+                          </Link>
+                        </TableCell>
+                        <TableCell className="max-w-sm">
+                          {failing ? (
+                            <p className="line-clamp-1 text-[12px] text-[var(--danger)]" title={i.lastError ?? undefined}>
+                              {i.lastError}
+                            </p>
+                          ) : (
+                            <p className="code-block truncate text-[12px] text-[var(--muted)]">
+                              {i.transport === 'builtin'
+                                ? 'Nativo Plugway · APIs REST'
+                                : (i.template?.packageRef ?? i.url)}
+                            </p>
+                          )}
+                        </TableCell>
+                        <TableCell className="whitespace-nowrap">
+                          <InstallationStatusBadge status={i.status} />
+                        </TableCell>
+                        <TableCell className="tabular whitespace-nowrap text-right font-medium text-[var(--title)]">
+                          {i.toolCount}
+                        </TableCell>
+                        <TableCell className="whitespace-nowrap text-right text-[12px] text-[var(--muted)]">
+                          {relativeTime(i.toolsRefreshedAt)}
+                        </TableCell>
+                        <TableCell className="whitespace-nowrap text-right">
+                          <Button asChild size="sm" variant="outline">
+                            <Link href={`/installations/${i.id}`}>Abrir</Link>
+                          </Button>
+                        </TableCell>
+                      </TableRow>
+                    );
+                  })}
+                </TableBody>
+              </Table>
+            </DataTableSection>
+          )}
+        </TabsContent>
+
+        {/* Minhas publicações no catálogo */}
+        <TabsContent value="mine">
+          {mine.data && mine.data.length > 0 && (
+            <DataTableSection>
+              <Table>
+                <TableHeader>
+                  <TableRow>
+                    <TableHead>Conector enviado</TableHead>
+                    <TableHead>Status</TableHead>
+                    <TableHead>Enviado em</TableHead>
+                    <TableHead className="text-right">Ação</TableHead>
+                  </TableRow>
+                </TableHeader>
+                <TableBody>
+                  {mine.data.map((t) => {
+                    const [tone, label] = REVIEW_STATUS[t.status];
+                    return (
+                      <TableRow key={t.id}>
+                        <TableCell>
+                          <p className="font-medium text-[var(--title)]">{t.name}</p>
+                          <p className="code-block truncate text-[11.5px] text-[var(--muted)]">
+                            {t.packageRef ?? t.url}
+                          </p>
+                          {t.reviewNote && (
+                            <p className="mt-1 text-[12px] text-[var(--muted)]">Nota: {t.reviewNote}</p>
+                          )}
+                        </TableCell>
+                        <TableCell className="whitespace-nowrap">
+                          <StatusBadge tone={tone} label={label} />
+                        </TableCell>
+                        <TableCell className="whitespace-nowrap text-[12.5px] text-[var(--muted)]">
+                          {formatDate(t.createdAt)}
+                        </TableCell>
+                        <TableCell className="whitespace-nowrap text-right">
+                          <Button size="sm" variant="outline" onClick={() => setDialog({ base: t })}>
+                            Nova versão
+                          </Button>
+                        </TableCell>
+                      </TableRow>
+                    );
+                  })}
+                </TableBody>
+              </Table>
+            </DataTableSection>
+          )}
+        </TabsContent>
+      </Tabs>
+
+      {dialog && (
+        <TemplateDialog
+          key={dialog.base?.id ?? 'new'}
+          open
+          base={dialog.base}
+          onOpenChange={(v) => !v && setDialog(null)}
+          onSaved={() => {
+            setDialog(null);
+            void catalog.reload();
+            void mine.reload();
+          }}
+        />
       )}
     </>
   );

@@ -152,3 +152,21 @@ test('maskRestServiceAuth never exposes clientSecret, custom secret headers, bod
   assert.ok(customJson.includes('visible-val'), 'non-secret header remains visible');
   assert.equal(customMasked.config.hasBody, true);
 });
+
+test('parseEndpointHooks safely normalizes pre/post hooks and rejects malformed payloads', () => {
+  const { parseEndpointHooks, endpointHooksSchema } = require('../packages/core/dist/index');
+  assert.deepEqual(parseEndpointHooks(null), { pre: [], post: [] });
+  assert.deepEqual(parseEndpointHooks({ pre: [{ bad: true }] }), { pre: [], post: [] });
+
+  const id1 = '11111111-1111-4111-8111-111111111111';
+  const id2 = '22222222-2222-4222-8222-222222222222';
+  const valid = endpointHooksSchema.parse({
+    pre: [{ id: 'pre-1', endpointId: id1, label: 'Verificar sessão', onError: 'abort' }],
+    post: [{ id: 'post-1', endpointId: id2, onError: 'continue' }],
+  });
+  assert.equal(valid.pre.length, 1);
+  assert.equal(valid.pre[0].label, 'Verificar sessão');
+  assert.equal(valid.post[0].label, '');
+  assert.equal(valid.post[0].onError, 'continue');
+});
+

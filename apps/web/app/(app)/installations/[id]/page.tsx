@@ -3,22 +3,35 @@
 import Link from 'next/link';
 import { use, useEffect, useMemo, useState } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
-import { ArrowUpCircle, ExternalLink, Link2, Link2Off, Plus, RefreshCw, Search, Trash2, Webhook, Wrench } from 'lucide-react';
+import {
+  ArrowUpCircle,
+  ExternalLink,
+  Link2,
+  Link2Off,
+  Plus,
+  RefreshCw,
+  Search,
+  Trash2,
+  Webhook,
+  Wrench,
+} from 'lucide-react';
 import { toast } from 'react-toastify';
 import { ConfigFields, HeaderFields, type HeaderRow } from '@/components/config-fields';
-import { CopyButton } from '@/components/copy-button';
 import { EmptyState, ErrorState } from '@/components/empty-state';
 import { OAuthClientFields, type OAuthClientValue } from '@/components/oauth-client-fields';
 import { PageHeader } from '@/components/page-header';
-import { Panel, PanelHead } from '@/components/panel';
 import { CallStatusBadge, HttpMethodBadge, InstallationStatusBadge, TRANSPORT_LABEL } from '@/components/status';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
+import { CodeCopyField } from '@/components/ui/code-copy-field';
 import { confirmAction } from '@/components/ui/confirm-dialog';
+import { DataTableSection } from '@/components/ui/data-table';
 import { FormField } from '@/components/ui/form-field';
 import { Input } from '@/components/ui/input';
 import { Skeleton } from '@/components/ui/skeleton';
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
+import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { api, errorMessage, fieldErrors } from '@/lib/api';
 import { formatDate, relativeTime, useApi } from '@/lib/hooks';
 import type { CallLog, InstallationDetail, RestEndpointSummary, Tool } from '@/lib/types';
@@ -28,32 +41,38 @@ function ToolRow({ tool }: { tool: Tool }) {
   const required = new Set(tool.inputSchema?.required ?? []);
   return (
     <details className="group">
-      <summary className="flex cursor-pointer list-none items-start gap-3 px-5 py-3 transition-colors hover:bg-[var(--surface-muted)]">
+      <summary className="flex cursor-pointer list-none items-start gap-3 px-3 py-3 transition-colors hover:bg-[var(--surface-muted)]">
         <Wrench className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[var(--muted)]" aria-hidden="true" />
         <span className="min-w-0 flex-1">
-          <span className="code-block flex items-center gap-2 text-[13px] font-medium text-[var(--title)]">
+          <span className="code-block flex flex-wrap items-center gap-2 text-[13px] font-medium text-[var(--title)]">
             {tool.name}
             {tool.annotations?.readOnlyHint && <Badge variant="positive">leitura</Badge>}
             {tool.annotations?.destructiveHint && <Badge variant="destructive">destrutiva</Badge>}
           </span>
-          {tool.description && <span className="mt-0.5 line-clamp-2 block text-[12.5px] leading-5 text-[var(--muted)] group-open:line-clamp-none">{tool.description}</span>}
+          {tool.description && (
+            <span className="mt-0.5 line-clamp-2 block text-[12.5px] leading-5 text-[var(--muted)] group-open:line-clamp-none">
+              {tool.description}
+            </span>
+          )}
         </span>
-        <span className="shrink-0 text-[11.5px] text-[var(--placeholder)]">{props.length} parâmetros</span>
+        <span className="shrink-0 text-[11.5px] text-[var(--muted)]">
+          {props.length} parâmetro{props.length === 1 ? '' : 's'}
+        </span>
       </summary>
       {(props.length > 0 || tool.instructions) && (
-        <div className="mx-5 mb-3 ml-11 grid gap-2">
+        <div className="mx-3 mb-3 ml-9 grid gap-2">
           {tool.instructions && (
-            <pre className="code-block whitespace-pre-wrap rounded-md border border-[var(--border)] bg-[var(--surface-footer)] p-3 text-[11.5px] leading-5 text-[var(--text)]">
+            <pre className="code-block whitespace-pre-wrap rounded-[var(--radius-control)] border border-[var(--border)] bg-[var(--surface-muted)] p-3 text-[11.5px] leading-5 text-[var(--text)]">
               {tool.instructions}
             </pre>
           )}
           {props.length > 0 && (
-            <ul className="grid gap-1.5 rounded-md border border-[var(--border)] bg-[var(--surface-footer)] p-3">
+            <ul className="grid gap-1.5 rounded-[var(--radius-control)] border border-[var(--border)] bg-[var(--surface-muted)] p-3">
               {props.map(([k, v]) => (
                 <li key={k} className="text-[12px] leading-5">
                   <span className="code-block font-medium text-[var(--title)]">{k}</span>
-                  <span className="code-block text-[var(--placeholder)]"> {v.type ?? 'any'}</span>
-                  {required.has(k) && <span className="ml-1.5 text-[var(--danger)]">obrigatório</span>}
+                  <span className="code-block text-[var(--muted)]"> {v.type ?? 'any'}</span>
+                  {required.has(k) && <span className="ml-1.5 font-medium text-[var(--danger)]">obrigatório</span>}
                   {v.description && <span className="block text-[var(--muted)]">{v.description}</span>}
                 </li>
               ))}
@@ -65,9 +84,13 @@ function ToolRow({ tool }: { tool: Tool }) {
   );
 }
 
-function OAuthPanel({ inst, reload }: { inst: InstallationDetail; reload: () => Promise<void> }) {
+function OAuthSection({ inst, reload }: { inst: InstallationDetail; reload: () => Promise<void> }) {
   const o = inst.oauth!;
-  const [client, setClient] = useState<OAuthClientValue>({ clientId: o.clientId ?? '', clientSecret: '', scopes: o.scopes ?? '' });
+  const [client, setClient] = useState<OAuthClientValue>({
+    clientId: o.clientId ?? '',
+    clientSecret: '',
+    scopes: o.scopes ?? '',
+  });
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [busy, setBusy] = useState<string | null>(null);
   const [editing, setEditing] = useState(false);
@@ -75,7 +98,7 @@ function OAuthPanel({ inst, reload }: { inst: InstallationDetail; reload: () => 
   async function connect() {
     setBusy('connect');
     try {
-      const res = await api.post<{ authorizationUrl?: string; authorized?: boolean }>(`/installations/${inst.id}/oauth/start`);
+      const res = await api.post<{ authorizationUrl?: string }>(`/installations/${inst.id}/oauth/start`);
       if (res.authorizationUrl) {
         window.location.href = res.authorizationUrl;
         return;
@@ -89,7 +112,12 @@ function OAuthPanel({ inst, reload }: { inst: InstallationDetail; reload: () => 
   }
 
   async function disconnect() {
-    const ok = await confirmAction({ title: `Desconectar ${inst.name}?`, description: 'Os tokens OAuth são apagados. O agente perde acesso até você autorizar de novo.', destructive: true, confirmLabel: 'Desconectar' });
+    const ok = await confirmAction({
+      title: `Desconectar ${inst.name}?`,
+      description: 'Os tokens OAuth são apagados. O agente perde acesso até você autorizar novamente.',
+      destructive: true,
+      confirmLabel: 'Desconectar',
+    });
     if (!ok) return;
     setBusy('disconnect');
     try {
@@ -106,10 +134,12 @@ function OAuthPanel({ inst, reload }: { inst: InstallationDetail; reload: () => 
     setErrors({});
     try {
       await api.patch(`/installations/${inst.id}`, {
-        oauthClient: client.clientId.trim() ? { clientId: client.clientId.trim(), ...(client.clientSecret ? { clientSecret: client.clientSecret } : {}) } : null,
+        oauthClient: client.clientId.trim()
+          ? { clientId: client.clientId.trim(), ...(client.clientSecret ? { clientSecret: client.clientSecret } : {}) }
+          : null,
         oauthScopes: client.scopes.trim(),
       });
-      toast.success('Client OAuth salvo. Autorize de novo.');
+      toast.success('App OAuth salvo. Autorize novamente.');
       setEditing(false);
       await reload();
     } catch (err) {
@@ -120,66 +150,87 @@ function OAuthPanel({ inst, reload }: { inst: InstallationDetail; reload: () => 
   }
 
   return (
-    <Panel>
-      <PanelHead
-        title="OAuth"
-        description={
-          o.connected
-            ? `Conectado${o.expiresAt ? ` · token renova sozinho (expira ${formatDate(o.expiresAt)})` : ''}`
-            : 'Autorize o Plugway a acessar sua conta neste provedor.'
-        }
-      >
-        {o.connected ? (
-          <Button variant="outline" onClick={disconnect} loading={busy === 'disconnect'}>
-            <Link2Off /> Desconectar
+    <section className="border-b border-[var(--border)] pb-6">
+      <div className="mb-3 flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <h2 className="text-[14.5px] font-semibold text-[var(--title)]">Autenticação OAuth</h2>
+          <p className="text-[12.5px] text-[var(--muted)]">
+            {o.connected
+              ? `Conectado${o.expiresAt ? ` · renova automaticamente (expira ${formatDate(o.expiresAt)})` : ''}`
+              : 'Autorize o Plugway a acessar sua conta neste provedor.'}
+          </p>
+        </div>
+        <div className="flex flex-wrap gap-2">
+          {o.connected && (
+            <Button variant="outline" size="sm" onClick={disconnect} loading={busy === 'disconnect'}>
+              <Link2Off /> Desconectar
+            </Button>
+          )}
+          <Button size="sm" onClick={connect} loading={busy === 'connect'} variant={o.connected ? 'outline' : 'default'}>
+            <Link2 /> {o.connected ? 'Reautorizar' : 'Autorizar'}
           </Button>
-        ) : null}
-        <Button onClick={connect} loading={busy === 'connect'} variant={o.connected ? 'outline' : 'default'}>
-          <Link2 /> {o.connected ? 'Reautorizar' : 'Autorizar'}
-        </Button>
-      </PanelHead>
-      <div className="p-5">
-        {editing ? (
-          <div className="grid gap-4">
-            <OAuthClientFields
-              value={client}
-              onChange={setClient}
-              errors={errors}
-              callbackUrl={o.callbackUrl}
-              hasClientSecret={o.hasClientSecret}
-              defaultScopes={o.defaultScopes}
-              templateClient={o.templateClient}
-            />
-            <div className="flex justify-end gap-2">
-              <Button variant="outline" onClick={() => setEditing(false)}>Cancelar</Button>
-              <Button onClick={saveClient} loading={busy === 'save'}>Salvar client</Button>
-            </div>
-          </div>
-        ) : (
-          <div className="flex flex-wrap items-center justify-between gap-3 text-[13px]">
-            <span className="text-[var(--muted)]">
-              Client:{' '}
-              <span className="text-[var(--title)]">
-                {o.clientId ? <code className="code-block">{o.clientId}</code> : o.templateClient ? 'app OAuth do Plugway' : 'registro dinâmico (DCR)'}
-              </span>
-              {o.scopes && <> · escopos <code className="code-block text-[var(--title)]">{o.scopes}</code></>}
-            </span>
-            <Button variant="ghost" size="sm" onClick={() => setEditing(true)}>Usar meu app OAuth</Button>
-          </div>
-        )}
+        </div>
       </div>
-    </Panel>
+
+      {editing ? (
+        <div className="grid max-w-2xl gap-4 pt-2">
+          <OAuthClientFields
+            value={client}
+            onChange={setClient}
+            errors={errors}
+            callbackUrl={o.callbackUrl}
+            hasClientSecret={o.hasClientSecret}
+            defaultScopes={o.defaultScopes}
+            templateClient={o.templateClient}
+          />
+          <div className="flex justify-end gap-2">
+            <Button variant="outline" size="sm" onClick={() => setEditing(false)}>
+              Cancelar
+            </Button>
+            <Button size="sm" onClick={saveClient} loading={busy === 'save'}>
+              Salvar client
+            </Button>
+          </div>
+        </div>
+      ) : (
+        <div className="flex flex-wrap items-center justify-between gap-3 text-[12.5px]">
+          <span className="text-[var(--muted)]">
+            Client:{' '}
+            <span className="text-[var(--title)]">
+              {o.clientId ? (
+                <code className="code-block">{o.clientId}</code>
+              ) : o.templateClient ? (
+                'app OAuth do Plugway'
+              ) : (
+                'registro dinâmico (DCR)'
+              )}
+            </span>
+            {o.scopes && (
+              <>
+                {' '}
+                · escopos <code className="code-block text-[var(--title)]">{o.scopes}</code>
+              </>
+            )}
+          </span>
+          <Button variant="ghost" size="sm" onClick={() => setEditing(true)}>
+            Usar meu app OAuth
+          </Button>
+        </div>
+      )}
+    </section>
   );
 }
 
-function ConfigPanel({ inst, reload }: { inst: InstallationDetail; reload: () => Promise<void> }) {
+function ConfigSection({ inst, reload }: { inst: InstallationDetail; reload: () => Promise<void> }) {
   const schema = inst.template?.configSchema ?? [];
   const initialValues = useMemo(
     () => Object.fromEntries(Object.entries(inst.config.values).map(([k, v]) => [k, v ?? ''])) as Record<string, string>,
     [inst.config.values],
   );
   const [values, setValues] = useState(initialValues);
-  const [headers, setHeaders] = useState<HeaderRow[]>(inst.config.headers.map((h) => ({ name: h.name, value: '', valueSet: h.valueSet })));
+  const [headers, setHeaders] = useState<HeaderRow[]>(
+    inst.config.headers.map((h) => ({ name: h.name, value: '', valueSet: h.valueSet })),
+  );
   const [name, setName] = useState(inst.name);
   const [slug, setSlug] = useState(inst.slug);
   const [url, setUrl] = useState(inst.url ?? '');
@@ -195,7 +246,9 @@ function ConfigPanel({ inst, reload }: { inst: InstallationDetail; reload: () =>
         name,
         slug,
         ...(inst.template ? { values } : { url }),
-        ...(inst.upstreamAuth === 'headers' ? { headers: headers.filter((h) => h.name.trim()).map(({ name, value }) => ({ name, value })) } : {}),
+        ...(inst.upstreamAuth === 'headers'
+          ? { headers: headers.filter((h) => h.name.trim()).map(({ name, value }) => ({ name, value })) }
+          : {}),
       });
       toast.success('Configuração salva.');
       await reload();
@@ -207,38 +260,57 @@ function ConfigPanel({ inst, reload }: { inst: InstallationDetail; reload: () =>
   }
 
   return (
-    <Panel>
-      <PanelHead title="Configuração" description="Segredos ficam cifrados (AES-256-GCM) e nunca voltam para a tela." />
-      <form onSubmit={save} className="grid gap-5 p-5" noValidate>
-        <div className="grid gap-4 sm:grid-cols-2">
-          <FormField id="name" label="Nome" required error={errors.name}>
-            <Input value={name} onChange={(e) => setName(e.target.value)} />
-          </FormField>
-          <FormField id="slug" label="Slug" required hint="Mudar o slug quebra agentes que chamam pelo nome antigo." error={errors.slug}>
-            <Input className="code-block" value={slug} onChange={(e) => setSlug(e.target.value.toLowerCase())} />
-          </FormField>
+    <form onSubmit={save} className="grid max-w-3xl gap-5" noValidate>
+      <div>
+        <h2 className="text-[14.5px] font-semibold text-[var(--title)]">Configuração geral</h2>
+        <p className="mt-0.5 text-[12.5px] text-[var(--muted)]">
+          Segredos ficam cifrados (AES-256-GCM) e nunca voltam para a interface.
+        </p>
+      </div>
+      <div className="grid gap-4 sm:grid-cols-2">
+        <FormField id="name" label="Nome" required error={errors.name}>
+          <Input value={name} onChange={(e) => setName(e.target.value)} />
+        </FormField>
+        <FormField
+          id="slug"
+          label="Slug"
+          required
+          hint="Alterar o slug pode afetar agentes configurados com o nome antigo."
+          error={errors.slug}
+        >
+          <Input className="code-block" value={slug} onChange={(e) => setSlug(e.target.value.toLowerCase())} />
+        </FormField>
+      </div>
+      {!inst.template && (
+        <FormField id="url" label="URL do servidor" required error={errors.url}>
+          <Input className="code-block" value={url} onChange={(e) => setUrl(e.target.value)} />
+        </FormField>
+      )}
+      {inst.template && (
+        <ConfigFields
+          schema={schema}
+          values={values}
+          onChange={setValues}
+          errors={errors}
+          secretKeysSet={inst.config.secretKeysSet}
+        />
+      )}
+      {inst.upstreamAuth === 'headers' && (
+        <div className="grid gap-2">
+          <p className="text-[13px] font-medium text-[var(--title)]">Headers</p>
+          <HeaderFields rows={headers} onChange={setHeaders} />
         </div>
-        {!inst.template && (
-          <FormField id="url" label="URL" required error={errors.url}>
-            <Input className="code-block" value={url} onChange={(e) => setUrl(e.target.value)} />
-          </FormField>
-        )}
-        {inst.template && <ConfigFields schema={schema} values={values} onChange={setValues} errors={errors} secretKeysSet={inst.config.secretKeysSet} />}
-        {inst.upstreamAuth === 'headers' && (
-          <div className="grid gap-2">
-            <p className="text-[13px] font-medium text-[var(--title)]">Headers</p>
-            <HeaderFields rows={headers} onChange={setHeaders} />
-          </div>
-        )}
-        <div className="flex justify-end">
-          <Button type="submit" loading={saving}>Salvar</Button>
-        </div>
-      </form>
-    </Panel>
+      )}
+      <div className="flex justify-end">
+        <Button type="submit" loading={saving}>
+          Salvar alterações
+        </Button>
+      </div>
+    </form>
   );
 }
 
-function RestEndpointsScopePanel({ inst, reload }: { inst: InstallationDetail; reload: () => Promise<void> }) {
+function RestEndpointsScopeSection({ inst, reload }: { inst: InstallationDetail; reload: () => Promise<void> }) {
   const endpoints = useApi<RestEndpointSummary[]>('/rest-endpoints');
   const initialIds = inst.endpointIds ?? [];
   const [restrict, setRestrict] = useState(initialIds.length > 0);
@@ -249,7 +321,7 @@ function RestEndpointsScopePanel({ inst, reload }: { inst: InstallationDetail; r
     setSaving(true);
     try {
       await api.patch(`/installations/${inst.id}`, { endpointIds: restrict ? selected : [] });
-      toast.success('Escopo de endpoints REST salvo.');
+      toast.success('Escopo de endpoints salvo.');
       await reload();
     } catch (err) {
       toast.error(errorMessage(err));
@@ -258,67 +330,77 @@ function RestEndpointsScopePanel({ inst, reload }: { inst: InstallationDetail; r
   }
 
   return (
-    <Panel>
-      <PanelHead
-        title="Endpoints REST liberados"
-        description="Esta tool do Plugway expõe seus endpoints REST por trás de list_mcp_tools e call_mcp_tool."
-      >
-        <Button variant="outline" size="sm" asChild>
-          <Link href="/endpoints">
-            <Webhook /> Todos os endpoints
-          </Link>
-        </Button>
-        <Button size="sm" asChild>
-          <Link href="/endpoints/new">
-            <Plus /> Novo endpoint
-          </Link>
-        </Button>
-      </PanelHead>
-      <div className="grid gap-4 p-5">
-        <label className="flex cursor-pointer items-center gap-2.5 text-[13px] font-medium text-[var(--title)]">
-          <Checkbox checked={!restrict} onCheckedChange={(v) => setRestrict(!v)} />
-          Liberar todos os endpoints REST ativos ({endpoints.data?.filter((e) => e.enabled).length ?? 0} ativos)
-        </label>
-        {restrict && (
-          endpoints.data && endpoints.data.length > 0 ? (
-            <ul className="divide-y divide-[var(--border)] overflow-hidden rounded-[var(--radius-control)] border border-[var(--border)]">
-              {endpoints.data.map((ep) => (
-                <li key={ep.id}>
-                  <label className="flex cursor-pointer items-center gap-3 px-3 py-2.5 hover:bg-[var(--surface-muted)]">
-                    <Checkbox
-                      checked={selected.includes(ep.id)}
-                      onCheckedChange={(v) => setSelected((prev) => (v ? [...prev, ep.id] : prev.filter((id) => id !== ep.id)))}
-                    />
-                    <HttpMethodBadge method={ep.method} />
-                    <span className="min-w-0 flex-1">
-                      <span className="block truncate text-[13px] font-medium text-[var(--title)]">{ep.name}</span>
-                      <span className="code-block block truncate text-[11.5px] text-[var(--muted)]">{ep.slug} · {ep.url}</span>
-                    </span>
-                    {!ep.enabled && <Badge variant="neutral">Desativado</Badge>}
-                  </label>
-                </li>
-              ))}
-            </ul>
-          ) : (
-            <p className="text-[12.5px] text-[var(--muted)]">Nenhum endpoint REST cadastrado ainda.</p>
-          )
-        )}
-        <div className="flex justify-end">
-          <Button type="button" size="sm" onClick={saveScope} loading={saving}>
-            Salvar escopo de endpoints
+    <section className="grid max-w-3xl gap-4 border-b border-[var(--border)] pb-6">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div>
+          <h2 className="text-[14.5px] font-semibold text-[var(--title)]">Endpoints expostos por este conector</h2>
+          <p className="text-[12.5px] text-[var(--muted)]">
+            Expõe os endpoints das suas APIs para os agentes.
+          </p>
+        </div>
+        <div className="flex gap-2">
+          <Button variant="outline" size="sm" asChild>
+            <Link href="/endpoints">
+              <Webhook /> Gerenciar APIs
+            </Link>
+          </Button>
+          <Button size="sm" asChild>
+            <Link href="/endpoints/new">
+              <Plus /> Novo endpoint
+            </Link>
           </Button>
         </div>
       </div>
-    </Panel>
+
+      <label className="flex cursor-pointer items-center gap-2.5 text-[13px] font-medium text-[var(--title)]">
+        <Checkbox checked={!restrict} onCheckedChange={(v) => setRestrict(!v)} />
+        Liberar todos os endpoints ativos ({endpoints.data?.filter((e) => e.enabled).length ?? 0} ativos)
+      </label>
+
+      {restrict && (
+        endpoints.data && endpoints.data.length > 0 ? (
+          <ul className="divide-y divide-[var(--border)] border-y border-[var(--border)]">
+            {endpoints.data.map((ep) => (
+              <li key={ep.id}>
+                <label className="flex cursor-pointer items-center gap-3 px-2 py-2 hover:bg-[var(--surface-muted)]">
+                  <Checkbox
+                    checked={selected.includes(ep.id)}
+                    onCheckedChange={(v) =>
+                      setSelected((prev) => (v ? [...prev, ep.id] : prev.filter((id) => id !== ep.id)))
+                    }
+                  />
+                  <HttpMethodBadge method={ep.method} />
+                  <span className="min-w-0 flex-1">
+                    <span className="block truncate text-[13px] font-medium text-[var(--title)]">{ep.name}</span>
+                    <span className="code-block block truncate text-[11.5px] text-[var(--muted)]">
+                      {ep.slug} · {ep.url}
+                    </span>
+                  </span>
+                  {!ep.enabled && <Badge variant="neutral">Desativado</Badge>}
+                </label>
+              </li>
+            ))}
+          </ul>
+        ) : (
+          <p className="text-[12.5px] text-[var(--muted)]">Nenhum endpoint cadastrado ainda.</p>
+        )
+      )}
+
+      <div className="flex justify-end">
+        <Button type="button" size="sm" onClick={saveScope} loading={saving}>
+          Salvar escopo
+        </Button>
+      </div>
+    </section>
   );
 }
 
-export default function InstallationPage({ params }: { params: Promise<{ id: string }> }) {
+export default function InstallationDetailPage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = use(params);
   const router = useRouter();
   const search = useSearchParams();
   const { data: inst, error, loading, reload } = useApi<InstallationDetail>(`/installations/${id}`);
-  const logs = useApi<{ items: CallLog[] }>(`/logs?installationId=${id}&limit=8`);
+  const logs = useApi<{ items: CallLog[] }>(`/logs?installationId=${id}&limit=15`);
   const [busy, setBusy] = useState<string | null>(null);
   const [q, setQ] = useState('');
 
@@ -329,7 +411,6 @@ export default function InstallationPage({ params }: { params: Promise<{ id: str
     }
   }, [search, router, id]);
 
-  // Enquanto conecta, atualiza sozinho.
   useEffect(() => {
     if (inst?.status !== 'pending') return;
     const t = setTimeout(() => void reload(), 4000);
@@ -340,7 +421,7 @@ export default function InstallationPage({ params }: { params: Promise<{ id: str
     setBusy(kind);
     try {
       await api.post(`/installations/${id}/${kind}`);
-      toast.success(kind === 'refresh' ? 'Tools atualizadas.' : 'Atualizado para a nova versão.');
+      toast.success(kind === 'refresh' ? 'Ferramentas atualizadas.' : 'Atualizado para a nova versão.');
     } catch (err) {
       toast.error(errorMessage(err));
     }
@@ -351,14 +432,14 @@ export default function InstallationPage({ params }: { params: Promise<{ id: str
   async function remove() {
     const ok = await confirmAction({
       title: `Remover ${inst?.name}?`,
-      description: 'O MCP sai de todas as credenciais. Agentes que chamam este slug passam a receber erro.',
+      description: 'Este conector sai de todas as credenciais. Agentes que chamam este slug passam a receber erro.',
       destructive: true,
       confirmLabel: 'Remover',
     });
     if (!ok) return;
     try {
       await api.del(`/installations/${id}`);
-      toast.success('MCP removido.');
+      toast.success('Conector removido.');
       router.push('/installations');
     } catch (err) {
       toast.error(errorMessage(err));
@@ -374,98 +455,168 @@ export default function InstallationPage({ params }: { params: Promise<{ id: str
     <>
       <PageHeader
         title={inst.name}
-        back={{ label: 'Meus MCPs', href: '/installations' }}
+        breadcrumbs={[
+          { label: 'Conectores', href: '/installations' },
+          { label: inst.name },
+        ]}
         description={
           <span className="flex flex-wrap items-center gap-2">
             <InstallationStatusBadge status={inst.status} />
             <span className="code-block">{inst.slug}</span>·<span>{TRANSPORT_LABEL[inst.transport]}</span>·
-            <span className="code-block truncate">{inst.transport === 'builtin' ? 'nativo · REST via MCP' : (inst.template?.packageRef ?? inst.url)}</span>
+            <span className="code-block truncate">
+              {inst.transport === 'builtin' ? 'Nativo Plugway · APIs REST' : (inst.template?.packageRef ?? inst.url)}
+            </span>
           </span>
         }
       >
         <Button variant="outline" onClick={() => run('refresh')} loading={busy === 'refresh'}>
-          <RefreshCw /> Atualizar tools
+          <RefreshCw /> Atualizar ferramentas
         </Button>
         <Button variant="destructive-outline" onClick={remove}>
           <Trash2 /> Remover
         </Button>
       </PageHeader>
 
-      <div className="grid gap-5">
+      <div className="mb-5 grid gap-3">
         {inst.lastError && inst.status !== 'ok' && (
-          <div role="alert" className="rounded-[var(--radius-card)] border border-[var(--danger-border)] bg-[var(--danger-soft)] px-4 py-3 text-[13px] text-[var(--danger)]">
+          <div
+            role="alert"
+            className="rounded-[var(--radius-control)] border border-[var(--danger-border)] bg-[var(--danger-soft)] px-4 py-3 text-[13px] text-[var(--danger)]"
+          >
             <p className="font-medium">{inst.status === 'needs_auth' ? 'Autorização necessária' : 'Não foi possível conectar'}</p>
             <p className="code-block mt-1 whitespace-pre-wrap break-words text-[12px]">{inst.lastError}</p>
           </div>
         )}
         {inst.status === 'pending' && (
-          <div role="status" className="rounded-[var(--radius-card)] border border-[var(--border)] bg-[var(--surface-footer)] px-4 py-3 text-[13px] text-[var(--text)]">
-            Iniciando o MCP e descobrindo as tools. Pacotes novos podem levar até um minuto na primeira vez.
+          <div
+            role="status"
+            className="rounded-[var(--radius-control)] border border-[var(--border)] bg-[var(--surface-warm)]/60 px-4 py-3 text-[13px] text-[var(--title)]"
+          >
+            Iniciando o conector e descobrindo as ferramentas. Pacotes novos podem levar até um minuto na primeira vez.
           </div>
         )}
         {inst.newerVersion && (
-          <div className="flex flex-wrap items-center gap-3 rounded-[var(--radius-card)] border border-[var(--info-border)] bg-[var(--info-soft)] px-4 py-3 text-[13px]">
+          <div className="flex flex-wrap items-center gap-3 rounded-[var(--radius-control)] border border-[var(--info-border)] bg-[var(--info-soft)] px-4 py-3 text-[13px]">
             <ArrowUpCircle className="h-4 w-4 text-[var(--accent)]" aria-hidden="true" />
             <span className="flex-1">
-              Nova versão aprovada: <code className="code-block">{inst.newerVersion.packageRef ?? inst.newerVersion.url}</code>
+              Nova versão aprovada:{' '}
+              <code className="code-block">{inst.newerVersion.packageRef ?? inst.newerVersion.url}</code>
             </span>
-            <Button size="sm" onClick={() => run('upgrade')} loading={busy === 'upgrade'}>Atualizar</Button>
+            <Button size="sm" onClick={() => run('upgrade')} loading={busy === 'upgrade'}>
+              Atualizar
+            </Button>
           </div>
         )}
+      </div>
 
-        {inst.oauth && <OAuthPanel inst={inst} reload={reload} />}
+      <Tabs defaultValue={inst.status === 'needs_auth' ? 'config' : 'tools'}>
+        <TabsList className="mb-5">
+          <TabsTrigger value="tools">Ferramentas ({inst.tools.length})</TabsTrigger>
+          <TabsTrigger value="config">Configuração & Auth</TabsTrigger>
+          <TabsTrigger value="calls">Chamadas recentes ({logs.data?.items.length ?? 0})</TabsTrigger>
+        </TabsList>
 
-        {inst.transport === 'builtin' && <RestEndpointsScopePanel key={inst.updatedAt} inst={inst} reload={reload} />}
-
-        <Panel>
-          <PanelHead title={`Tools (${inst.tools.length})`} description={`Descobertas ${relativeTime(inst.toolsRefreshedAt)}. O agente as vê via list_mcp_tools({ mcp: "${inst.slug}" }).`}>
-            {inst.tools.length > 6 && (
-              <div className="relative">
-                <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-[var(--placeholder)]" aria-hidden="true" />
-                <Input aria-label="Filtrar tools" placeholder="Filtrar" className="w-48 pl-8" value={q} onChange={(e) => setQ(e.target.value)} />
+        <TabsContent value="tools">
+          <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+            <p className="text-[12.5px] text-[var(--muted)]">
+              Descobertas {relativeTime(inst.toolsRefreshedAt)} · expostas via{' '}
+              <code className="code-block text-[var(--title)]">list_mcp_tools({`{ mcp: "${inst.slug}" }`})</code>
+            </p>
+            {inst.tools.length > 5 && (
+              <div className="relative w-full sm:w-64">
+                <Search
+                  className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-[var(--placeholder)]"
+                  aria-hidden="true"
+                />
+                <Input
+                  aria-label="Filtrar ferramentas"
+                  placeholder="Filtrar ferramentas…"
+                  className="pl-8"
+                  value={q}
+                  onChange={(e) => setQ(e.target.value)}
+                />
               </div>
             )}
-          </PanelHead>
+          </div>
+
           {inst.tools.length ? (
-            <div className="divide-y divide-[var(--border)]">
+            <div className="divide-y divide-[var(--border)] border-y border-[var(--border)] bg-[var(--surface)]/75">
               {tools.map((t) => (
                 <ToolRow key={t.name} tool={t} />
               ))}
+              {!tools.length && (
+                <p className="py-8 text-center text-[13px] text-[var(--muted)]">
+                  Nenhuma ferramenta encontrada com &ldquo;{q}&rdquo;.
+                </p>
+              )}
             </div>
           ) : (
-            <EmptyState icon={Wrench} title="Nenhuma tool ainda" description={inst.status === 'pending' ? 'Aguarde a primeira conexão.' : 'Corrija a configuração e clique em Atualizar tools.'} />
+            <EmptyState
+              icon={Wrench}
+              title="Nenhuma ferramenta descoberta"
+              description={
+                inst.status === 'pending'
+                  ? 'Aguarde a primeira conexão terminar.'
+                  : 'Verifique a configuração/autenticação e clique em Atualizar ferramentas.'
+              }
+            />
           )}
-        </Panel>
+        </TabsContent>
 
-        <ConfigPanel key={inst.updatedAt} inst={inst} reload={reload} />
+        <TabsContent value="config" className="space-y-6">
+          {inst.oauth && <OAuthSection inst={inst} reload={reload} />}
+          {inst.transport === 'builtin' && <RestEndpointsScopeSection key={inst.updatedAt} inst={inst} reload={reload} />}
+          <ConfigSection key={inst.updatedAt} inst={inst} reload={reload} />
+          <div className="flex items-center gap-2 border-t border-[var(--border)] pt-4 text-[12px] text-[var(--muted)]">
+            <span>ID do conector:</span>
+            <CodeCopyField value={inst.id} ariaLabel="Copiar ID do conector" />
+          </div>
+        </TabsContent>
 
-        <Panel>
-          <PanelHead title="Chamadas recentes">
-            <Link href={`/logs?installationId=${inst.id}`} className="inline-flex items-center gap-1 text-[12.5px] font-medium text-[var(--accent)] hover:underline">
-              Ver todas <ExternalLink className="h-3 w-3" aria-hidden="true" />
+        <TabsContent value="calls">
+          <div className="mb-3 flex items-center justify-between">
+            <p className="text-[12.5px] text-[var(--muted)]">Últimas chamadas recebidas por este conector.</p>
+            <Link
+              href={`/logs?installationId=${inst.id}`}
+              className="inline-flex items-center gap-1 text-[12.5px] font-medium text-[var(--accent)] hover:underline"
+            >
+              Ver histórico completo <ExternalLink className="h-3 w-3" aria-hidden="true" />
             </Link>
-          </PanelHead>
+          </div>
           {logs.data?.items.length ? (
-            <ul className="divide-y divide-[var(--border)]">
-              {logs.data.items.map((l) => (
-                <li key={l.id} className="flex items-center gap-3 px-5 py-2.5 text-[12.5px]">
-                  <span className="code-block min-w-0 flex-1 truncate text-[var(--title)]">{l.tool}</span>
-                  <span className="hidden text-[var(--muted)] sm:inline">{l.grantName ?? '—'}</span>
-                  <span className="tabular w-16 text-right text-[var(--muted)]">{l.durationMs} ms</span>
-                  <span className="w-24 text-right text-[var(--placeholder)]">{relativeTime(l.createdAt)}</span>
-                  <CallStatusBadge status={l.status} />
-                </li>
-              ))}
-            </ul>
+            <DataTableSection>
+              <Table>
+                <TableHeader>
+                  <TableRow>
+                    <TableHead>Quando</TableHead>
+                    <TableHead>Ferramenta</TableHead>
+                    <TableHead>Credencial</TableHead>
+                    <TableHead className="text-right">Duração</TableHead>
+                    <TableHead>Status</TableHead>
+                  </TableRow>
+                </TableHeader>
+                <TableBody>
+                  {logs.data.items.map((l) => (
+                    <TableRow key={l.id}>
+                      <TableCell className="whitespace-nowrap text-[var(--muted)]">{relativeTime(l.createdAt)}</TableCell>
+                      <TableCell className="code-block text-[var(--title)]">{l.tool}</TableCell>
+                      <TableCell className="text-[var(--muted)]">{l.grantName ?? '—'}</TableCell>
+                      <TableCell className="tabular text-right">{l.durationMs} ms</TableCell>
+                      <TableCell>
+                        <CallStatusBadge status={l.status} />
+                      </TableCell>
+                    </TableRow>
+                  ))}
+                </TableBody>
+              </Table>
+            </DataTableSection>
           ) : (
-            <p className="px-5 py-6 text-center text-[13px] text-[var(--muted)]">Sem chamadas ainda.</p>
+            <p className="border-y border-[var(--border)] py-8 text-center text-[13px] text-[var(--muted)]">
+              Sem chamadas registradas ainda.
+            </p>
           )}
-        </Panel>
-
-        <p className="flex items-center gap-2 text-[12px] text-[var(--placeholder)]">
-          ID {inst.id} <CopyButton value={inst.id} label="Copiar ID" />
-        </p>
-      </div>
+        </TabsContent>
+      </Tabs>
     </>
   );
 }

@@ -15,7 +15,7 @@ import type { CallLog, Grant, InstallationSummary } from '@/lib/types';
 
 type Page = { items: CallLog[]; nextBefore: string | null };
 
-const selectCls = 'h-8 rounded-[var(--radius-control)] border border-[var(--border)] bg-white px-2 text-[13px]';
+const selectCls = 'h-8 rounded-[var(--radius-control)] border border-[var(--border)] bg-[var(--surface)] px-2.5 text-[13px] text-[var(--title)]';
 
 function bytes(n: number) {
   return n < 1024 ? `${n} B` : n < 1048576 ? `${(n / 1024).toFixed(1)} KB` : `${(n / 1048576).toFixed(1)} MB`;

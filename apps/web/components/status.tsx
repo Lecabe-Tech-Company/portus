@@ -20,10 +20,10 @@ export function InstallationStatusBadge({ status }: { status: InstallationStatus
 
 const call: Record<CallStatus, { tone: StatusTone; label: string }> = {
   ok: { tone: 'positive', label: 'OK' },
-  tool_error: { tone: 'warning', label: 'Erro da tool' },
+  tool_error: { tone: 'warning', label: 'Erro da ferramenta' },
   timeout: { tone: 'destructive', label: 'Timeout' },
   denied: { tone: 'neutral', label: 'Negado' },
-  upstream_error: { tone: 'destructive', label: 'Falha no MCP' },
+  upstream_error: { tone: 'destructive', label: 'Falha no conector' },
 };
 
 export function CallStatusBadge({ status }: { status: CallStatus }) {
@@ -51,5 +51,5 @@ export const TRANSPORT_LABEL: Record<Transport, string> = {
   stdio: 'Pacote (stdio)',
   http: 'HTTP',
   sse: 'SSE',
-  builtin: 'Tool do Plugway',
+  builtin: 'Nativo Plugway',
 };

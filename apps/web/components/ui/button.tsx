@@ -10,7 +10,7 @@ import { cn } from '@/lib/utils';
  */
 const buttonVariants = cva(
   [
-    'relative inline-flex select-none items-center justify-center gap-1.5 whitespace-nowrap rounded-full font-medium',
+    'relative inline-flex cursor-pointer select-none items-center justify-center gap-1.5 whitespace-nowrap rounded-[var(--radius-control)] font-medium',
     'transition-colors duration-150',
     'focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-[var(--focus-ring)]',
     'disabled:pointer-events-none disabled:opacity-50 aria-busy:pointer-events-none',
@@ -19,14 +19,15 @@ const buttonVariants = cva(
   {
     variants: {
       variant: {
-        default: 'bg-primary text-primary-foreground hover:bg-[var(--accent-hover)]',
-        primary: 'bg-primary text-primary-foreground hover:bg-[var(--accent-hover)]',
-        outline: 'border border-border bg-background text-foreground hover:bg-muted',
-        secondary: 'bg-secondary text-secondary-foreground hover:bg-[#e9e9eb]',
-        ghost: 'text-[var(--text)] hover:bg-muted hover:text-foreground',
-        destructive: 'bg-destructive text-white hover:bg-[var(--danger-hover)]',
-        'destructive-outline': 'border border-border bg-background text-destructive hover:bg-[var(--danger-soft)]',
-        link: 'h-auto px-0 text-primary underline-offset-4 hover:underline',
+        default: 'bg-[var(--accent)] text-[var(--on-accent)] hover:bg-[var(--accent-hover)]',
+        primary: 'bg-[var(--accent)] text-[var(--on-accent)] hover:bg-[var(--accent-hover)]',
+        golden: 'bg-[#F4B13B] text-[#0F3D3A] hover:bg-[#E5A02A]',
+        outline: 'border border-[var(--border-strong)] bg-[var(--surface)] text-[var(--title)] hover:bg-[var(--surface-muted)]',
+        secondary: 'bg-[var(--surface-warm)] text-[var(--title)] hover:bg-[var(--surface-muted)]',
+        ghost: 'text-[var(--text)] hover:bg-[var(--surface-muted)] hover:text-[var(--title)]',
+        destructive: 'bg-[var(--danger)] text-white hover:bg-[var(--danger-hover)]',
+        'destructive-outline': 'border border-[var(--danger-border)] bg-[var(--surface)] text-[var(--danger)] hover:bg-[var(--danger-soft)]',
+        link: 'h-auto px-0 text-[var(--accent)] underline-offset-4 hover:underline',
       },
       size: {
         default: 'h-8 px-3 text-[13px]',

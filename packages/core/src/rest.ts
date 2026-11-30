@@ -142,6 +142,36 @@ export interface RestCallInput {
   headers?: Record<string, string>;
 }
 
+export const endpointHookStepSchema = z.object({
+  id: z.string().trim().min(1).max(64),
+  endpointId: z.string().uuid(),
+  label: z.string().trim().max(120).optional().default(''),
+  onError: z.enum(['abort', 'continue']).default('abort'),
+});
+export type EndpointHookStep = z.infer<typeof endpointHookStepSchema>;
+
+export const endpointHooksSchema = z.object({
+  pre: z.array(endpointHookStepSchema).max(5).default([]),
+  post: z.array(endpointHookStepSchema).max(5).default([]),
+});
+export type EndpointHooksConfig = z.infer<typeof endpointHooksSchema>;
+
+export function parseEndpointHooks(raw: unknown): EndpointHooksConfig {
+  const parsed = endpointHooksSchema.safeParse(raw);
+  return parsed.success ? parsed.data : { pre: [], post: [] };
+}
+
+export interface EndpointExecutionTraceStep {
+  phase: 'service_auth' | 'pre' | 'main' | 'post';
+  label: string;
+  endpointId?: string;
+  method?: HttpMethod;
+  status: 'ok' | 'skipped' | 'error';
+  httpStatus?: number;
+  durationMs?: number;
+  detail?: string;
+}
+
 export interface RestCallResult {
   endpoint: string;
   method: HttpMethod;
@@ -155,6 +185,7 @@ export interface RestCallResult {
   redacted?: boolean;
   truncated?: boolean;
   outcomeUnknown?: boolean;
+  trace?: EndpointExecutionTraceStep[];
 }
 
 export class RestValidationError extends Error {
@@ -663,7 +694,13 @@ function assertRestInputBounds(endpoint: RestEndpoint, input: RestCallInput, hea
 }
 
 /** Single deadline across preparation, DNS, all redirects and body; parent cancellation is additive. */
-export async function executeRestEndpoint(endpoint: RestEndpoint, input: RestCallInput, parentSignal?: AbortSignal): Promise<RestCallResult> {
+export async function executeRestEndpoint(
+  endpoint: RestEndpoint,
+  input: RestCallInput,
+  parentSignal?: AbortSignal,
+  options?: { depth?: number },
+): Promise<RestCallResult> {
+  const depth = options?.depth ?? 0;
   const started = performance.now();
   const timeoutMs = Math.min(Math.max(endpoint.timeoutMs || 30_000, 1_000), MAX_TIMEOUT_MS);
   const timer = AbortSignal.timeout(timeoutMs);
@@ -673,9 +710,73 @@ export async function executeRestEndpoint(endpoint: RestEndpoint, input: RestCal
     signal.throwIfAborted();
   };
   let mutationDispatched = false;
+  const trace: EndpointExecutionTraceStep[] = [];
+  const hooks = depth === 0 ? parseEndpointHooks((endpoint as { hooks?: unknown }).hooks) : { pre: [], post: [] };
+
+  const runHookList = async (phase: 'pre' | 'post', steps: EndpointHookStep[]) => {
+    if (!steps.length) return;
+    const ids = [...new Set(steps.map((s) => s.endpointId).filter((id) => id !== endpoint.id))];
+    if (!ids.length) return;
+    const targets = await prisma.restEndpoint.findMany({
+      where: { userId: endpoint.userId, id: { in: ids } },
+    });
+    const byId = new Map(targets.map((t) => [t.id, t]));
+    for (const step of steps) {
+      check();
+      if (step.endpointId === endpoint.id) continue;
+      const target = byId.get(step.endpointId);
+      const label = step.label?.trim() || target?.name || 'Endpoint auxiliar';
+      if (!target || !target.enabled) {
+        trace.push({
+          phase,
+          endpointId: step.endpointId,
+          label,
+          method: target?.method,
+          status: 'skipped',
+          detail: !target ? 'Endpoint não encontrado' : 'Endpoint desativado',
+        });
+        if (step.onError === 'abort') {
+          throw new RestExecutionError('UPSTREAM_ERROR', `Falha na etapa "${label}": endpoint indisponível.`, mutationDispatched);
+        }
+        continue;
+      }
+      const stepStart = performance.now();
+      try {
+        const subRes = await executeRestEndpoint(target, {}, signal, { depth: depth + 1 });
+        trace.push({
+          phase,
+          endpointId: target.id,
+          label,
+          method: target.method,
+          status: subRes.ok ? 'ok' : 'error',
+          httpStatus: subRes.status,
+          durationMs: Math.round(performance.now() - stepStart),
+          detail: subRes.ok ? `HTTP ${subRes.status}` : `HTTP ${subRes.status}`,
+        });
+        if (!subRes.ok && step.onError === 'abort') {
+          throw new RestExecutionError('UPSTREAM_ERROR', `Falha na etapa "${label}" (HTTP ${subRes.status}).`, mutationDispatched);
+        }
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : 'Erro na requisição auxiliar';
+        trace.push({
+          phase,
+          endpointId: target.id,
+          label,
+          method: target.method,
+          status: 'error',
+          durationMs: Math.round(performance.now() - stepStart),
+          detail: msg.slice(0, 140),
+        });
+        if (step.onError === 'abort') throw err;
+      }
+    }
+  };
+
   try {
     check();
     if (!endpoint.enabled) throw new RestValidationError('Endpoint desativado.');
+    if (hooks.pre.length) await runHookList('pre', hooks.pre);
+
     const mappings = parseUrlParams(endpoint.urlParams);
     const method = endpoint.method;
     const allowsBody = method !== 'GET';
@@ -717,11 +818,19 @@ export async function executeRestEndpoint(endpoint: RestEndpoint, input: RestCal
     // Herança automática da autenticação gerenciada do serviço (OAuth 2.0 / Custom Token)
     let serviceAuth: ResolvedServiceAuth | null = null;
     if (endpoint.serviceId && endpoint.useServiceAuth !== false) {
+      const authStart = performance.now();
       serviceAuth = await resolveServiceAuthHeader(endpoint.serviceId, endpoint.userId, {
         endpointId: endpoint.id,
         signal,
       });
       if (serviceAuth) {
+        trace.push({
+          phase: 'service_auth',
+          label: 'Autenticação da API',
+          status: 'ok',
+          durationMs: Math.round(performance.now() - authStart),
+          detail: `Header ${serviceAuth.headerName} pronto`,
+        });
         const lowerAuthName = serviceAuth.headerName.toLowerCase();
         const filtered = defaultHeaders.filter((h) => h.name.toLowerCase() !== lowerAuthName);
         filtered.push({
@@ -791,6 +900,7 @@ export async function executeRestEndpoint(endpoint: RestEndpoint, input: RestCal
       return { response, finalUrl: url };
     };
 
+    const mainStart = performance.now();
     let { response: res, finalUrl: currentUrl } = await dispatchWithRedirects(initialUrl, method, currentBody);
 
     // Retry automático (máximo 1 vez) em 401/403 quando o token gerenciado do serviço pode ter expirado/sido revogado
@@ -801,6 +911,7 @@ export async function executeRestEndpoint(endpoint: RestEndpoint, input: RestCal
       ((res.status === 401 && serviceAuth.retryOn401) || (res.status === 403 && serviceAuth.retryOn403))
     ) {
       void res.body?.cancel().catch(() => undefined);
+      const refreshStart = performance.now();
       const refreshed = await resolveServiceAuthHeader(endpoint.serviceId, endpoint.userId, {
         endpointId: endpoint.id,
         forceRefresh: true,
@@ -808,6 +919,13 @@ export async function executeRestEndpoint(endpoint: RestEndpoint, input: RestCal
         signal,
       });
       if (refreshed) {
+        trace.push({
+          phase: 'service_auth',
+          label: 'Renovação automática de token',
+          status: 'ok',
+          durationMs: Math.round(performance.now() - refreshStart),
+          detail: `Retry após HTTP ${res.status}`,
+        });
         for (const existingKey of Object.keys(currentHeaders)) {
           if (existingKey.toLowerCase() === refreshed.headerName.toLowerCase()) delete currentHeaders[existingKey];
         }
@@ -841,6 +959,22 @@ export async function executeRestEndpoint(endpoint: RestEndpoint, input: RestCal
     const contentType = sensitive || !res.ok || truncated || !rawContentType || rawContentType.length > 128
       ? null : rawContentType;
     check();
+
+    trace.push({
+      phase: 'main',
+      endpointId: endpoint.id,
+      label: endpoint.name,
+      method,
+      status: res.ok && !truncated ? 'ok' : 'error',
+      httpStatus: res.status,
+      durationMs: Math.round(performance.now() - mainStart),
+      detail: `HTTP ${res.status}`,
+    });
+
+    if (res.ok && !truncated && hooks.post.length) {
+      await runHookList('post', hooks.post);
+    }
+
     return {
       endpoint: containsSensitive(endpoint.slug, variants) ? '' : endpoint.slug,
       method, url: containsSensitive(safeUrl, variants) ? '' : safeUrl,
@@ -849,6 +983,7 @@ export async function executeRestEndpoint(endpoint: RestEndpoint, input: RestCal
       ...(redacted ? { redacted: true } : {}),
       ...(truncated ? { truncated: true, code: 'REST_RESPONSE_LIMIT', outcomeUnknown: mutationDispatched }
         : !res.ok ? { code: 'UPSTREAM_HTTP_ERROR' } : {}),
+      ...(depth === 0 ? { trace } : {}),
     };
   } catch (error) {
     if (timer.aborted || performance.now() - started >= timeoutMs || (error instanceof RestExecutionError && error.code === 'REST_TIMEOUT')

@@ -141,7 +141,7 @@ function Templates({ onChanged }: { onChanged?: () => void }) {
   return (
     <Panel>
       <PanelHead title="Templates" description="Confira pacote, versão exata e campos antes de aprovar.">
-        <select aria-label="Status" className="h-8 rounded-[var(--radius-control)] border border-[var(--border)] bg-white px-2 text-[13px]" value={status} onChange={(e) => setStatus(e.target.value as typeof status)}>
+        <select aria-label="Status" className="h-8 rounded-[var(--radius-control)] border border-[var(--border)] bg-[var(--surface)] px-2.5 text-[13px] text-[var(--title)]" value={status} onChange={(e) => setStatus(e.target.value as typeof status)}>
           <option value="pending">Em revisão</option>
           <option value="approved">Aprovados</option>
           <option value="rejected">Recusados</option>

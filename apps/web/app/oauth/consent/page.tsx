@@ -80,29 +80,36 @@ function Consent() {
   if (!req) return <Skeleton className="h-80" />;
 
   return (
-    <div className="grid gap-5">
-      <div>
+    <div className="grid gap-6">
+      <div className="border-b border-[var(--border)] pb-4">
         <h1 className="text-[22px] font-semibold tracking-[-0.02em] text-[var(--title)]">
-          <span className="text-[var(--accent)]">{req.clientName}</span> quer acessar seus MCPs
+          <span className="text-[var(--accent)]">{req.clientName}</span> quer acessar seus conectores
         </h1>
         <p className="mt-1.5 text-[13.5px] text-[var(--muted)]">
-          Depois de autorizar, você volta para <strong className="code-block text-[var(--title)]">{req.redirectHost}</strong>. O cliente só vê os MCPs, tools e endpoints REST marcados abaixo.
+          Depois de autorizar, você volta para <strong className="code-block text-[var(--title)]">{req.redirectHost}</strong>. O cliente só vê os conectores, ferramentas e endpoints liberados abaixo.
         </p>
       </div>
-      <div className="grid gap-2">
-        <p className="text-[13px] font-medium text-[var(--title)]">MCPs, tools e endpoints REST liberados</p>
-        <McpPicker items={req.installations} value={scope} onChange={setScope} />
+
+      <McpPicker items={req.installations} value={scope} onChange={setScope} />
+
+      <div className="max-w-md">
+        <FormField id="cname" label="Nome desta credencial" hint="Aparece em Credenciais. Você pode revogar quando quiser.">
+          <Input value={name} onChange={(e) => setName(e.target.value)} />
+        </FormField>
       </div>
-      <FormField id="cname" label="Nome desta conexão" hint="Aparece em Credenciais. Você pode revogar quando quiser.">
-        <Input value={name} onChange={(e) => setName(e.target.value)} />
-      </FormField>
+
       <p className="flex items-start gap-2 text-[12.5px] text-[var(--muted)]">
         <ShieldCheck className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[var(--positive)]" aria-hidden="true" />
-        O cliente recebe um token de 1 hora, renovável. Seus segredos dos MCPs nunca saem do Plugway.
+        O cliente recebe um token temporário renovável. Seus secrets e credenciais nunca saem do Plugway.
       </p>
-      <div className="flex justify-end gap-2">
-        <Button variant="outline" size="lg" onClick={() => decide('deny')} loading={busy === 'deny'} disabled={Boolean(busy)}>Negar</Button>
-        <Button size="lg" onClick={() => decide('approve')} loading={busy === 'approve'} disabled={Boolean(busy)}>Autorizar</Button>
+
+      <div className="flex justify-end gap-2 border-t border-[var(--border)] pt-4">
+        <Button variant="outline" size="lg" onClick={() => decide('deny')} loading={busy === 'deny'} disabled={Boolean(busy)}>
+          Negar
+        </Button>
+        <Button size="lg" onClick={() => decide('approve')} loading={busy === 'approve'} disabled={Boolean(busy)}>
+          Autorizar
+        </Button>
       </div>
     </div>
   );
@@ -110,12 +117,12 @@ function Consent() {
 
 export default function ConsentPage() {
   return (
-    <div className="min-h-screen bg-[var(--surface-footer)] px-4 py-10">
-      <div className="mx-auto max-w-lg">
+    <div className="min-h-screen bg-[var(--background)] px-4 py-10">
+      <div className="mx-auto max-w-4xl">
         <div className="mb-6 flex justify-center">
           <Logo href={null} />
         </div>
-        <div className="rounded-[16px] border border-[var(--border)] bg-white p-6 sm:p-8">
+        <div className="rounded-[var(--radius-modal)] border border-[var(--border)] bg-[var(--surface)] p-6 sm:p-8">
           <Suspense>
             <Consent />
           </Suspense>

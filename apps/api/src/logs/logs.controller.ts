@@ -50,60 +50,145 @@ export class LogsController {
     };
   }
 
-  /** Painel de uso: volume, erros, latência, tools e MCPs mais usados. */
+  /** Painel de uso: volume, erros, latência, tokens, chamadas por dia e por credencial. */
   @Get('stats/usage')
-  async usage(@CurrentUser() user: User, @Query('days') daysRaw?: string) {
-    const days = Math.min(Math.max(Number(daysRaw) || 7, 1), 30);
-    const since = new Date(Date.now() - days * 86400_000);
-    const rows = await prisma.callLog.findMany({
-      where: { userId: user.id, createdAt: { gte: since } },
-      select: { mcp: true, tool: true, status: true, durationMs: true, createdAt: true },
-      take: 100_000,
-    });
+  async usage(
+    @CurrentUser() user: User,
+    @Query('days') daysRaw?: string,
+    @Query('from') fromRaw?: string,
+    @Query('to') toRaw?: string,
+    @Query('installationId') installationId?: string,
+    @Query('grantId') grantId?: string,
+  ) {
+    const now = Date.now();
+    let rangeStart: Date;
+    let rangeEnd: Date;
+    let days: number;
+
+    const parsedFrom = fromRaw ? Date.parse(fromRaw.length === 10 ? `${fromRaw}T00:00:00.000Z` : fromRaw) : NaN;
+    const parsedTo = toRaw ? Date.parse(toRaw.length === 10 ? `${toRaw}T23:59:59.999Z` : toRaw) : NaN;
+
+    if (!Number.isNaN(parsedFrom) && !Number.isNaN(parsedTo) && parsedFrom <= parsedTo) {
+      const maxSpanMs = 31 * 86400_000;
+      const clampedFrom = Math.max(parsedFrom, parsedTo - maxSpanMs);
+      rangeStart = new Date(clampedFrom);
+      rangeEnd = new Date(Math.min(parsedTo, now + 86400_000));
+      days = Math.min(Math.max(Math.ceil((rangeEnd.getTime() - rangeStart.getTime()) / 86400_000), 1), 31);
+    } else {
+      days = Math.min(Math.max(Number(daysRaw) || 7, 1), 30);
+      rangeEnd = new Date(now);
+      rangeStart = new Date(now - days * 86400_000);
+    }
+
+    const where: Prisma.CallLogWhereInput = {
+      userId: user.id,
+      createdAt: { gte: rangeStart, lte: rangeEnd },
+    };
+    if (installationId) where.installationId = installationId;
+    if (grantId) where.grantId = grantId;
+
+    const [rows, accountTotal, installations, grants] = await Promise.all([
+      prisma.callLog.findMany({
+        where,
+        select: {
+          mcp: true,
+          tool: true,
+          status: true,
+          durationMs: true,
+          createdAt: true,
+          grantId: true,
+          requestBytes: true,
+          responseBytes: true,
+          inputTokens: true,
+          outputTokens: true,
+          grant: { select: { id: true, name: true } },
+        },
+        take: 100_000,
+      }),
+      prisma.accountTokenTotal.findUnique({ where: { userId: user.id } }),
+      prisma.installation.groupBy({ by: ['status'], where: { userId: user.id }, _count: true }),
+      prisma.accessGrant.count({ where: { userId: user.id, revokedAt: null } }),
+    ]);
+
     const byDay = new Map<string, { day: string; calls: number; errors: number }>();
-    for (let i = days - 1; i >= 0; i--) {
-      const day = new Date(Date.now() - i * 86400_000).toISOString().slice(0, 10);
+    const startDayUtc = new Date(Date.UTC(rangeStart.getUTCFullYear(), rangeStart.getUTCMonth(), rangeStart.getUTCDate()));
+    const endDayUtc = new Date(Date.UTC(rangeEnd.getUTCFullYear(), rangeEnd.getUTCMonth(), rangeEnd.getUTCDate()));
+    for (let cursor = startDayUtc.getTime(); cursor <= endDayUtc.getTime(); cursor += 86400_000) {
+      const day = new Date(cursor).toISOString().slice(0, 10);
       byDay.set(day, { day, calls: 0, errors: 0 });
     }
+
     const tools = new Map<string, { mcp: string; tool: string; calls: number; errors: number }>();
     const mcps = new Map<string, { mcp: string; calls: number; errors: number; totalMs: number }>();
+    const grantStats = new Map<string, { grantId: string | null; grantName: string; calls: number; errors: number }>();
     const durations: number[] = [];
     let errors = 0;
+    let inTokens = 0;
+    let outTokens = 0;
+
     for (const r of rows) {
       const err = r.status !== 'ok';
       if (err) errors++;
       durations.push(r.durationMs);
+      inTokens += r.inputTokens ?? estimateTokens(r.requestBytes);
+      outTokens += r.outputTokens ?? estimateTokens(r.responseBytes);
+
       const d = byDay.get(r.createdAt.toISOString().slice(0, 10));
       if (d) {
         d.calls++;
         if (err) d.errors++;
       }
+
       const key = `${r.mcp}/${r.tool}`;
       const t = tools.get(key) ?? { mcp: r.mcp, tool: r.tool, calls: 0, errors: 0 };
       t.calls++;
       if (err) t.errors++;
       tools.set(key, t);
+
       const m = mcps.get(r.mcp) ?? { mcp: r.mcp, calls: 0, errors: 0, totalMs: 0 };
       m.calls++;
       m.totalMs += r.durationMs;
       if (err) m.errors++;
       mcps.set(r.mcp, m);
+
+      const gKey = r.grantId ?? '__none__';
+      const g = grantStats.get(gKey) ?? {
+        grantId: r.grantId ?? null,
+        grantName: r.grant?.name ?? 'Sem credencial',
+        calls: 0,
+        errors: 0,
+      };
+      g.calls++;
+      if (err) g.errors++;
+      grantStats.set(gKey, g);
     }
+
     durations.sort((a, b) => a - b);
-    const [installations, grants] = await Promise.all([
-      prisma.installation.groupBy({ by: ['status'], where: { userId: user.id }, _count: true }),
-      prisma.accessGrant.count({ where: { userId: user.id, revokedAt: null } }),
-    ]);
+    const totalCalls = rows.length;
+    const accIn = accountTotal?.inputTokens ?? BigInt(0);
+    const accOut = accountTotal?.outputTokens ?? BigInt(0);
+
     return {
       days,
+      from: rangeStart.toISOString().slice(0, 10),
+      to: rangeEnd.toISOString().slice(0, 10),
       totals: {
-        calls: rows.length,
+        calls: totalCalls,
         errors,
-        errorRate: rows.length ? errors / rows.length : 0,
+        errorRate: totalCalls ? errors / totalCalls : 0,
         p50Ms: percentile(durations, 50),
         p95Ms: percentile(durations, 95),
+        inTokens,
+        outTokens,
+        totalTokens: inTokens + outTokens,
+        accountInputTokens: accIn.toString(),
+        accountOutputTokens: accOut.toString(),
+        accountTotalTokens: (accIn + accOut).toString(),
       },
       byDay: [...byDay.values()],
+      byGrant: [...grantStats.values()]
+        .sort((a, b) => b.calls - a.calls)
+        .map((g) => ({ ...g, share: totalCalls ? g.calls / totalCalls : 0 })),
       topTools: [...tools.values()].sort((a, b) => b.calls - a.calls).slice(0, 10),
       byMcp: [...mcps.values()]
         .sort((a, b) => b.calls - a.calls)

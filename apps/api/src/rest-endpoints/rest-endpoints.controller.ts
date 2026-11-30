@@ -1,6 +1,13 @@
 import { Body, Controller, Delete, Get, HttpCode, Param, ParseUUIDPipe, Patch, Post } from '@nestjs/common';
 import { z } from 'zod';
-import { REST_RESPONSE_POLICIES, httpMethodSchema, restHeaderInputSchema, adminUrlParamsSchema, type User } from '@plugway/core';
+import {
+  REST_RESPONSE_POLICIES,
+  httpMethodSchema,
+  restHeaderInputSchema,
+  adminUrlParamsSchema,
+  endpointHooksSchema,
+  type User,
+} from '@plugway/core';
 import { CurrentUser } from '../common/session';
 import { ZodPipe } from '../common/zod';
 import { RestEndpointsService } from './rest-endpoints.service';
@@ -24,6 +31,7 @@ const createSchema = z.object({
   timeoutMs: z.number().int().min(1000).max(60000).default(30000),
   enabled: z.boolean().default(true),
   responsePolicy: z.enum(REST_RESPONSE_POLICIES).default('metadata_only'),
+  hooks: endpointHooksSchema.optional().default({ pre: [], post: [] }),
 });
 
 const updateSchema = z.object({
@@ -41,6 +49,7 @@ const updateSchema = z.object({
   timeoutMs: z.number().int().min(1000).max(60000).optional(),
   enabled: z.boolean().optional(),
   responsePolicy: z.enum(REST_RESPONSE_POLICIES).optional(),
+  hooks: endpointHooksSchema.optional(),
 });
 
 const testSchema = z.object({
