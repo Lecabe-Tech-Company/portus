@@ -104,11 +104,30 @@ test('plugway-admin behind list_mcp_tools/call_mcp_tool enforces role + grant.al
       },
     });
 
+  const samplePng = Buffer.from(
+    '89504e470d0a1a0a0000000d49484452000000010000000108060000001f15c4890000000a49444154789c63000100000500010d0a2db40000000049454e44ae426082',
+    'hex',
+  );
+  const sampleSvg = Buffer.from(
+    '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16"><circle cx="8" cy="8" r="6"/></svg>',
+    'utf8',
+  );
+
   let localOrigin = '';
   const srv = http.createServer((req, res) => {
     if (req.url === '/openapi.json') {
       res.writeHead(200, { 'content-type': 'application/json' });
       res.end(sampleSpec(localOrigin));
+      return;
+    }
+    if (req.url === '/logo.png') {
+      res.writeHead(200, { 'content-type': 'image/png' });
+      res.end(samplePng);
+      return;
+    }
+    if (req.url === '/logo.svg') {
+      res.writeHead(200, { 'content-type': 'image/svg+xml' });
+      res.end(sampleSvg);
       return;
     }
     res.writeHead(404);
@@ -240,6 +259,7 @@ test('plugway-admin behind list_mcp_tools/call_mcp_tool enforces role + grant.al
             description: 'Published via admin MCP tool',
             transport: 'http',
             url: `${localOrigin}/mcp`,
+            logoUrl: `${localOrigin}/logo.png`,
             upstreamAuth: 'none',
             visibility: 'private',
           },
@@ -249,7 +269,30 @@ test('plugway-admin behind list_mcp_tools/call_mcp_tool enforces role + grant.al
       const pubData = JSON.parse(pubRes.content[0].text);
       assert.equal(pubData.ok, true);
       assert.equal(pubData.template.status, 'approved');
+      assert.equal(pubData.template.hasLogo, true);
       createdTemplateIds.push(pubData.template.id);
+
+      const savedTpl = await prisma.template.findUnique({ where: { id: pubData.template.id }, select: { logoUrl: true } });
+      assert.ok(savedTpl?.logoUrl?.startsWith('data:image/png;base64,'));
+
+      // Update logo from an SVG image URL via manage_catalog_mcp
+      const logoRes = await client.callTool({
+        name: 'call_mcp_tool',
+        arguments: {
+          mcp: PLUGWAY_ADMIN_SLUG,
+          tool: 'manage_catalog_mcp',
+          arguments: {
+            templateId: pubData.template.id,
+            action: 'update_logo',
+            logoUrl: `${localOrigin}/logo.svg`,
+          },
+        },
+      });
+      assert.ok(!logoRes.isError, logoRes.content[0].text);
+      const logoData = JSON.parse(logoRes.content[0].text);
+      assert.equal(logoData.hasLogo, true);
+      const updatedTpl = await prisma.template.findUnique({ where: { id: pubData.template.id }, select: { logoUrl: true } });
+      assert.ok(updatedTpl?.logoUrl?.startsWith('data:image/svg+xml;base64,'));
 
       // Import OpenAPI 3.0 spec via URL: dryRun preview first, then real import
       const dryRes = await client.callTool({

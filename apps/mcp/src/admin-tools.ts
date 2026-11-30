@@ -9,7 +9,6 @@ import {
   assertPublicEndpointUrl,
   assertPublicUrl,
   configSchemaSchema,
-  connectorLogoSchema,
   decryptJson,
   discoverApiSpecFromUrl,
   encryptEndpointHeaders,
@@ -26,6 +25,7 @@ import {
   refreshToolCache,
   refreshUserBuiltinInstallations,
   remotePool,
+  resolveConnectorLogoInput,
   resolvePackageRef,
   stopStdio,
   toPlugwaySlug,
@@ -130,7 +130,7 @@ export const ADMIN_CACHED_TOOLS: CachedTool[] = [
           },
         },
         visibility: { type: 'string', enum: ['public', 'private'], description: 'Visibilidade no catálogo (padrão: public).' },
-        logoUrl: { type: 'string', description: 'Logo opcional em data URI base64 (JPG, PNG, SVG, WebP ou AVIF até 512 KB).' },
+        logoUrl: { type: 'string', description: 'Logo opcional: URL pública de imagem (https://...) ou data URI base64 (JPG, PNG, SVG, WebP ou AVIF até 512 KB).' },
         supersedesId: { type: 'string', description: 'UUID da versão anterior no catálogo ao publicar uma atualização.' },
       },
       additionalProperties: false,
@@ -139,7 +139,7 @@ export const ADMIN_CACHED_TOOLS: CachedTool[] = [
   {
     name: 'manage_catalog_mcp',
     description:
-      'Aprova, recusa (com nota), atualiza logo ou exclui um conector do catálogo do Plugway. / Approve, reject, update logo or delete a catalog MCP.',
+      'Aprova, recusa (com nota), atualiza logo (por URL de imagem ou data URI) ou exclui um conector do catálogo do Plugway. / Approve, reject, update logo or delete a catalog MCP.',
     annotations: { readOnlyHint: false },
     inputSchema: {
       type: 'object',
@@ -149,7 +149,7 @@ export const ADMIN_CACHED_TOOLS: CachedTool[] = [
         slug: { type: 'string', description: 'Slug do template (alternativa a templateId).' },
         action: { type: 'string', enum: ['approve', 'reject', 'update_logo', 'delete'] },
         note: { type: 'string', description: 'Motivo (obrigatório quando action="reject").' },
-        logoUrl: { type: ['string', 'null'], description: 'Data URI base64 (JPG/PNG/SVG/WebP/AVIF) ou null para remover.' },
+        logoUrl: { type: ['string', 'null'], description: 'URL pública de imagem (https://...), data URI base64 (JPG/PNG/SVG/WebP/AVIF até 512 KB) ou null para remover.' },
       },
       additionalProperties: false,
     },
@@ -184,7 +184,7 @@ export const ADMIN_CACHED_TOOLS: CachedTool[] = [
         transport: { type: 'string', enum: ['http', 'sse'], description: 'Transporte do MCP remoto (padrão: http).' },
         name: { type: 'string', description: 'Nome do conector (obrigatório em source="remote").' },
         slug: { type: 'string', description: 'Slug 2–40 chars (gerado automaticamente se omitido).' },
-        logoUrl: { type: 'string', description: 'Logo opcional em data URI base64 (JPG, PNG, SVG, WebP ou AVIF até 512 KB).' },
+        logoUrl: { type: 'string', description: 'Logo opcional: URL pública de imagem (https://...) ou data URI base64 (JPG, PNG, SVG, WebP ou AVIF até 512 KB).' },
         values: { type: 'object', additionalProperties: { type: 'string' }, description: 'Valores de configuração exigidos pelo configSchema do template.' },
         upstreamAuth: { type: 'string', enum: ['none', 'headers', 'oauth'], description: 'Autenticação para source="remote" (padrão: none).' },
         headers: {
@@ -206,7 +206,7 @@ export const ADMIN_CACHED_TOOLS: CachedTool[] = [
   {
     name: 'manage_mcp',
     description:
-      'Atualiza configuração/logo, força descoberta de tools (refresh), ativa/desativa, vincula/desvincula da credencial atual ou remove um conector instalado. / Manage installed MCP connector.',
+      'Atualiza configuração/logo (por URL de imagem ou data URI), força descoberta de tools (refresh), ativa/desativa, vincula/desvincula da credencial atual ou remove um conector instalado. / Manage installed MCP connector.',
     annotations: { readOnlyHint: false },
     inputSchema: {
       type: 'object',
@@ -218,7 +218,7 @@ export const ADMIN_CACHED_TOOLS: CachedTool[] = [
         name: { type: 'string' },
         newSlug: { type: 'string' },
         url: { type: 'string' },
-        logoUrl: { type: ['string', 'null'] },
+        logoUrl: { type: ['string', 'null'], description: 'URL pública de imagem (https://...), data URI base64 (JPG/PNG/SVG/WebP/AVIF até 512 KB) ou null para remover.' },
         values: { type: 'object', additionalProperties: { type: 'string' } },
         headers: {
           type: 'array',
@@ -591,9 +591,7 @@ export async function callAdminTool(
 
         let validatedLogo: string | null = null;
         if (input.logoUrl) {
-          const parsedLogo = connectorLogoSchema.safeParse(input.logoUrl);
-          if (!parsedLogo.success) return fail(parsedLogo.error.issues[0]?.message ?? 'Logo inválido.');
-          validatedLogo = parsedLogo.data;
+          validatedLogo = await resolveConnectorLogoInput(input.logoUrl);
         }
 
         let resolvedPackageRef: string | null = null;
@@ -660,7 +658,7 @@ export async function callAdminTool(
         });
         return json({
           ok: true,
-          template: created,
+          template: { ...created, hasLogo: Boolean(validatedLogo) },
           catalogUrl: `${env.appUrl}/installations`,
           next: `Use call_mcp_tool({ mcp: "plugway-admin", tool: "register_mcp", arguments: { source: "template", templateId: "${created.id}" } }) para instalar agora.`,
         });
@@ -693,12 +691,7 @@ export async function callAdminTool(
         }
 
         if (action === 'update_logo') {
-          let nextLogo: string | null = null;
-          if (logoUrl !== null && logoUrl !== undefined) {
-            const parsedLogo = connectorLogoSchema.safeParse(logoUrl);
-            if (!parsedLogo.success) return fail(parsedLogo.error.issues[0]?.message ?? 'Logo inválido.');
-            nextLogo = parsedLogo.data;
-          }
+          const nextLogo = logoUrl !== null && logoUrl !== undefined ? await resolveConnectorLogoInput(logoUrl) : null;
           const updated = await prisma.template.update({
             where: { id: t.id },
             data: { logoUrl: nextLogo },
@@ -769,9 +762,7 @@ export async function callAdminTool(
 
         let validatedLogo: string | null = null;
         if (input.logoUrl) {
-          const parsedLogo = connectorLogoSchema.safeParse(input.logoUrl);
-          if (!parsedLogo.success) return fail(parsedLogo.error.issues[0]?.message ?? 'Logo inválido.');
-          validatedLogo = parsedLogo.data;
+          validatedLogo = await resolveConnectorLogoInput(input.logoUrl);
         }
 
         let data: Prisma.InstallationUncheckedCreateInput;
@@ -889,6 +880,7 @@ export async function callAdminTool(
             slug: inst.slug,
             name: inst.name,
             transport: inst.transport,
+            hasLogo: Boolean(inst.logoUrl),
             status: refreshed?.status ?? inst.status,
             lastError: refreshed?.lastError ?? null,
             toolCount,
@@ -957,13 +949,7 @@ export async function callAdminTool(
           updateData.slug = input.newSlug;
         }
         if (input.logoUrl !== undefined) {
-          if (input.logoUrl === null) {
-            updateData.logoUrl = null;
-          } else {
-            const parsedLogo = connectorLogoSchema.safeParse(input.logoUrl);
-            if (!parsedLogo.success) return fail(parsedLogo.error.issues[0]?.message ?? 'Logo inválido.');
-            updateData.logoUrl = parsedLogo.data;
-          }
+          updateData.logoUrl = input.logoUrl === null ? null : await resolveConnectorLogoInput(input.logoUrl);
         }
         let reconnect = false;
         if (input.url !== undefined && !inst.templateId) {
@@ -992,7 +978,7 @@ export async function callAdminTool(
           if (inst.transport === 'stdio') void refreshToolCache(inst.id).catch(() => undefined);
           else await refreshToolCache(inst.id).catch(() => undefined);
         }
-        return json({ ok: true, id: saved.id, slug: saved.slug, name: saved.name, reconnected: reconnect });
+        return json({ ok: true, id: saved.id, slug: saved.slug, name: saved.name, hasLogo: Boolean(saved.logoUrl), reconnected: reconnect });
       }
 
       case 'import_api': {
