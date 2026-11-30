@@ -387,11 +387,15 @@ export function RestEndpointForm({
               <Input type="number" min={1000} max={60000} step={1000} value={timeoutMs} onChange={(e) => setTimeoutMs(e.target.value)} />
             </FormField>
             <FormField id="ep-response-policy" label="Resposta com credenciais" hint="Libere o corpo apenas para APIs confiáveis. A detecção de segredos não é infalível.">
-              <label className="flex items-center gap-2 text-[13px]">
-                <Checkbox checked={responsePolicy === 'redacted_body'} onCheckedChange={(v) => setResponsePolicy(v === true ? 'redacted_body' : 'metadata_only')} />
-                Permitir corpo de sucesso sanitizado
-              </label>
-              <p className="text-[12px] text-[var(--muted)]">Desmarcado: somente status e metadados em chamadas com credenciais.</p>
+              {(controlProps) => (
+                <div className="grid gap-2">
+                  <label className="flex items-center gap-2 text-[13px]">
+                    <Checkbox {...controlProps} checked={responsePolicy === 'redacted_body'} onCheckedChange={(v) => setResponsePolicy(v === true ? 'redacted_body' : 'metadata_only')} />
+                    Permitir corpo de sucesso sanitizado
+                  </label>
+                  <p className="text-[12px] text-[var(--muted)]">Desmarcado: somente status e metadados em chamadas com credenciais.</p>
+                </div>
+              )}
             </FormField>
             <div className="flex items-end pb-1">
               <label className="flex cursor-pointer items-center gap-2.5 text-[13px] font-medium text-[var(--title)]">
