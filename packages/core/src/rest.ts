@@ -7,7 +7,7 @@ import { decryptJson, encryptJson } from './crypto';
 import { prisma, type HttpMethod, type RestEndpoint } from './db';
 import { assertPublicUrl, parsePublicUrl, NetworkPolicyError } from './net';
 import { pinnedHttpRequest, assertRedirectOrigin, isSensitiveHeader } from './pinned-http';
-import { valueRefSchema, headerTemplate, publicMappings, assertProtectedInputs, prepareRestReferences, RestReferenceError, type HeaderPart } from './rest-references';
+import { valueRefSchema, headerTemplate, hasReferenceSyntax, publicMappings, assertProtectedInputs, prepareRestReferences, RestReferenceError, type HeaderPart } from './rest-references';
 import type { InstallationConfig } from './templates';
 import type { CachedTool, LoadedInstallation } from './upstream';
 
@@ -181,8 +181,8 @@ export function decryptEndpointHeaders(encrypted: string): RestHeaderSecret[] {
 export function maskEndpointHeaders(headers: RestHeaderSecret[]): MaskedRestHeader[] {
   return headers.map((h) => ({
     name: h.name,
-    value: h.secret || isSensitiveHeader(h.name) ? null : h.value,
-    secret: h.secret || isSensitiveHeader(h.name),
+    value: h.secret || isSensitiveHeader(h.name) || hasReferenceSyntax(h.value) ? null : h.value,
+    secret: h.secret || isSensitiveHeader(h.name) || hasReferenceSyntax(h.value),
     valueSet: Boolean(h.value || h.parts),
     ...(h.parts ? { template: headerTemplate(h.parts) } : {}),
   }));
@@ -794,8 +794,8 @@ function summarizeEndpoint(ep: RestEndpoint) {
     outputSchema: ep.outputSchema ?? null,
     configuredHeaders: headers.map((h) => ({
       name: h.name,
-      protected: h.secret || isSensitiveHeader(h.name),
-      ...(h.secret || isSensitiveHeader(h.name) ? {} : { defaultValue: h.value }),
+      protected: h.secret || isSensitiveHeader(h.name) || hasReferenceSyntax(h.value),
+      ...(h.secret || isSensitiveHeader(h.name) || hasReferenceSyntax(h.value) ? {} : { defaultValue: h.value }),
     })),
   };
 }
