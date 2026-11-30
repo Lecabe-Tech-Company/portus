@@ -24,7 +24,10 @@ const EXPIRY = [
 function initialScope(grant: Grant | null): GrantScopeMap {
   const map: GrantScopeMap = {};
   for (const i of grant?.installations ?? []) {
-    map[i.id] = i.allowedTools ?? null;
+    map[i.id] = {
+      allowedTools: i.allowedTools ?? null,
+      allowedEndpoints: i.allowedEndpoints ?? null,
+    };
   }
   return map;
 }
@@ -43,9 +46,10 @@ export function GrantForm({ installations, grant }: { installations: Installatio
     e.preventDefault();
     setSaving(true);
     setErrors({});
-    const payloadInstallations = Object.entries(scope).map(([installationId, allowedTools]) => ({
+    const payloadInstallations = Object.entries(scope).map(([installationId, entry]) => ({
       installationId,
-      allowedTools,
+      allowedTools: entry.allowedTools,
+      allowedEndpoints: entry.allowedEndpoints,
     }));
     try {
       if (grant) {
@@ -93,11 +97,11 @@ export function GrantForm({ installations, grant }: { installations: Installatio
 
       <section className="grid gap-2">
         <div>
-          <h2 className="text-[14px] font-semibold text-[var(--title)]">MCPs e tools liberados</h2>
+          <h2 className="text-[14px] font-semibold text-[var(--title)]">MCPs, tools e endpoints REST liberados</h2>
           <p className="text-[13px] text-[var(--muted)]">
             {grant?.type === 'oauth'
-              ? 'O cliente OAuth só enxerga os MCPs marcados. Clique no botão de tools de cada MCP para escolher tools específicas.'
-              : 'O agente com este token só enxerga os MCPs marcados. Clique no botão de tools de cada MCP para escolher tools específicas.'}
+              ? 'O cliente OAuth só enxerga os MCPs marcados. Expanda cada MCP para escolher tools ou endpoints REST específicos.'
+              : 'O agente com este token só enxerga os MCPs marcados. Expanda cada MCP para escolher tools ou endpoints REST específicos.'}
           </p>
         </div>
         <McpPicker items={installations} value={scope} onChange={setScope} fill />

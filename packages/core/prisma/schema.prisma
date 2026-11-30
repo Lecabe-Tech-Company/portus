@@ -241,12 +241,14 @@ model AccessGrant {
 }
 
 model AccessGrantInstallation {
-  grantId        String
-  grant          AccessGrant  @relation(fields: [grantId], references: [id], onDelete: Cascade)
-  installationId String
-  installation   Installation @relation(fields: [installationId], references: [id], onDelete: Cascade)
-  /// null = todas as tools (v1 sempre null).
-  allowedTools   Json?
+  grantId          String
+  grant            AccessGrant  @relation(fields: [grantId], references: [id], onDelete: Cascade)
+  installationId   String
+  installation     Installation @relation(fields: [installationId], references: [id], onDelete: Cascade)
+  /// null = todas as tools; array de nomes = apenas as tools listadas.
+  allowedTools     Json?
+  /// null = todos os endpoints REST da instalação; array de RestEndpoint.id = apenas os endpoints listados (builtin).
+  allowedEndpoints Json?
 
   @@id([grantId, installationId])
 }

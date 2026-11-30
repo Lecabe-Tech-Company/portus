@@ -319,3 +319,61 @@ test('T12 admin/MCP protected responses, explicit policy, trace and CallLog sani
   assert.equal(log.error, 'REST_VALIDATION');
   assert.ok(!JSON.stringify([failBody, failedMcp, log]).includes(sentinel));
 });
+
+test('B19 per-credential allowedTools and allowedEndpoints restrict discovery and execution', async () => {
+  const epAllowed = await createRest('cred-ep-allowed');
+  const epBlocked = await createRest('cred-ep-blocked');
+  const tok = core.newAccessToken();
+  const scopedGrant = await prisma.accessGrant.create({
+    data: {
+      userId: owner.id,
+      type: 'token',
+      name: 'scoped-tools-and-endpoints',
+      tokenHash: tok.hash,
+      tokenPrefix: tok.display,
+      installations: {
+        create: [
+          { installationId: remote.id, allowedTools: [] },
+          {
+            installationId: builtin.id,
+            allowedTools: ['list_api_endpoints', 'get_api_endpoint', 'call_api_endpoint'],
+            allowedEndpoints: [epAllowed.id],
+          },
+        ],
+      },
+    },
+  });
+  const scopedHub = await makeHub(scopedGrant);
+
+  // 1. Remote MCP with allowedTools=[] hides tools and denies call before I/O
+  const remoteList = await scopedHub.callTool({ name: 'list_mcp_tools', arguments: { mcp: 'fake-remote' } });
+  assert.ok(!remoteList.isError);
+  assert.equal(body(remoteList).tools.length, 0);
+  const mcpCallsBefore = fixture.mcpCalls;
+  const deniedTool = await call(scopedHub, 'fake-remote', 'echo_fixture', { message: 'nope' });
+  assert.equal(deniedTool.isError, true);
+  assert.ok(!deniedTool.content[0].text.includes('echo_fixture'), 'must not reflect unauthorized tool name');
+  assert.equal(fixture.mcpCalls, mcpCallsBefore);
+
+  // 2. Builtin REST with allowedEndpoints=[epAllowed.id] never leaks blocked endpoint in discovery or execution
+  const restDiscovery = await scopedHub.callTool({ name: 'list_mcp_tools', arguments: { mcp: 'plugway-rest', tool: 'call_api_endpoint' } });
+  assert.ok(!restDiscovery.isError);
+  const discText = JSON.stringify(body(restDiscovery));
+  assert.ok(discText.includes('cred-ep-allowed'));
+  assert.ok(!discText.includes('cred-ep-blocked'), 'blocked endpoint must not leak in list_mcp_tools');
+
+  const epList = await call(scopedHub, 'plugway-rest', 'list_api_endpoints');
+  assert.ok(!epList.isError);
+  assert.deepEqual(body(epList).endpoints.map((e) => e.slug), ['cred-ep-allowed']);
+
+  const hitsBefore = fixture.hits.length;
+  const blockedGet = await call(scopedHub, 'plugway-rest', 'get_api_endpoint', { slug: 'cred-ep-blocked' });
+  assert.equal(blockedGet.isError, true);
+  const blockedCall = await call(scopedHub, 'plugway-rest', 'call_api_endpoint', { slug: 'cred-ep-blocked' });
+  assert.equal(blockedCall.isError, true);
+  assert.equal(fixture.hits.length, hitsBefore, 'blocked REST endpoint must not trigger upstream I/O');
+
+  const okCall = await call(scopedHub, 'plugway-rest', 'call_api_endpoint', { slug: 'cred-ep-allowed' });
+  assert.ok(!okCall.isError);
+  assert.equal(fixture.hits.length, hitsBefore + 1);
+});

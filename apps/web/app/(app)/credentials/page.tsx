@@ -79,23 +79,37 @@ export default function CredentialsPage() {
                   <p className="mt-1 flex flex-wrap gap-1">
                     {g.installations.length ? (
                       g.installations.map((i) => {
-                        const restricted = i.allowedTools != null;
+                        const toolsRestricted = i.allowedTools != null;
+                        const endpointsRestricted = i.allowedEndpoints != null;
+                        const parts: string[] = [];
+                        const tips: string[] = [];
+                        if (toolsRestricted) {
+                          parts.push(`${i.allowedTools!.length}/${i.toolCount ?? i.allowedTools!.length} tools`);
+                          tips.push(
+                            i.allowedTools!.length
+                              ? `Tools liberadas: ${i.allowedTools!.join(', ')}`
+                              : 'Nenhuma tool liberada',
+                          );
+                        }
+                        if (endpointsRestricted) {
+                          parts.push(`${i.allowedEndpoints!.length}/${i.endpointCount ?? i.allowedEndpoints!.length} endpoints`);
+                          const slugs = i.allowedEndpointSlugs ?? [];
+                          tips.push(
+                            slugs.length
+                              ? `Endpoints REST liberados: ${slugs.join(', ')}`
+                              : 'Nenhum endpoint REST liberado',
+                          );
+                        }
                         return (
                           <span
                             key={i.id}
-                            title={
-                              restricted
-                                ? i.allowedTools!.length
-                                  ? `Tools liberadas: ${i.allowedTools!.join(', ')}`
-                                  : 'Nenhuma tool liberada'
-                                : 'Todas as tools liberadas'
-                            }
+                            title={tips.length ? tips.join(' · ') : 'Todas as tools e endpoints liberados'}
                             className="code-block inline-flex items-center gap-1 rounded border border-[var(--border)] px-1.5 text-[11px] text-[var(--text)]"
                           >
                             {i.slug}
-                            {restricted && (
+                            {parts.length > 0 && (
                               <span className="font-sans text-[10.5px] font-medium text-[var(--accent-strong)]">
-                                ({i.allowedTools!.length}/{i.toolCount ?? i.allowedTools!.length})
+                                ({parts.join(' · ')})
                               </span>
                             )}
                           </span>

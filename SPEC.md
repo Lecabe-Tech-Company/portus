@@ -134,7 +134,7 @@ AccessGrant 1──* CallLog
 `id`, `userId`, `type` (`token`|`oauth`), `name`, `tokenPrefix` (`plw_xxxx`, para exibição), `tokenHash` (SHA-256), `oauthClientId`, `lastUsedAt`, `expiresAt`, `revokedAt`, `createdAt`.
 
 **AccessGrantInstallation**
-`grantId`, `installationId`, `allowedTools` (JSON, `null` = todas as tools, inclusive futuras; array de nomes = apenas as tools listadas).
+`grantId`, `installationId`, `allowedTools` (JSON, `null` = todas as tools, inclusive futuras; array de nomes = apenas as tools listadas), `allowedEndpoints` (JSON, `null` = todos os endpoints REST da instalação; array de `RestEndpoint.id` = apenas os endpoints listados para instalações `builtin`).
 
 **AccountTokenTotal**
 `userId` (PK/FK, exclusão em cascata), `inputTokens`, `outputTokens` (BigInt). Acumulador por conta, sem payload e independente da retenção de logs.
@@ -362,9 +362,8 @@ Três resources:
 | ADR-18 | DCR do hub (`POST /register`) roteado só em POST no Caddy | `GET /register` é a página de cadastro do web. |
 | ADR-15 | Sem quotas na v1 | Decisão do dono. Risco aceito: um usuário pode subir muitos processos stdio; só o idle-kill e os limites por processo contêm. |
 | ADR-19 | Endpoints REST nativos via MCP oficial `plugway-rest` (`transport=builtin`) | Permite comunicação via MCP e REST mantendo o hub estritamente com 2 tools (`list_mcp_tools` e `call_mcp_tool`). Endpoints validam `body` contra `inputSchema`, expõem `outputSchema` na descoberta, suportam mapeamento de path/query params e mesclam cabeçalhos padrões (protegendo cabeçalhos marcados como `secret` contra sobrescrita pelo agente). |
-| ADR-20 | Escopo granular por tool em `AccessGrantInstallation.allowedTools` | Permite restringir quais tools de cada MCP uma credencial (token ou OAuth) pode descobrir e executar. `null` mantém compatibilidade (todas as tools, inclusive futuras); array restringe `list_mcp_tools` e bloqueia em `call_mcp_tool` com status `denied`. |
-
 | ADR-20 | Acumulador de tokens por conta, com trigger PostgreSQL após inserção de `CallLog` e backfill transacional | Evita perda pela retenção, dupla contagem na migração e alteração dos caminhos de logging; API retorna BigInt como strings decimais. |
+| ADR-21 | Escopo granular por tool e por endpoint REST em `AccessGrantInstallation` (`allowedTools` e `allowedEndpoints`) | Permite restringir quais tools de cada MCP e quais endpoints REST (no MCP `builtin`) uma credencial (token ou OAuth) pode descobrir e executar. `null` mantém compatibilidade (todos, inclusive futuros); array restringe `list_mcp_tools`, `list_api_endpoints` e bloqueia em `call_mcp_tool` sem vazar slugs/identificadores não autorizados. |
 | ADR-EVO-01 | Preservar exatamente as duas tools públicas do hub durante a evolução; novas capacidades por MCPs nativos ou contratos internos | Compatibilidade com consumidores atuais e redução do contexto; reafirma ADR-08/19. Processo incremental descrito em §16. |
 
 ---

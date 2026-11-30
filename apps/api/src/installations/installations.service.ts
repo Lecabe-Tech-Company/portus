@@ -3,6 +3,7 @@ import { auth } from '@modelcontextprotocol/sdk/client/auth.js';
 import {
   SLUG_RE,
   assertPublicUrl,
+  configuredEndpointIds,
   decryptJson,
   encryptJson,
   installationConfig,
@@ -17,6 +18,7 @@ import {
   verifyUpstreamState,
   env,
   UPSTREAM_CALLBACK_PATH,
+  type HttpMethod,
   type InstallationConfig,
   type Prisma,
   type User,
@@ -103,16 +105,32 @@ export class InstallationsService {
       include: listInclude,
       orderBy: { createdAt: 'desc' },
     });
-    return rows.map((r) => this.summary(r));
+    const hasBuiltin = rows.some((r) => r.transport === 'builtin');
+    const endpoints = hasBuiltin
+      ? await prisma.restEndpoint.findMany({
+          where: { userId: user.id },
+          select: { id: true, slug: true, name: true, method: true, url: true, enabled: true },
+          orderBy: [{ enabled: 'desc' }, { slug: 'asc' }],
+        })
+      : [];
+    return rows.map((r) => this.summary(r, endpoints));
   }
 
-  private summary(r: Prisma.InstallationGetPayload<{ include: typeof listInclude }>) {
+  private summary(
+    r: Prisma.InstallationGetPayload<{ include: typeof listInclude }>,
+    userEndpoints: { id: string; slug: string; name: string; method: HttpMethod; url: string; enabled: boolean }[] = [],
+  ) {
     const rawTools = (r.toolCache?.tools as { name: string; description?: string; annotations?: { readOnlyHint?: boolean } }[] | undefined) ?? [];
     const tools = rawTools.map((t) => ({
       name: t.name,
       description: t.description ? t.description.split(/\n\s*\n/)[0].replace(/\s+/g, ' ').trim().slice(0, 140) : '',
       readOnly: t.annotations?.readOnlyHint === true,
     }));
+    const instEndpointIds = r.transport === 'builtin' ? configuredEndpointIds(r) : null;
+    const endpoints =
+      r.transport === 'builtin'
+        ? (instEndpointIds ? userEndpoints.filter((e) => instEndpointIds.includes(e.id)) : userEndpoints)
+        : undefined;
     return {
       id: r.id,
       slug: r.slug,
@@ -125,6 +143,7 @@ export class InstallationsService {
       template: r.template,
       toolCount: rawTools.length,
       tools,
+      ...(endpoints !== undefined ? { endpoints } : {}),
       toolsRefreshedAt: r.toolCache?.refreshedAt ?? null,
       createdAt: r.createdAt,
       updatedAt: r.updatedAt,

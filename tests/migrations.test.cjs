@@ -16,6 +16,7 @@ const source = path.join(root, 'packages/core/prisma');
 const latest = '20261130024000_account_token_total';
 const policyMigration = '20261130033000_rest_response_policy';
 const storedValuesMigration = '20261130040000_stored_values';
+const grantEndpointsMigration = '20261130050000_grant_allowed_endpoints';
 const previous = ['20261127041227_init', '20261127210000_call_tokens', '20261130000000_rest_endpoints'];
 
 test('B17/T59 migration of populated legacy schema and repeat deploy', { timeout: 120000 }, async () => {
@@ -62,6 +63,8 @@ test('B17/T59 migration of populated legacy schema and repeat deploy', { timeout
     assert.equal(legacy.responsePolicy, 'metadata_only');
     const created = await db.storedValue.create({ data: { userId: user.id, name: 'AFTER_UPGRADE', kind: 'variable', value: 'fixture' } });
     await db.restEndpointStoredValueRef.create({ data: { userId: user.id, endpointId: legacy.id, storedValueId: created.id } });
+    copy(grantEndpointsMigration);
+    deploy();
     deploy();
     assert.equal(await db.storedValue.count(), 1);
     assert.equal(await db.restEndpointStoredValueRef.count(), 1);
