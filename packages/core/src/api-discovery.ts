@@ -5,6 +5,7 @@ import {
   SpecImportError,
   parseApiSpec,
   type ApiImportPreview,
+  type DiscoveredSpecRef,
 } from './openapi-import';
 import { assertRedirectOrigin, isSensitiveHeader, pinnedHttpRequest } from './pinned-http';
 import { abortable } from './rest-safety';
@@ -237,23 +238,65 @@ interface HtmlInspection {
   candidates: CandidateRef[];
   initScripts: URL[];
   inlineJsonSpec: string | null;
+  /** Fallback de spec parcial (ex.: ReadMe document.api.schema de 1 endpoint), usado só se a spec completa falhar. */
+  fallbackInlineJsonSpec: string | null;
+  discoveredSpecs: DiscoveredSpecRef[];
   skippedCrossOrigin: boolean;
 }
 
-/** Inspeciona HTML de portais de documentação (Swagger UI, Knuckles Scribe, Redoc, Scalar, RapiDoc, Stoplight) sem executar JS. */
+function labelFromUrl(url: URL, fallback?: string): string {
+  if (fallback?.trim()) return fallback.trim().slice(0, 80);
+  const seg = url.pathname.split('/').filter(Boolean).pop();
+  return (seg || url.pathname || 'openapi').slice(0, 80);
+}
+
+/** Extrai links same-origin de uma página HTML de índice (ex.: ReadMe /openapi listando /openapi/*.json). */
+function extractOpenApiDirectoryLinks(
+  html: string,
+  pageUrl: URL,
+  baseOrigin: string,
+): { url: URL; label: string }[] {
+  const out: { url: URL; label: string }[] = [];
+  const seen = new Set<string>();
+  for (const m of html.matchAll(/<a\b[^>]*?\bhref\s*=\s*["']([^"']+)["'][^>]*>([\s\S]*?)<\/a>/gi)) {
+    const href = m[1];
+    if (!/(?:\/openapi\/|\.(?:json|ya?ml)(?:\?|$)|docs\.openapi|swagger\.(?:json|ya?ml)|api-docs)/i.test(href)) continue;
+    const { url } = tryResolveSameOrigin(href, pageUrl, baseOrigin);
+    if (!url) continue;
+    const key = url.toString();
+    if (seen.has(key)) continue;
+    seen.add(key);
+    const textLabel = m[2].replace(/<[^>]+>/g, '').trim();
+    out.push({ url, label: labelFromUrl(url, textLabel) });
+  }
+  return out;
+}
+
+/** Inspeciona HTML de portais de documentação (Swagger UI, Knuckles Scribe, ReadMe, Redoc, Scalar, RapiDoc, Stoplight, Mintlify) sem executar JS. */
 function inspectDocsHtml(html: string, pageUrl: URL, baseOrigin: string): HtmlInspection {
   const candidates: CandidateRef[] = [];
   const initScripts: URL[] = [];
+  const discoveredSpecs: DiscoveredSpecRef[] = [];
   const seen = new Set<string>();
+  const seenDiscovered = new Set<string>();
   let skippedCrossOrigin = false;
+  let fallbackInlineJsonSpec: string | null = null;
 
-  const addCandidate = (rawRef: string, priority: number, frameworkHint?: string) => {
+  const registerDiscovered = (url: URL, label?: string) => {
+    const key = url.toString();
+    if (seenDiscovered.has(key)) return;
+    seenDiscovered.add(key);
+    discoveredSpecs.push({ url: key, label: labelFromUrl(url, label) });
+  };
+
+  const addCandidate = (rawRef: string, priority: number, frameworkHint?: string, label?: string, trackDiscovered = false) => {
     const { url, crossOrigin } = tryResolveSameOrigin(rawRef, pageUrl, baseOrigin);
     if (crossOrigin) {
       skippedCrossOrigin = true;
       return;
     }
     if (!url) return;
+    if (trackDiscovered) registerDiscovered(url, label);
     const key = url.toString();
     if (seen.has(key)) return;
     seen.add(key);
@@ -264,6 +307,10 @@ function inspectDocsHtml(html: string, pageUrl: URL, baseOrigin: string): HtmlIn
   const lowerHtml = html.toLowerCase();
 
   // 1. Detectar framework dominante na página
+  const isReadMe =
+    /<meta\b[^>]*name=["']readme-(?:deploy|subdomain)["']/i.test(html) ||
+    /id=["']ssr-props["'][^>]*type=["']application\/x-ssr-props["']/i.test(html) ||
+    /cdn\.readme\.io/i.test(html);
   const isScribe =
     /knuckles|scribe/i.test(html) &&
     (/(?:docs\.openapi|docs\.postman|openapi\.yaml|collection\.json)/i.test(html) || /theme-default|tryItOut/i.test(html));
@@ -272,13 +319,71 @@ function inspectDocsHtml(html: string, pageUrl: URL, baseOrigin: string): HtmlIn
   const isScalar = /@scalar\/api-reference|scalar-api-reference|id=["']api-reference["']/i.test(html);
   const isRapiDoc = /<rapi-doc\b/i.test(html);
   const isStoplight = /<elements-api\b|@stoplight\/elements/i.test(html);
+  const isMintlify = /mintlify/i.test(html) && /__NEXT_DATA__/i.test(html);
 
-  if (isScribe) frameworkHint = 'Knuckles Scribe';
+  if (isReadMe) frameworkHint = 'ReadMe';
+  else if (isScribe) frameworkHint = 'Knuckles Scribe';
   else if (isSwaggerUi) frameworkHint = 'Swagger UI';
   else if (isRedoc) frameworkHint = 'Redoc';
   else if (isScalar) frameworkHint = 'Scalar';
   else if (isRapiDoc) frameworkHint = 'RapiDoc';
   else if (isStoplight) frameworkHint = 'Stoplight Elements';
+  else if (isMintlify) frameworkHint = 'Mintlify';
+
+  // 1b. ReadMe.com: extrair apiDefinitions + document.api.schema do <script id="ssr-props">
+  if (isReadMe) {
+    const ssrMatch = html.match(/<script\b[^>]*\bid=["']ssr-props["'][^>]*>([\s\S]*?)<\/script>/i);
+    if (ssrMatch?.[1]) {
+      try {
+        const props = JSON.parse(ssrMatch[1]) as Record<string, unknown>;
+        const docApi = (props.document as Record<string, unknown> | undefined)?.api as Record<string, unknown> | undefined;
+        const pageSchema = docApi?.schema as Record<string, unknown> | undefined;
+        const pageTitle =
+          typeof (pageSchema?.info as Record<string, unknown> | undefined)?.title === 'string'
+            ? String((pageSchema!.info as Record<string, unknown>).title).trim().toLowerCase()
+            : '';
+
+        if (pageSchema && typeof pageSchema === 'object' && ('openapi' in pageSchema || 'swagger' in pageSchema)) {
+          fallbackInlineJsonSpec = JSON.stringify(pageSchema);
+        }
+
+        // Prefixo de projeto/versão caso o portal ReadMe use subpath (ex.: /main/reference/... ou /v3.0/reference/...)
+        const subPrefixMatch = pageUrl.pathname.match(/^(\/[^/]+)\/(?:reference|docs)\b/i);
+        const subPrefix = subPrefixMatch ? subPrefixMatch[1] : '';
+
+        if (Array.isArray(props.apiDefinitions)) {
+          for (const rawDef of props.apiDefinitions) {
+            if (!rawDef || typeof rawDef !== 'object') continue;
+            const def = rawDef as Record<string, unknown>;
+            const filename = typeof def.filename === 'string' ? def.filename.trim() : '';
+            if (!filename || /[\\/\s]/.test(filename)) continue;
+            const stem = filename.replace(/\.(?:json|ya?ml)$/i, '').toLowerCase();
+            const matchesCurrentPage = Boolean(pageTitle && (stem === pageTitle || pageTitle.includes(stem) || stem.includes(pageTitle)));
+            const prio = matchesCurrentPage ? 4 : 7;
+            const specPath = `/openapi/${encodeURIComponent(filename)}`;
+            addCandidate(specPath, prio, 'ReadMe', filename, true);
+            if (subPrefix) {
+              addCandidate(`${subPrefix}${specPath}`, prio + 2, 'ReadMe', filename, false);
+            }
+          }
+        }
+      } catch {
+        // ssr-props inválido; segue com fallback de diretório /openapi
+      }
+    }
+    // Índice oficial do ReadMe que lista todos os arquivos OpenAPI na mesma origem
+    addCandidate('/openapi', 18, 'ReadMe');
+  }
+
+  // 1c. Mintlify / Next.js __NEXT_DATA__: procurar caminhos same-origin para openapi.json / openapi.yaml
+  if (isMintlify) {
+    const nextMatch = html.match(/<script\b[^>]*\bid=["']__NEXT_DATA__["'][^>]*>([\s\S]*?)<\/script>/i);
+    if (nextMatch?.[1]) {
+      for (const m of nextMatch[1].matchAll(/"(\/[A-Za-z0-9_./-]*?(?:openapi|swagger)[^"\\]*\.(?:json|ya?ml))"/gi)) {
+        addCandidate(m[1], 10, 'Mintlify', undefined, true);
+      }
+    }
+  }
 
   // 2. Tags específicas de frameworks de docs
   // Redoc & RapiDoc: spec-url="..."
@@ -313,7 +418,7 @@ function inspectDocsHtml(html: string, pageUrl: URL, baseOrigin: string): HtmlIn
   }
 
   // 3. Swagger UI config inline: url: '...', configUrl: '...', urls: [{ url: '...' }], swaggerUrl
-  if (isSwaggerUi || lowerHtml.includes('openapi') || lowerHtml.includes('swagger')) {
+  if (isSwaggerUi || (!isReadMe && (lowerHtml.includes('openapi') || lowerHtml.includes('swagger')))) {
     for (const m of html.matchAll(/(?:["']?(?:url|swaggerUrl|openapiUrl|specUrl|spec_url)["']?\s*[:=]\s*)["']([^"'\s]+)["']/gi)) {
       const val = m[1];
       if (/\.(?:css|png|jpg|jpeg|svg|ico|woff2?|ttf)(?:\?|$)/i.test(val)) continue;
@@ -339,10 +444,12 @@ function inspectDocsHtml(html: string, pageUrl: URL, baseOrigin: string): HtmlIn
     }
   }
 
-  // 5. Links <link rel="alternate"> e <a href="..."> (Knuckles Scribe, FastAPI, Django, Laravel, etc.)
+  // 5. Links <link rel="alternate"> e <a href="..."> (Knuckles Scribe, ReadMe /openapi, FastAPI, Django, Laravel, etc.)
   for (const m of html.matchAll(/<(?:a|link)\b[^>]*?\bhref\s*=\s*["']([^"']+)["'][^>]*>/gi)) {
     const href = m[1];
-    if (/docs\.openapi|openapi\.(?:ya?ml|json)/i.test(href)) {
+    if (/\/openapi\/[^"'?#]+\.(?:json|ya?ml)/i.test(href)) {
+      addCandidate(href, 8, frameworkHint ?? 'OpenAPI', undefined, true);
+    } else if (/docs\.openapi|openapi\.(?:ya?ml|json)/i.test(href)) {
       addCandidate(href, isScribe ? 5 : 12, frameworkHint);
     } else if (/swagger\.(?:ya?ml|json)|api-docs(?:\.(?:ya?ml|json))?|docs-json|api-json|schema\.(?:ya?ml|json)/i.test(href)) {
       addCandidate(href, 14, frameworkHint);
@@ -356,47 +463,51 @@ function inspectDocsHtml(html: string, pageUrl: URL, baseOrigin: string): HtmlIn
   const inlineJsonSpec = tryExtractInlineJsonSpec(html, ['swaggerDoc', 'spec']);
 
   candidates.sort((a, b) => a.priority - b.priority);
-  return { frameworkHint, candidates, initScripts, inlineJsonSpec, skippedCrossOrigin };
+  return { frameworkHint, candidates, initScripts, inlineJsonSpec, fallbackInlineJsonSpec, discoveredSpecs, skippedCrossOrigin };
 }
 
-/** Constrói lista ordenada de caminhos bem-conhecidos (OpenAPI, Swagger, Knuckles Scribe, NestJS, Springdoc, FastAPI, .NET). */
+/** Constrói lista ordenada de caminhos bem-conhecidos (OpenAPI, Swagger, Knuckles Scribe, ReadMe, NestJS, Springdoc, FastAPI, .NET). */
 function buildWellKnownCandidates(pageUrl: URL, frameworkHint?: string): URL[] {
   const origin = pageUrl.origin;
   const pathname = pageUrl.pathname.replace(/\/+$/, '');
   const baseDir = pathname && !/\.[a-z0-9]+$/i.test(pathname) ? pathname : pathname.replace(/\/[^/]+$/, '');
 
   const scribeFirst = frameworkHint?.toLowerCase().includes('scribe');
+  const readmeFirst = frameworkHint?.toLowerCase().includes('readme');
   const relativeToDir = scribeFirst
     ? ['/openapi.yaml', '/openapi.json', '/collection.json']
     : ['/openapi.json', '/openapi.yaml', '/swagger.json'];
 
-  const rootPaths = scribeFirst
-    ? [
-        '/docs.openapi',
-        '/docs/openapi.yaml',
-        '/docs.postman',
-        '/docs/collection.json',
-        '/openapi.json',
-        '/openapi.yaml',
-        '/api/openapi.json',
-        '/swagger.json',
-      ]
-    : [
-        '/openapi.json',
-        '/openapi.yaml',
-        '/docs.openapi',
-        '/swagger.json',
-        '/docs-json',
-        '/api-json',
-        '/v3/api-docs',
-        '/swagger/v1/swagger.json',
-        '/api/openapi.json',
-        '/docs/openapi.yaml',
-        '/docs/api.json',
-        '/api-docs-json',
-        '/docs.postman',
-        '/v2/api-docs',
-      ];
+  const rootPaths = readmeFirst
+    ? ['/openapi', '/openapi.json', '/openapi.yaml', '/swagger.json']
+    : scribeFirst
+      ? [
+          '/docs.openapi',
+          '/docs/openapi.yaml',
+          '/docs.postman',
+          '/docs/collection.json',
+          '/openapi.json',
+          '/openapi.yaml',
+          '/api/openapi.json',
+          '/swagger.json',
+        ]
+      : [
+          '/openapi.json',
+          '/openapi.yaml',
+          '/docs.openapi',
+          '/swagger.json',
+          '/openapi',
+          '/docs-json',
+          '/api-json',
+          '/v3/api-docs',
+          '/swagger/v1/swagger.json',
+          '/api/openapi.json',
+          '/docs/openapi.yaml',
+          '/docs/api.json',
+          '/api-docs-json',
+          '/docs.postman',
+          '/v2/api-docs',
+        ];
 
   const out: URL[] = [];
   const seen = new Set<string>();
@@ -414,7 +525,7 @@ function buildWellKnownCandidates(pageUrl: URL, frameworkHint?: string): URL[] {
   };
 
   // Se o usuário colou ex. https://api.exemplo.com/docs ou /api/v1, tentar variantes no mesmo prefixo
-  if (baseDir && baseDir !== '/') {
+  if (baseDir && baseDir !== '/' && !readmeFirst) {
     if (pathname.endsWith('/docs')) {
       pushPath(`${pathname}.openapi`);
       pushPath(`${pathname}.json`);
@@ -432,14 +543,19 @@ function tryParseWithHint(
   docsUrl: string,
   fallbackOrigin: string,
   frameworkHint?: string,
+  discoveredSpecs?: DiscoveredSpecRef[],
 ): ApiImportPreview | null {
   try {
-    return parseApiSpec(rawText, {
+    const preview = parseApiSpec(rawText, {
       fallbackOrigin,
       docsUrl,
       specUrl,
       detectedFramework: frameworkHint,
     });
+    if (discoveredSpecs && discoveredSpecs.length > 1) {
+      preview.discoveredSpecs = discoveredSpecs;
+    }
+    return preview;
   } catch (err) {
     // Erros de segurança / tamanho / ref externa devem propagar imediatamente e não ser engolidos como "não é spec"
     if (err instanceof SpecImportError && (err.code === 'EXTERNAL_REF_DENIED' || err.code === 'YAML_UNSAFE_TAG' || err.code === 'SPEC_TOO_LARGE')) {
@@ -450,20 +566,21 @@ function tryParseWithHint(
 }
 
 /** Verifica se um JSON retornado é um `swagger-config` do Springdoc/Swagger UI (`{ url, urls }`). */
-function extractSwaggerConfigUrls(rawText: string, configUrl: URL, baseOrigin: string): URL[] {
+function extractSwaggerConfigUrls(rawText: string, configUrl: URL, baseOrigin: string): { url: URL; label: string }[] {
   try {
     const parsed = JSON.parse(rawText) as Record<string, unknown>;
     if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return [];
-    const found: URL[] = [];
+    const found: { url: URL; label: string }[] = [];
     if (typeof parsed.url === 'string') {
       const { url } = tryResolveSameOrigin(parsed.url, configUrl, baseOrigin);
-      if (url) found.push(url);
+      if (url) found.push({ url, label: labelFromUrl(url) });
     }
     if (Array.isArray(parsed.urls)) {
       for (const item of parsed.urls) {
         if (item && typeof item === 'object' && typeof (item as Record<string, unknown>).url === 'string') {
-          const { url } = tryResolveSameOrigin(String((item as Record<string, unknown>).url), configUrl, baseOrigin);
-          if (url) found.push(url);
+          const rec = item as Record<string, unknown>;
+          const { url } = tryResolveSameOrigin(String(rec.url), configUrl, baseOrigin);
+          if (url) found.push({ url, label: labelFromUrl(url, typeof rec.name === 'string' ? rec.name : undefined) });
         }
       }
     }
@@ -475,7 +592,7 @@ function extractSwaggerConfigUrls(rawText: string, configUrl: URL, baseOrigin: s
 
 /**
  * Descobre e importa automaticamente especificações OpenAPI 3.x, Swagger 2.0, Knuckles Scribe,
- * Redoc, Scalar, RapiDoc, Stoplight ou Postman Collection v2 a partir de um link de API/documentação.
+ * ReadMe, Redoc, Scalar, RapiDoc, Stoplight, Mintlify ou Postman Collection v2 a partir de um link de API/documentação.
  *
  * Todas as requisições usam `pinnedHttpRequest` (anti-SSRF, DNS pinning, same-origin strict).
  */
@@ -540,19 +657,26 @@ export async function discoverApiSpecFromUrl(
   // Passo 2: se for página HTML de documentação, extrair links/configs/init-scripts (sem executar JS)
   let frameworkHint: string | undefined;
   let skippedCrossOrigin = false;
+  let fallbackInlineJsonSpec: string | null = null;
   const htmlCandidates: CandidateRef[] = [];
+  const discoveredSpecs: DiscoveredSpecRef[] = [];
+  const addDiscoveredSpec = (ref: DiscoveredSpecRef) => {
+    if (!discoveredSpecs.some((s) => s.url === ref.url)) discoveredSpecs.push(ref);
+  };
 
   const looksHtml =
     initialRes &&
-    (initialRes.contentType.includes('html') || /^\s*<(?:!doctype|html|head|body|div|script|redoc|rapi-doc)/i.test(initialRes.text));
+    (initialRes.contentType.includes('html') || /^\s*<(?:!doctype|html|head|body|div|script|style|redoc|rapi-doc)/i.test(initialRes.text));
 
   if (initialRes?.ok && looksHtml) {
     const inspected = inspectDocsHtml(initialRes.text, resolvedBaseUrl, baseOrigin);
     frameworkHint = inspected.frameworkHint;
     skippedCrossOrigin = inspected.skippedCrossOrigin;
+    fallbackInlineJsonSpec = inspected.fallbackInlineJsonSpec;
     htmlCandidates.push(...inspected.candidates);
+    for (const s of inspected.discoveredSpecs) addDiscoveredSpec(s);
 
-    // 2a. Spec embutido diretamente no HTML (SwaggerUIBundle({ spec: {...} }))
+    // 2a. Spec completo embutido diretamente no HTML (SwaggerUIBundle({ spec: {...} }))
     if (inspected.inlineJsonSpec) {
       const inlinePreview = tryParseWithHint(
         inspected.inlineJsonSpec,
@@ -560,6 +684,7 @@ export async function discoverApiSpecFromUrl(
         docsUrl,
         baseOrigin,
         frameworkHint ?? 'Swagger UI (inline)',
+        discoveredSpecs,
       );
       if (inlinePreview) {
         return { preview: inlinePreview, specUrl: resolvedBaseUrl.toString(), probedCount };
@@ -585,6 +710,7 @@ export async function discoverApiSpecFromUrl(
           docsUrl,
           baseOrigin,
           frameworkHint ? `${frameworkHint} (init)` : 'Swagger UI (NestJS/Express)',
+          discoveredSpecs,
         );
         if (preview) {
           return { preview, specUrl: jsRes.url.toString(), probedCount };
@@ -598,7 +724,7 @@ export async function discoverApiSpecFromUrl(
       }
     }
 
-    // 2c. Testar cada link extraído do HTML
+    // 2c. Testar cada link extraído do HTML (suporta também índices HTML como ReadMe /openapi e swagger-config JSON)
     for (const candidate of htmlCandidates) {
       let res: FetchedResource | null = null;
       try {
@@ -609,17 +735,53 @@ export async function discoverApiSpecFromUrl(
       }
       if (!res?.ok || !res.text.trim()) continue;
 
-      const parsed = tryParseWithHint(res.text, res.url.toString(), docsUrl, baseOrigin, candidate.frameworkHint ?? frameworkHint);
+      const parsed = tryParseWithHint(
+        res.text,
+        res.url.toString(),
+        docsUrl,
+        baseOrigin,
+        candidate.frameworkHint ?? frameworkHint,
+        discoveredSpecs,
+      );
       if (parsed) {
         return { preview: parsed, specUrl: res.url.toString(), probedCount };
       }
 
+      // Caso seja um índice HTML (ex.: ReadMe /openapi listando /openapi/*.json), extrair e seguir links same-origin
+      if (res.contentType.includes('html') || /^\s*</.test(res.text)) {
+        const dirLinks = extractOpenApiDirectoryLinks(res.text, res.url, baseOrigin);
+        for (const item of dirLinks) addDiscoveredSpec({ url: item.url.toString(), label: item.label });
+        for (const item of dirLinks.slice(0, 3)) {
+          let dirRes: FetchedResource | null = null;
+          try {
+            dirRes = await fetchOnce(item.url, baseOrigin);
+          } catch (err) {
+            if (err instanceof SpecImportError) throw err;
+            continue;
+          }
+          if (!dirRes?.ok || !dirRes.text.trim()) continue;
+          const dirParsed = tryParseWithHint(
+            dirRes.text,
+            dirRes.url.toString(),
+            docsUrl,
+            baseOrigin,
+            candidate.frameworkHint ?? frameworkHint ?? 'OpenAPI',
+            discoveredSpecs,
+          );
+          if (dirParsed) {
+            return { preview: dirParsed, specUrl: dirRes.url.toString(), probedCount };
+          }
+        }
+        continue;
+      }
+
       // Caso seja um swagger-config (ex.: Springdoc /v3/api-docs/swagger-config), seguir o link interno same-origin
       const nestedUrls = extractSwaggerConfigUrls(res.text, res.url, baseOrigin);
+      for (const item of nestedUrls) addDiscoveredSpec({ url: item.url.toString(), label: item.label });
       for (const nested of nestedUrls.slice(0, 2)) {
         let nestedRes: FetchedResource | null = null;
         try {
-          nestedRes = await fetchOnce(nested, baseOrigin);
+          nestedRes = await fetchOnce(nested.url, baseOrigin);
         } catch (err) {
           if (err instanceof SpecImportError) throw err;
           continue;
@@ -631,6 +793,7 @@ export async function discoverApiSpecFromUrl(
           docsUrl,
           baseOrigin,
           candidate.frameworkHint ?? frameworkHint ?? 'Swagger UI',
+          discoveredSpecs,
         );
         if (nestedParsed) {
           return { preview: nestedParsed, specUrl: nestedRes.url.toString(), probedCount };
@@ -651,9 +814,55 @@ export async function discoverApiSpecFromUrl(
       continue;
     }
     if (!res?.ok || !res.text.trim()) continue;
-    const parsed = tryParseWithHint(res.text, res.url.toString(), docsUrl, baseOrigin, frameworkHint);
+
+    const parsed = tryParseWithHint(res.text, res.url.toString(), docsUrl, baseOrigin, frameworkHint, discoveredSpecs);
     if (parsed) {
       return { preview: parsed, specUrl: res.url.toString(), probedCount };
+    }
+
+    // Se um caminho bem-conhecido como /openapi retornar índice HTML de specs (ex.: ReadMe), seguir os links same-origin
+    if (res.contentType.includes('html') || /^\s*</.test(res.text)) {
+      const dirLinks = extractOpenApiDirectoryLinks(res.text, res.url, baseOrigin);
+      for (const item of dirLinks) addDiscoveredSpec({ url: item.url.toString(), label: item.label });
+      for (const item of dirLinks.slice(0, 3)) {
+        let dirRes: FetchedResource | null = null;
+        try {
+          dirRes = await fetchOnce(item.url, baseOrigin);
+        } catch (err) {
+          if (err instanceof SpecImportError) throw err;
+          continue;
+        }
+        if (!dirRes?.ok || !dirRes.text.trim()) continue;
+        const dirParsed = tryParseWithHint(
+          dirRes.text,
+          dirRes.url.toString(),
+          docsUrl,
+          baseOrigin,
+          frameworkHint ?? 'ReadMe',
+          discoveredSpecs,
+        );
+        if (dirParsed) {
+          return { preview: dirParsed, specUrl: dirRes.url.toString(), probedCount };
+        }
+      }
+    }
+  }
+
+  // Passo 4: fallback para spec embutido parcial da página atual (ex.: ReadMe document.api.schema quando /openapi/* está desabilitado)
+  if (fallbackInlineJsonSpec) {
+    const partial = tryParseWithHint(
+      fallbackInlineJsonSpec,
+      resolvedBaseUrl.toString(),
+      docsUrl,
+      baseOrigin,
+      frameworkHint ? `${frameworkHint} (página atual)` : 'OpenAPI (página atual)',
+      discoveredSpecs,
+    );
+    if (partial) {
+      partial.warnings.unshift(
+        'Apenas o endpoint da página atual foi encontrado no HTML (o portal não expôs o arquivo OpenAPI completo em /openapi).',
+      );
+      return { preview: partial, specUrl: resolvedBaseUrl.toString(), probedCount };
     }
   }
 
@@ -662,6 +871,6 @@ export async function discoverApiSpecFromUrl(
     : '';
   throw new SpecImportError(
     'SPEC_DISCOVERY_FAILED',
-    `Não foi possível localizar uma especificação OpenAPI, Swagger, Knuckles Scribe ou Postman válida neste endereço.${crossOriginNote}`,
+    `Não foi possível localizar uma especificação OpenAPI, Swagger, Knuckles Scribe, ReadMe ou Postman válida neste endereço.${crossOriginNote}`,
   );
 }

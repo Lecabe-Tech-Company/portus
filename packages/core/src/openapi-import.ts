@@ -36,10 +36,16 @@ export interface ImportedOperationPreview {
   warnings: string[];
 }
 
+export interface DiscoveredSpecRef {
+  url: string;
+  label: string;
+}
+
 export interface ApiImportPreview {
   detectedFormat: ApiSpecFormat;
   detectedFramework: string;
   specUrl: string | null;
+  discoveredSpecs?: DiscoveredSpecRef[];
   serviceSuggestion: {
     name: string;
     slug: string;
