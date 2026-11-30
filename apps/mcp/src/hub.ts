@@ -316,21 +316,28 @@ export function buildHubServer(ctx: { grantId: string; userId: string }) {
 
       try {
         const inst = await loadInstallation(entry.id);
+        const builtinSignal = inst.transport === 'builtin' ? AbortSignal.timeout(CALL_TIMEOUT_MS) : undefined;
         let timer: NodeJS.Timeout | undefined;
         const timeout = new Promise<never>((_, reject) => {
-          timer = setTimeout(() => reject(new TimeoutError()), CALL_TIMEOUT_MS);
+          if (!builtinSignal) timer = setTimeout(() => reject(new TimeoutError()), CALL_TIMEOUT_MS);
         });
         // Tool final de gateway aninhado: roteia pelo call_mcp_tool do upstream (mesma credencial).
         const target = entry.tools.find((t) => t.name === tool);
-        const upstream = target?.via === 'gateway' ? callUpstreamTool(inst, 'call_mcp_tool', { tool, arguments: args }) : callUpstreamTool(inst, tool, args);
+        const upstream = target?.via === 'gateway' ? callUpstreamTool(inst, 'call_mcp_tool', { tool, arguments: args }) : callUpstreamTool(inst, tool, args, builtinSignal);
         const result = await Promise.race([upstream, timeout]).finally(() => clearTimeout(timer));
         const outText = resultText(result);
-        await log(result.isError ? 'tool_error' : 'ok', Buffer.byteLength(outText), undefined, countTokens(outText));
+        const restCode = inst.transport === 'builtin' && typeof result._meta?.['plugway/error_code'] === 'string'
+          ? result._meta['plugway/error_code'] : undefined;
+        await log(restCode === 'REST_TIMEOUT' ? 'timeout' : result.isError ? 'tool_error' : 'ok', Buffer.byteLength(outText), restCode, countTokens(outText));
         return { ...result, _meta: { ...result._meta, 'plugway/trace_id': traceId } };
       } catch (err) {
         if (err instanceof TimeoutError) {
           await log('timeout', 0, 'timeout');
           return failT(`A tool "${tool}" não respondeu em ${CALL_TIMEOUT_MS / 1000}s.`);
+        }
+        if (entry.transport === 'builtin') {
+          await log('upstream_error', 0, 'UPSTREAM_ERROR');
+          return failT('Falha na execução REST (UPSTREAM_ERROR).');
         }
         const msg = err instanceof Error ? err.message : String(err);
         if (err instanceof NeedsAuthError) {
