@@ -567,7 +567,7 @@ export function RestEndpointForm({
       <Panel>
         <PanelHead
           title="Cabeçalhos padrões (Headers)"
-          description="Pré-configure headers fixos (ex.: Authorization, X-API-Key). A chamada MCP pode enviar headers extras para enriquecer a requisição; cabeçalhos marcados como Segredo ficam cifrados e protegidos contra sobrescrita."
+          description="Digite um valor literal ou uma referência, como Bearer {{ variables.NOME }} ou Bearer {{ secrets.TOKEN }}. Referências são protegidas automaticamente ao salvar."
         >
           <Button type="button" variant="outline" size="sm" onClick={() => setHeaders((h) => [...h, { name: '', value: '', secret: true }])}>
             <Plus /> Adicionar header
@@ -594,7 +594,7 @@ export function RestEndpointForm({
                   type={h.secret ? 'password' : 'text'}
                   disabled={Boolean(h.template)}
                   autoComplete="off"
-                  placeholder={h.secret && h.valueSet ? '•••••••• (salvo — deixe vazio para manter)' : 'Bearer …'}
+                  placeholder={h.secret && h.valueSet ? '•••••••• (salvo — deixe vazio para manter)' : 'Bearer {{ variables.NOME }}'}
                   className="code-block min-w-48 flex-1"
                   value={h.value}
                   onChange={(e) => setHeaders((rows) => rows.map((r, j) => (j === i ? { ...r, value: e.target.value } : r)))}

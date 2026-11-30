@@ -10,7 +10,8 @@ export const valueRefSchema = z.object({ id: z.string().uuid(), name: z.string()
 export type ValueRef = z.infer<typeof valueRefSchema>;
 export type HeaderPart = { literal: string } | { ref: ValueRef };
 export const headerPartsSchema = z.array(z.union([z.object({literal:z.string()}).strict(),z.object({ref:valueRefSchema}).strict()])).min(1).max(31);
-const TOKEN = /\{\{(secrets|variables)\.([A-Z][A-Z0-9_]{0,63})\}\}/g;
+const TOKEN = /\{\{ *(secrets|variables)\.([A-Z][A-Z0-9_]{0,63}) *\}\}/g;
+export function hasReferenceSyntax(value: string): boolean { return value.includes('{{') || value.includes('}}'); }
 const keyAlias = (key:string) => key.toLowerCase().split(/[.\[]/,1)[0];
 const SAFE_LITERAL = /^(?:(?:Bearer |Basic )|[ :;,=._-])*$/;
 const BLOCKED = /^(host|content-length|connection|transfer-encoding|keep-alive|upgrade|te|trailer|proxy-connection|proxy-authorization|proxy-authenticate)$/i;
@@ -62,11 +63,12 @@ export async function compileRestReferences(
   };
   const compiled:RestHeaderSecret[]=[];
   for(const h of headers){
-    if(h.template!==undefined||h.parts!==undefined){
-      if(BLOCKED.test(h.name)||!h.secret||h.value) invalid();
+    const inline = hasReferenceSyntax(h.value);
+    if(h.template!==undefined||h.parts!==undefined||inline){
+      if(BLOCKED.test(h.name)||(h.template!==undefined && h.value)||(h.parts!==undefined && (inline||h.template!==undefined||h.value))) invalid();
       const parts:HeaderPart[]=[];
-      if(h.template!==undefined){
-        for(const p of parseTemplate(h.template))parts.push('literal'in p?p:{ref:await find(p.name,p.kind)});
+      if(h.template!==undefined||inline){
+        for(const p of parseTemplate(h.template??h.value))parts.push('literal'in p?p:{ref:await find(p.name,p.kind)});
       }else{
         const result=headerPartsSchema.safeParse(h.parts);
         if(!result.success||!result.data.some(p=>'ref'in p))invalid();
@@ -121,7 +123,9 @@ export function assertProtectedInputs(mappings:UrlParamMapping[],input:RestCallI
 }
 function refsOf(headers:RestHeaderSecret[],mappings:UrlParamMapping[]):ValueRef[]{
   const refs:ValueRef[]=[];
-  for(const h of headers)if(h.parts!==undefined){
+  for(const h of headers){
+    if(hasReferenceSyntax(h.value))invalid();
+    if(h.parts===undefined)continue;
     const result=headerPartsSchema.safeParse(h.parts);
     if(!result.success||!result.data.some(p=>'ref'in p)||!h.secret||h.value||BLOCKED.test(h.name))invalid();
     for(const p of result.data)if('ref'in p)refs.push(p.ref);else if(!SAFE_LITERAL.test(p.literal))invalid();

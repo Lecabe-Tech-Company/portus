@@ -170,7 +170,7 @@ AccessGrant 1──* CallLog
 - **RN-01** Só templates `approved` podem ser instalados. Stdio só existe via template aprovado (público ou privado).
 - **RN-02** Todo template stdio fixa versão exata. `latest`, ranges e refs de branch são rejeitados na submissão.
 - **RN-03** Template nunca guarda valores de campos `secret`. Compartilhar publica só a estrutura.
-- **RN-04** Slug de instalação: `^[a-z0-9-]{2,40}$`, único por usuário.
+- **RN-04** Slug de instalação: `^[a-z0-9-]{2,40}, único por usuário.
 - **RN-05** Token: 32 bytes aleatórios, prefixo `plw_`, guardado só como SHA-256. Exibido uma vez.
 - **RN-06** Credencial só alcança instalações do próprio dono e do seu escopo. Fora disso: erro `denied`, logado.
 - **RN-07** Excluir uma instalação remove-a de todos os escopos.
@@ -411,7 +411,7 @@ Detalhes de compatibilidade e deploy: [E1-02-REST-BOUNDS](docs/E1-02-REST-BOUNDS
 ### E2-01 — Fundação persistente de Secrets & Variables (D01, D02, D04)
 
 - **RN-EVO-020 — tenant:** StoredValue pertence exclusivamente ao userId autenticado (sem workspace, compartilhamento ou acesso privilegiado global). Nome único por usuário, inclusive entre tipos. Mesmo nome em contas distintas é permitido.
-- **RN-EVO-021 — identidade:** id, userId, name, kind e createdAt imutáveis; name deve seguir ASCII `^[A-Z][A-Z0-9_]{0,63}$`. Tipos secret e variable. A alteração de nome/tipo exige novo valor, atualização de referências e exclusão do anterior.
+- **RN-EVO-021 — identidade:** id, userId, name, kind e createdAt imutáveis; name deve seguir ASCII `^[A-Z][A-Z0-9_]{0,63}. Tipos secret e variable. A alteração de nome/tipo exige novo valor, atualização de referências e exclusão do anterior.
 - **RN-EVO-022 — persistência:** secret guarda exclusivamente ciphertext AES-256-GCM no envelope v1 existente (RN-08); variable guarda exclusivamente value não confidencial. Colunas mutuamente exclusivas, secret não vazio, variable pode ser vazia. Limites de segurança de armazenamento: descrição 500 caracteres, variável até 8192 bytes, envelope até 16384 bytes. Nenhuma cota por conta. CHECK SQL valida formato/consistência, não autentica o ciphertext; cifra/validação criptográfica e limites de plaintext são E2-02.
 - **RN-EVO-023 — origem:** secret exige de 1 a 50 origens HTTPS exatas distintas, sem wildcard, credencial, path/query/fragmento; variable não tem allowlist. Banco rejeita estrutura evidentemente inválida; canonicalização WHATWG, validação de host/porta e política de rede E1 são obrigatórias no core E2-02/E3 antes de salvar/usar. Nunca autorizar por prefixo, sufixo ou DNS sozinho. A allowlist não autoriza execução nesta etapa.
 - **RN-EVO-024 — revisão:** revision inteiro positivo inicia em 1 e toda atualização exige incremento unitário. CAS por (userId,id,revision) no core, transacional; conflito 409 na API futura. Trigger SQL impede alteração de identidade e revisão sem avanço; não substitui CAS no WHERE.
@@ -447,6 +447,8 @@ Contrato, erros e validação: [E2-02-STORED-VALUES-CORE](docs/E2-02-STORED-VALU
 - **ADR-EVO-06 (compilação):** reutilizar colunas existentes headers cifrado e urlParams JSON, AST estruturado e referências relacionais já migradas. Não introduzir serviço novo nem migration; administração não aceita AST bruto. Transação serializável e FK impedem referências perdidas; falha concorrente explícita, sem retry automático. Headers legados permanecem compatíveis, salvo tentativa deliberada de reconfigurar template inválido. Variáveis são declaradamente não confidenciais, mas os mapeamentos protegidos não expõem seus valores na descoberta.
 
 Detalhes de uso, limitações e smoke: [E3-SECRETS-VARIABLES](docs/E3-SECRETS-VARIABLES.md).
+
+**RN-EVO-030 (ajuste #18):** espaços ASCII opcionais dentro de `{{ ... }}` ao redor de `secrets.NAME` ou `variables.NAME` são aceitos. No salvamento administrativo, delimitadores de referência no campo value também iniciam compilação, inclusive quando template está nulo; o header torna-se protegido automaticamente. Sintaxe inválida, nome ausente, tenant/tipo incorreto, origem não autorizada ou conflito entre value/template falham sem alteração parcial. Delimitadores duplos em headers administrativos ficam reservados às referências; valores legados ainda não compilados ficam mascarados e bloqueiam execução até regravação administrativa válida. Nunca interpretar placeholders de headers/argumentos recebidos na chamada MCP. AST e FKs continuam obrigatórios.
 
 ### E7 — Agrupamento por Serviço (App) e Importação de APIs (OpenAPI, Swagger, Knuckles Scribe e Postman)
 
