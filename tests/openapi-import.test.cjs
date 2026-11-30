@@ -597,6 +597,30 @@ test('T39 OpenAPI 3.0 YAML parser covers 5 HTTP methods, local $ref, allOf, null
   assert.ok(preview.authSchemes.some((a) => a.headerName === 'X-Api-Key'));
 });
 
+test('Large OpenAPI spec with 350+ operations parses all endpoints without truncation', () => {
+  const paths = {};
+  for (let i = 1; i <= 350; i++) {
+    paths[`/items/resource-${i}`] = {
+      get: {
+        operationId: `getResource${i}`,
+        summary: `Get resource ${i}`,
+        responses: { 200: { description: 'ok' } },
+      },
+    };
+  }
+  const bigSpec = JSON.stringify({
+    openapi: '3.0.3',
+    info: { title: 'Big Enterprise API', version: '1.0.0' },
+    servers: [{ url: 'https://big.example.com/v1' }],
+    paths,
+  });
+  const preview = parseApiSpec(bigSpec);
+  assert.equal(preview.summary.total, 350);
+  assert.equal(preview.summary.compatible, 350);
+  assert.equal(preview.summary.truncated, false);
+  assert.equal(new Set(preview.operations.map((o) => o.slug)).size, 350);
+});
+
 test('Swagger 2.0 JSON parser resolves definitions, basePath/host and body parameter', () => {
   const preview = parseApiSpec(SAMPLE_SWAGGER_2_JSON);
   assert.equal(preview.detectedFormat, 'swagger2');

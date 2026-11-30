@@ -1,7 +1,7 @@
-import { Body, Controller, HttpCode, Post } from '@nestjs/common';
+import { Body, Controller, Get, HttpCode, Param, Post, Req, Res } from '@nestjs/common';
+import type { Request, Response } from 'express';
 import { z } from 'zod';
 import {
-  MAX_COMMIT_OPERATIONS,
   MAX_SPEC_BYTES,
   REST_RESPONSE_POLICIES,
   httpMethodSchema,
@@ -11,7 +11,7 @@ import {
 } from '@plugway/core';
 import { CurrentUser } from '../common/session';
 import { ZodPipe } from '../common/zod';
-import { RestImportService } from './rest-import.service';
+import { RestImportService, type ImportJobProgress } from './rest-import.service';
 
 const previewSchema = z.discriminatedUnion('mode', [
   z.object({
@@ -59,7 +59,7 @@ const commitSchema = z.object({
   enabled: z.boolean().default(false),
   responsePolicy: z.enum(REST_RESPONSE_POLICIES).default('metadata_only'),
   sharedHeaders: z.array(restHeaderInputSchema).max(15).default([]),
-  operations: z.array(commitOperationSchema).min(1, 'Selecione ao menos um endpoint').max(MAX_COMMIT_OPERATIONS),
+  operations: z.array(commitOperationSchema).min(1, 'Selecione ao menos um endpoint'),
 });
 
 @Controller('rest-endpoints/import')
@@ -76,5 +76,70 @@ export class RestImportController {
   @HttpCode(201)
   commit(@CurrentUser() user: User, @Body(new ZodPipe(commitSchema)) body: z.infer<typeof commitSchema>) {
     return this.svc.commit(user, body);
+  }
+
+  @Post('jobs')
+  @HttpCode(202)
+  startJob(@CurrentUser() user: User, @Body(new ZodPipe(commitSchema)) body: z.infer<typeof commitSchema>) {
+    return this.svc.startImportJob(user, body);
+  }
+
+  @Get('jobs/:jobId')
+  getJob(@CurrentUser() user: User, @Param('jobId') jobId: string) {
+    return this.svc.getImportJob(user.id, jobId);
+  }
+
+  @Get('jobs/:jobId/stream')
+  streamJob(@CurrentUser() user: User, @Param('jobId') jobId: string, @Req() req: Request, @Res() res: Response) {
+    let closed = false;
+    let heartbeat: NodeJS.Timeout | null = null;
+    let unsubscribe: () => void = () => undefined;
+
+    const writeEvent = (progress: ImportJobProgress) => {
+      if (closed || res.writableEnded) return;
+      const eventName =
+        progress.status === 'completed' ? 'completed' : progress.status === 'failed' ? 'failed' : 'progress';
+      res.write(`event: ${eventName}\ndata: ${JSON.stringify(progress)}\n\n`);
+      if (progress.status === 'completed' || progress.status === 'failed') {
+        cleanup();
+        res.end();
+      }
+    };
+
+    const cleanup = () => {
+      if (closed) return;
+      closed = true;
+      if (heartbeat) {
+        clearInterval(heartbeat);
+        heartbeat = null;
+      }
+      unsubscribe();
+    };
+
+    // Verifica propriedade e existência do job ANTES de abrir headers SSE (permite retornar 404 JSON padrão)
+    const sub = this.svc.subscribeImportJob(user.id, jobId, writeEvent);
+    unsubscribe = sub.unsubscribe;
+
+    res.status(200);
+    res.setHeader('Content-Type', 'text/event-stream; charset=utf-8');
+    res.setHeader('Cache-Control', 'no-cache, no-transform');
+    res.setHeader('Connection', 'keep-alive');
+    res.setHeader('X-Accel-Buffering', 'no');
+    res.flushHeaders?.();
+
+    req.on('close', cleanup);
+
+    // Envia imediatamente o estado atual (garante ausência de race condition mesmo em jobs rápidos)
+    writeEvent(sub.initial);
+
+    if (!closed) {
+      heartbeat = setInterval(() => {
+        if (closed || res.writableEnded) {
+          cleanup();
+          return;
+        }
+        res.write(': ping\n\n');
+      }, 15_000);
+    }
   }
 }

@@ -3,8 +3,6 @@ import type { HttpMethod } from './db';
 import { HTTP_METHODS, type UrlParamMapping } from './rest';
 
 export const MAX_SPEC_BYTES = 10_485_760; // 10 MiB
-export const MAX_PREVIEW_OPERATIONS = 200;
-export const MAX_COMMIT_OPERATIONS = 50;
 const MAX_SCHEMA_DEPTH = 16;
 const MAX_SCHEMA_BYTES = 64 * 1024;
 
@@ -106,7 +104,7 @@ function uniqueSlug(base: string, used: Set<string>): string {
     used.add(root);
     return root;
   }
-  for (let i = 2; i < 1000; i++) {
+  for (let i = 2; i < 10000; i++) {
     const suffix = `-${i}`;
     const candidate = `${root.slice(0, 40 - suffix.length).replace(/-+$/, '')}${suffix}`;
     if (!used.has(candidate)) {
@@ -539,10 +537,6 @@ function parseOpenApiOrSwagger(
       if (!isPlainObject(rawOp)) continue;
 
       totalFound++;
-      if (operations.length >= MAX_PREVIEW_OPERATIONS) {
-        truncated = true;
-        continue;
-      }
 
       const method = upper as HttpMethod;
       const opWarnings: string[] = [];
@@ -731,10 +725,7 @@ function parseOpenApiOrSwagger(
     }
   }
 
-  if (truncated) {
-    warnings.push(`A especificação possui ${totalFound} operações; exibindo as primeiras ${MAX_PREVIEW_OPERATIONS}.`);
-  }
-
+  void totalFound;
   const compatibleCount = operations.filter((o) => o.compatible).length;
   return {
     detectedFormat: format,
@@ -949,10 +940,6 @@ function parsePostmanCollection(
       if (!(HTTP_METHODS as readonly string[]).includes(upper)) continue;
 
       totalFound++;
-      if (operations.length >= MAX_PREVIEW_OPERATIONS) {
-        truncated = true;
-        continue;
-      }
 
       const method = upper as HttpMethod;
       const opWarnings: string[] = [];
@@ -1037,10 +1024,7 @@ function parsePostmanCollection(
     const safe = safeServerUrl(opts.fallbackOrigin);
     if (safe) servers.push(safe);
   }
-  if (truncated) {
-    warnings.push(`A coleção possui ${totalFound} requisições; exibindo as primeiras ${MAX_PREVIEW_OPERATIONS}.`);
-  }
-
+  void totalFound;
   const compatibleCount = operations.filter((o) => o.compatible).length;
   return {
     detectedFormat: 'postman',
