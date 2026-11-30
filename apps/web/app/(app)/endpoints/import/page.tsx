@@ -52,10 +52,12 @@ const SUPPORTED_BADGES = [
   'OpenAPI 3.0 / 3.1',
   'Swagger 2.0 / Swagger UI',
   'Knuckles Scribe',
+  'ReadMe',
   'Redoc',
   'Scalar',
   'RapiDoc',
   'Stoplight',
+  'Mintlify',
   'Postman v2',
 ];
 
@@ -75,6 +77,8 @@ export default function ImportApiPage() {
   const [documentText, setDocumentText] = useState('');
   const [fileName, setFileName] = useState<string | null>(null);
   const [analyzing, setAnalyzing] = useState(false);
+  const [switchingSpecUrl, setSwitchingSpecUrl] = useState<string | null>(null);
+  const [portalSpecs, setPortalSpecs] = useState<{ url: string; label: string }[]>([]);
   const [previewError, setPreviewError] = useState<string | null>(null);
 
   // Passo 2: revisão & commit
@@ -101,8 +105,23 @@ export default function ImportApiPage() {
     return (slugOverrides[op.key] ?? op.slug).trim().toLowerCase();
   }
 
-  function hydratePreview(data: ApiImportPreviewResponse) {
+  function buildDiscoveryHeadersMap(): Record<string, string> {
+    const hdrs: Record<string, string> = {};
+    if (showDiscoveryHeaders) {
+      for (const h of discoveryHeaders) {
+        if (h.name.trim() && h.value.trim()) hdrs[h.name.trim()] = h.value.trim();
+      }
+    }
+    return hdrs;
+  }
+
+  function hydratePreview(data: ApiImportPreviewResponse, preservePortalSpecs = false) {
     setPreview(data);
+    if (data.discoveredSpecs && data.discoveredSpecs.length > 1) {
+      setPortalSpecs(data.discoveredSpecs);
+    } else if (!preservePortalSpecs) {
+      setPortalSpecs([]);
+    }
     setCommitError(null);
     setServerConflictSlugs(new Set());
     setOpSearch('');
@@ -157,12 +176,7 @@ export default function ImportApiPage() {
     try {
       let body: Record<string, unknown>;
       if (sourceMode === 'url') {
-        const hdrs: Record<string, string> = {};
-        if (showDiscoveryHeaders) {
-          for (const h of discoveryHeaders) {
-            if (h.name.trim() && h.value.trim()) hdrs[h.name.trim()] = h.value.trim();
-          }
-        }
+        const hdrs = buildDiscoveryHeadersMap();
         body = { mode: 'url', url: url.trim(), ...(Object.keys(hdrs).length ? { headers: hdrs } : {}) };
       } else {
         body = { mode: 'document', content: documentText };
@@ -174,6 +188,25 @@ export default function ImportApiPage() {
       setPreviewError(errorMessage(err));
     }
     setAnalyzing(false);
+  }
+
+  async function switchPortalSpec(specUrl: string) {
+    if (switchingSpecUrl || preview?.specUrl === specUrl) return;
+    setSwitchingSpecUrl(specUrl);
+    setCommitError(null);
+    try {
+      const hdrs = buildDiscoveryHeadersMap();
+      const res = await api.post<ApiImportPreviewResponse>('/rest-endpoints/import/preview', {
+        mode: 'url',
+        url: specUrl,
+        ...(Object.keys(hdrs).length ? { headers: hdrs } : {}),
+      });
+      hydratePreview(res, true);
+      toast.success(`Carregado ${res.serviceSuggestion.name} (${res.summary.total} endpoint${res.summary.total === 1 ? '' : 's'}).`);
+    } catch (err) {
+      toast.error(errorMessage(err));
+    }
+    setSwitchingSpecUrl(null);
   }
 
   function onFileSelected(file: File | null) {
@@ -562,6 +595,36 @@ export default function ImportApiPage() {
               <ArrowLeft /> Trocar origem
             </Button>
           </div>
+
+          {portalSpecs.length > 1 && (
+            <div className="flex flex-wrap items-center gap-2 rounded-[var(--radius-card)] border border-[var(--border)] bg-white px-4 py-3 text-[12.5px]">
+              <span className="font-medium text-[var(--title)]">
+                Este portal publica {portalSpecs.length} especificações OpenAPI:
+              </span>
+              <div className="flex flex-wrap gap-1.5">
+                {portalSpecs.map((spec) => {
+                  const active = preview.specUrl === spec.url;
+                  const loadingThis = switchingSpecUrl === spec.url;
+                  return (
+                    <button
+                      key={spec.url}
+                      type="button"
+                      disabled={Boolean(switchingSpecUrl)}
+                      onClick={() => switchPortalSpec(spec.url)}
+                      className={cn(
+                        'code-block inline-flex h-7 cursor-pointer items-center gap-1.5 rounded-full border px-3 text-[12px] font-medium transition-colors disabled:opacity-60',
+                        active
+                          ? 'border-[var(--accent)] bg-[var(--accent-soft)] text-[var(--accent-strong)]'
+                          : 'border-[var(--border)] bg-white text-[var(--text)] hover:bg-[var(--surface-muted)]',
+                      )}
+                    >
+                      {loadingThis ? 'Carregando…' : spec.label}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          )}
 
           {preview.warnings.length > 0 && (
             <div className="rounded-[var(--radius-card)] border border-[var(--warning-border)] bg-[var(--warning-soft)] px-4 py-3 text-[12.5px] text-[var(--warning)]">

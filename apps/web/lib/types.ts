@@ -123,6 +123,7 @@ export interface ApiImportPreviewResponse {
   detectedFormat: 'openapi3' | 'swagger2' | 'postman';
   detectedFramework: string;
   specUrl: string | null;
+  discoveredSpecs?: { url: string; label: string }[];
   serviceSuggestion: {
     name: string;
     slug: string;

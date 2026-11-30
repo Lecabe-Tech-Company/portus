@@ -346,6 +346,65 @@ before(async () => {
       return;
     }
 
+    // 7. ReadMe.com portal with ssr-props (multiple OpenAPI files + current page schema)
+    if (reqPath === '/readme-ref') {
+      const ssrProps = {
+        apiDefinitions: [
+          { filename: 'auth-api.json', type: 'openapi' },
+          { filename: 'harvest-api.json', type: 'openapi' },
+        ],
+        document: {
+          api: {
+            schema: {
+              openapi: '3.1.0',
+              info: { title: 'auth-api', version: '3.0' },
+              servers: [{ url: 'https://auth.example.com' }],
+              paths: { '/token': { post: { summary: 'Generate token', responses: { 200: { description: 'ok' } } } } },
+            },
+          },
+        },
+      };
+      res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' }).end(
+        `<!doctype html><html><head><meta name="readme-deploy" content="5.978.1"></head><body><script id="ssr-props" type="application/x-ssr-props">${JSON.stringify(ssrProps)}</script></body></html>`,
+      );
+      return;
+    }
+    if (reqPath === '/openapi') {
+      res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' }).end(
+        `<div class="container"><div class="header">All OpenAPI Files</div><a href="/openapi/auth-api.json">auth-api.json</a><a href="/openapi/harvest-api.json">harvest-api.json</a></div>`,
+      );
+      return;
+    }
+    if (reqPath === '/openapi/auth-api.json') {
+      res.writeHead(200, { 'content-type': 'application/json' }).end(SAMPLE_SWAGGER_2_JSON);
+      return;
+    }
+    if (reqPath === '/openapi/harvest-api.json') {
+      res.writeHead(200, { 'content-type': 'application/yaml' }).end(SAMPLE_OPENAPI_3_YAML);
+      return;
+    }
+
+    // 8. ReadMe page where /openapi/* is disabled -> falls back to inline document.api.schema
+    if (reqPath === '/readme-inline-only') {
+      const ssrProps = {
+        apiDefinitions: [{ filename: 'missing.json', type: 'openapi' }],
+        document: {
+          api: {
+            schema: {
+              openapi: '3.1.0',
+              info: { title: 'Single Page API', version: '1.0' },
+              servers: [{ url: 'https://single.example.com' }],
+              paths: { '/ping': { get: { summary: 'Ping', responses: { 200: { description: 'ok' } } } } },
+            },
+          },
+        },
+      };
+      res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' }).end(
+        `<!doctype html><html><head><meta name="readme-deploy" content="5.978.1"></head><body><script id="ssr-props" type="application/x-ssr-props">${JSON.stringify(ssrProps)}</script></body></html>`,
+      );
+      return;
+    }
+
     res.writeHead(404).end('not found');
   });
   origin = await listen(fixtureServer);
@@ -455,7 +514,7 @@ test('T41 security negatives: external $ref, custom YAML tags and oversized spec
   );
 });
 
-test('Smart URL auto-discovery detects Knuckles Scribe, NestJS Swagger UI init.js, Redoc, Scalar and well-known fallback', async () => {
+test('Smart URL auto-discovery detects Knuckles Scribe, NestJS Swagger UI init.js, Redoc, Scalar, ReadMe and well-known fallback', async () => {
   process.env.ALLOW_PRIVATE_UPSTREAMS = '1';
 
   // Knuckles Scribe HTML -> prefers /docs.openapi (OpenAPI 3) over /docs.postman
@@ -479,6 +538,18 @@ test('Smart URL auto-discovery detects Knuckles Scribe, NestJS Swagger UI init.j
   const scalar = await discoverApiSpecFromUrl(`${origin}/scalar`);
   assert.equal(scalar.preview.detectedFormat, 'swagger2');
   assert.equal(scalar.specUrl, `${origin}/scalar-spec.json`);
+
+  // ReadMe portal -> extracts apiDefinitions from ssr-props, resolves /openapi/auth-api.json and exposes discoveredSpecs switcher
+  const readme = await discoverApiSpecFromUrl(`${origin}/readme-ref`);
+  assert.equal(readme.preview.detectedFramework, 'ReadMe');
+  assert.equal(readme.specUrl, `${origin}/openapi/auth-api.json`);
+  assert.equal(readme.preview.discoveredSpecs?.length, 2);
+  assert.ok(readme.preview.discoveredSpecs.some((s) => s.url === `${origin}/openapi/harvest-api.json`));
+
+  // ReadMe /openapi directory index HTML -> extracts both same-origin specs
+  const readmeDir = await discoverApiSpecFromUrl(`${origin}/openapi`);
+  assert.equal(readmeDir.specUrl, `${origin}/openapi/auth-api.json`);
+  assert.equal(readmeDir.preview.discoveredSpecs?.length, 2);
 
   // Well-known probing fallback (/openapi.json)
   const wk = await discoverApiSpecFromUrl(`${origin}/wellknown`);
