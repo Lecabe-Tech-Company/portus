@@ -89,11 +89,22 @@ export interface RestServiceSummary extends RestServiceRef {
   updatedAt: string;
 }
 
+export interface EndpointHookExtract {
+  fromPath: string;
+  target: 'header' | 'query' | 'path' | 'body';
+  targetName: string;
+  prefix?: string;
+  secret?: boolean;
+}
+
 export interface EndpointHookStep {
   id: string;
   endpointId: string;
   label: string;
   onError: 'abort' | 'continue';
+  params?: Record<string, string>;
+  body?: unknown;
+  extract?: EndpointHookExtract[];
   endpointName?: string;
   endpointSlug?: string;
   endpointMethod?: HttpMethod;

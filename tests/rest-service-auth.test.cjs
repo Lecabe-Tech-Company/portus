@@ -161,12 +161,36 @@ test('parseEndpointHooks safely normalizes pre/post hooks and rejects malformed 
   const id1 = '11111111-1111-4111-8111-111111111111';
   const id2 = '22222222-2222-4222-8222-222222222222';
   const valid = endpointHooksSchema.parse({
-    pre: [{ id: 'pre-1', endpointId: id1, label: 'Verificar sessão', onError: 'abort' }],
+    pre: [
+      {
+        id: 'pre-1',
+        endpointId: id1,
+        label: 'Gerar token',
+        onError: 'abort',
+        params: { tenant: '{{input.tenantId}}' },
+        body: { grant_type: 'client_credentials' },
+        extract: [
+          {
+            fromPath: 'data.access_token',
+            target: 'header',
+            targetName: 'Authorization',
+            prefix: 'Bearer ',
+            secret: true,
+          },
+        ],
+      },
+    ],
     post: [{ id: 'post-1', endpointId: id2, onError: 'continue' }],
   });
   assert.equal(valid.pre.length, 1);
-  assert.equal(valid.pre[0].label, 'Verificar sessão');
+  assert.equal(valid.pre[0].label, 'Gerar token');
+  assert.deepEqual(valid.pre[0].params, { tenant: '{{input.tenantId}}' });
+  assert.equal(valid.pre[0].extract.length, 1);
+  assert.equal(valid.pre[0].extract[0].fromPath, 'data.access_token');
+  assert.equal(valid.pre[0].extract[0].target, 'header');
+  assert.equal(valid.pre[0].extract[0].prefix, 'Bearer ');
   assert.equal(valid.post[0].label, '');
   assert.equal(valid.post[0].onError, 'continue');
+  assert.deepEqual(valid.post[0].extract, []);
 });
 
