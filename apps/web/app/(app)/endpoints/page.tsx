@@ -17,7 +17,6 @@ import {
 import { toast } from 'react-toastify';
 import { EmptyState, ErrorState } from '@/components/empty-state';
 import { PageHeader } from '@/components/page-header';
-import { RestServiceAuthDialog } from '@/components/rest-service-auth-dialog';
 import { RestServiceDialog } from '@/components/rest-service-dialog';
 import { Badge } from '@/components/ui/badge';
 import { Button, IconButton } from '@/components/ui/button';
@@ -77,7 +76,6 @@ export default function ApisPage() {
   const [q, setQ] = useState('');
   const [serviceDialogOpen, setServiceDialogOpen] = useState(false);
   const [editingService, setEditingService] = useState<RestServiceSummary | null>(null);
-  const [authServiceId, setAuthServiceId] = useState<string | null>(null);
   const [deletingService, setDeletingService] = useState<RestServiceSummary | null>(null);
   const [deleteWithEndpoints, setDeleteWithEndpoints] = useState(false);
   const [deleting, setDeleting] = useState(false);
@@ -89,8 +87,6 @@ export default function ApisPage() {
     if (!result) return;
     if (result === 'ok') {
       toast.success('Conta OAuth da API conectada com sucesso!');
-      const sid = params.get('serviceId');
-      if (sid) setAuthServiceId(sid);
     } else if (result === 'error') {
       const reason = params.get('reason') || 'Erro na autenticação OAuth.';
       toast.error(`Falha ao conectar OAuth da API: ${reason}`);
@@ -281,14 +277,13 @@ export default function ApisPage() {
                     </span>
                   </TableCell>
                   <TableCell className="whitespace-nowrap">
-                    <button
-                      type="button"
-                      onClick={() => setAuthServiceId(svc.id)}
-                      className="cursor-pointer rounded-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--focus-ring)]"
+                    <Link
+                      href={`/endpoints/services/${svc.id}/auth`}
+                      className="inline-flex rounded-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--focus-ring)]"
                       title="Configurar autenticação OAuth / Token da API"
                     >
                       {authBadge(svc)}
-                    </button>
+                    </Link>
                   </TableCell>
                   <TableCell className="tabular whitespace-nowrap text-right text-[13px]">
                     <Link
@@ -315,12 +310,14 @@ export default function ApisPage() {
                         <Link href={`/endpoints/services/${svc.id}`}>Endpoints</Link>
                       </Button>
                       <IconButton
+                        asChild
                         size="sm"
                         aria-label={`Autenticação de ${svc.name}`}
                         title="Autenticação OAuth / Token"
-                        onClick={() => setAuthServiceId(svc.id)}
                       >
-                        <KeyRound />
+                        <Link href={`/endpoints/services/${svc.id}/auth`}>
+                          <KeyRound />
+                        </Link>
                       </IconButton>
                       <IconButton
                         size="sm"
@@ -410,18 +407,6 @@ export default function ApisPage() {
           void servicesApi.reload();
         }}
       />
-
-      {authServiceId && (
-        <RestServiceAuthDialog
-          open
-          service={services.find((s) => s.id === authServiceId) ?? null}
-          endpoints={endpoints.filter((e) => e.serviceId === authServiceId)}
-          onOpenChange={(open) => !open && setAuthServiceId(null)}
-          onSaved={() => {
-            void servicesApi.reload();
-          }}
-        />
-      )}
 
       <Dialog open={Boolean(deletingService)} onOpenChange={(o) => !o && !deleting && setDeletingService(null)}>
         <DialogContent size="sm">

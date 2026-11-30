@@ -113,7 +113,7 @@ export class RestServiceOAuthCallbackController {
     }
     try {
       const { serviceId } = await this.svc.handleOAuthCallback(state, code);
-      return res.redirect(`${env.appUrl}/endpoints?serviceAuth=ok&serviceId=${encodeURIComponent(serviceId)}`);
+      return res.redirect(`${env.appUrl}/endpoints/services/${encodeURIComponent(serviceId)}/auth?serviceAuth=ok`);
     } catch (err) {
       const reason = err instanceof Error ? err.message : 'oauth_failed';
       return res.redirect(`${env.appUrl}/endpoints?serviceAuth=error&reason=${encodeURIComponent(reason.slice(0, 160))}`);

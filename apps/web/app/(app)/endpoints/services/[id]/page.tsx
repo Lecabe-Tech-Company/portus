@@ -5,7 +5,6 @@ import { use, useMemo, useState } from 'react';
 import { GitBranch, KeyRound, Pencil, Plus, Search, Webhook } from 'lucide-react';
 import { EmptyState, ErrorState } from '@/components/empty-state';
 import { PageHeader } from '@/components/page-header';
-import { RestServiceAuthDialog } from '@/components/rest-service-auth-dialog';
 import { RestServiceDialog } from '@/components/rest-service-dialog';
 import { HttpMethodBadge } from '@/components/status';
 import { Badge } from '@/components/ui/badge';
@@ -30,7 +29,6 @@ export default function ApiEndpointsPage({ params }: { params: Promise<{ id: str
   const [q, setQ] = useState('');
   const [method, setMethod] = useState<HttpMethod | 'all'>('all');
   const [statusFilter, setStatusFilter] = useState<'all' | 'enabled' | 'draft'>('all');
-  const [authOpen, setAuthOpen] = useState(false);
   const [editOpen, setEditOpen] = useState(false);
 
   const service = useMemo(
@@ -103,9 +101,11 @@ export default function ApiEndpointsPage({ params }: { params: Promise<{ id: str
       >
         {!isUnassigned && service && (
           <>
-            <Button variant="outline" onClick={() => setAuthOpen(true)}>
-              <KeyRound className="h-3.5 w-3.5" />
-              {hasServiceAuth ? 'Autenticação ativa' : 'Autenticação'}
+            <Button variant="outline" asChild>
+              <Link href={`/endpoints/services/${service.id}/auth`}>
+                <KeyRound className="h-3.5 w-3.5" />
+                {hasServiceAuth ? 'Autenticação ativa' : 'Autenticação'}
+              </Link>
             </Button>
             <Button variant="outline" onClick={() => setEditOpen(true)}>
               <Pencil className="h-3.5 w-3.5" /> Editar API
@@ -282,21 +282,12 @@ export default function ApiEndpointsPage({ params }: { params: Promise<{ id: str
       )}
 
       {!isUnassigned && service && (
-        <>
-          <RestServiceAuthDialog
-            open={authOpen}
-            service={service}
-            endpoints={serviceEndpoints}
-            onOpenChange={setAuthOpen}
-            onSaved={() => void servicesApi.reload()}
-          />
-          <RestServiceDialog
-            open={editOpen}
-            onOpenChange={setEditOpen}
-            initial={service}
-            onSaved={() => void servicesApi.reload()}
-          />
-        </>
+        <RestServiceDialog
+          open={editOpen}
+          onOpenChange={setEditOpen}
+          initial={service}
+          onSaved={() => void servicesApi.reload()}
+        />
       )}
     </>
   );
