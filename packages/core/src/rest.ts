@@ -1,3 +1,6 @@
+import { performance } from 'node:perf_hooks';
+import { abortable, assertJsonDepth, containsSensitive, inputLimit, publicRestError, RestExecutionError, sensitiveVariants } from './rest-safety';
+export { publicRestError, REST_RESPONSE_POLICIES, RestExecutionError, type RestResponsePolicy } from './rest-safety';
 import type { CallToolResult } from '@modelcontextprotocol/sdk/types.js';
 import { z } from 'zod';
 import { decryptJson, encryptJson } from './crypto';
@@ -85,6 +88,10 @@ export interface RestCallResult {
   durationMs: number;
   contentType: string | null;
   body: unknown;
+  code?: string;
+  redacted?: boolean;
+  truncated?: boolean;
+  outcomeUnknown?: boolean;
 }
 
 export class RestValidationError extends Error {
@@ -97,6 +104,7 @@ export class RestValidationError extends Error {
 }
 
 const MAX_RESPONSE_BYTES = 2 * 1024 * 1024;
+const MAX_REQUEST_BYTES = 1024 * 1024;
 const MAX_REDIRECTS = 5;
 const MAX_TIMEOUT_MS = 60_000;
 const BLOCKED_HEADERS = new Set([
@@ -166,8 +174,8 @@ export function decryptEndpointHeaders(encrypted: string): RestHeaderSecret[] {
 export function maskEndpointHeaders(headers: RestHeaderSecret[]): MaskedRestHeader[] {
   return headers.map((h) => ({
     name: h.name,
-    value: h.secret ? null : h.value,
-    secret: h.secret,
+    value: h.secret || isSensitiveHeader(h.name) ? null : h.value,
+    secret: h.secret || isSensitiveHeader(h.name),
     valueSet: Boolean(h.value),
   }));
 }
@@ -240,8 +248,10 @@ export async function buildEndpointUrl(
   baseUrl: string,
   mappings: UrlParamMapping[],
   input: Pick<RestCallInput, 'params' | 'pathParams' | 'query'>,
+  signal?: AbortSignal,
 ): Promise<URL> {
-  const baseCheck = await assertPublicEndpointUrl(baseUrl);
+  signal?.throwIfAborted();
+  const baseCheck = await abortable(assertPublicEndpointUrl(baseUrl), signal);
   const params = isPlainObject(input.params) ? input.params : {};
   const pathParams = isPlainObject(input.pathParams) ? input.pathParams : {};
   const query = isPlainObject(input.query) ? input.query : {};
@@ -361,7 +371,9 @@ export async function buildEndpointUrl(
     }
   }
 
-  return assertPublicUrl(url.toString());
+  if (Buffer.byteLength(url.toString()) > 8192 || [...url.searchParams].length + extractPathPlaceholders(baseUrl).length > 50) inputLimit();
+  signal?.throwIfAborted();
+  return abortable(assertPublicUrl(url.toString()), signal);
 }
 
 // ------------------------------------------------------------------ Mesclagem de cabeçalhos
@@ -535,46 +547,81 @@ export function validateJsonSchema(schema: unknown, data: unknown, path = '$', d
 
 // ------------------------------------------------------------------ Execução HTTP
 
-async function readBoundedText(res: Response): Promise<{ text: string; truncated: boolean }> {
-  if (!res.body) return { text: await res.text(), truncated: false };
+async function readBoundedText(res: Response, signal: AbortSignal): Promise<{ text: string; truncated: boolean }> {
+  if (!res.body) return { text: '', truncated: false };
   const reader = res.body.getReader();
   const chunks: Uint8Array[] = [];
   let total = 0;
-  let truncated = false;
-  while (true) {
-    const { done, value } = await reader.read();
-    if (done) break;
-    if (!value) continue;
-    if (total + value.byteLength > MAX_RESPONSE_BYTES) {
-      const remaining = MAX_RESPONSE_BYTES - total;
-      if (remaining > 0) chunks.push(value.subarray(0, remaining));
-      truncated = true;
-      await reader.cancel().catch(() => undefined);
-      break;
+  try {
+    while (true) {
+      signal.throwIfAborted();
+      const { done, value } = await abortable(reader.read(), signal);
+      if (done) break;
+      if (!value) continue;
+      if (total + value.byteLength > MAX_RESPONSE_BYTES) {
+        void reader.cancel().catch(() => undefined);
+        return { text: '', truncated: true };
+      }
+      chunks.push(value);
+      total += value.byteLength;
     }
-    chunks.push(value);
-    total += value.byteLength;
+    signal.throwIfAborted();
+    return { text: Buffer.concat(chunks).toString('utf8'), truncated: false };
+  } catch (error) {
+    void reader.cancel().catch(() => undefined);
+    throw error;
+  } finally {
+    reader.releaseLock();
   }
-  const merged = Buffer.concat(chunks);
-  return { text: merged.toString('utf8'), truncated };
 }
 
-/** Executa um endpoint REST salvo pelo usuário com anti-SSRF, validação e merge de headers. */
-export async function executeRestEndpoint(endpoint: RestEndpoint, input: RestCallInput): Promise<RestCallResult> {
-  if (!endpoint.enabled) {
-    throw new RestValidationError(`Endpoint "${endpoint.slug}" está desativado.`);
+function assertRestInputBounds(endpoint: RestEndpoint, input: RestCallInput, headers: RestHeaderSecret[]) {
+  assertJsonDepth(input);
+  for (const schema of [endpoint.inputSchema, endpoint.outputSchema]) {
+    if (schema) {
+      assertJsonDepth(schema);
+      if (Buffer.byteLength(JSON.stringify(schema)) > 65536) inputLimit();
+    }
   }
+  if (Array.isArray(endpoint.urlParams) && endpoint.urlParams.length > 50) inputLimit();
+  let supplied = 0;
+  for (const values of [input.params, input.pathParams, input.query]) {
+    if (values) for (const v of Object.values(values)) supplied += Array.isArray(v) ? v.length : 1;
+  }
+  if (supplied > 50 || headers.length > 30 || Object.keys(input.headers ?? {}).length > 30) inputLimit();
+  for (const value of [...headers.map(h => h.value), ...Object.values(input.headers ?? {})]) {
+    if (typeof value !== 'string' || Buffer.byteLength(value) > 8192) inputLimit();
+    if (/[\u0000-\u001f\u007f]/.test(value)) throw new RestValidationError('Valor de cabeçalho inválido');
+  }
+}
 
-  const mappings = parseUrlParams(endpoint.urlParams);
-  const method = endpoint.method;
-  const allowsBody = method !== 'GET';
-
-  // Para GET: se o agente enviou um objeto em `body` mas não em `params`/`query`, aproveita como `params`.
-  const effectiveInput: RestCallInput =
-    !allowsBody && isPlainObject(input.body) && !input.params && !input.query
-      ? { ...input, params: input.body, body: undefined }
-      : input;
-
+/** Single deadline across preparation, DNS, all redirects and body; parent cancellation is additive. */
+export async function executeRestEndpoint(endpoint: RestEndpoint, input: RestCallInput, parentSignal?: AbortSignal): Promise<RestCallResult> {
+  const started = performance.now();
+  const timeoutMs = Math.min(Math.max(endpoint.timeoutMs || 30_000, 1_000), MAX_TIMEOUT_MS);
+  const timer = AbortSignal.timeout(timeoutMs);
+  const signal = parentSignal ? AbortSignal.any([timer, parentSignal]) : timer;
+  const check = () => {
+    if (performance.now() - started >= timeoutMs) throw new RestExecutionError('REST_TIMEOUT', 'Tempo limite da execução REST atingido.');
+    signal.throwIfAborted();
+  };
+  let mutationDispatched = false;
+  try {
+    check();
+    if (!endpoint.enabled) throw new RestValidationError('Endpoint desativado.');
+    const mappings = parseUrlParams(endpoint.urlParams);
+    const method = endpoint.method;
+    const allowsBody = method !== 'GET';
+    const effectiveInput: RestCallInput =
+      !allowsBody && isPlainObject(input.body) && !input.params && !input.query
+        ? { ...input, params: input.body, body: undefined } : input;
+    const defaultHeaders = decryptEndpointHeaders(endpoint.headers);
+    assertRestInputBounds(endpoint, effectiveInput, defaultHeaders);
+    const hasBody = allowsBody && effectiveInput.body !== undefined;
+    let currentBody: string | undefined = hasBody
+      ? typeof effectiveInput.body === 'string' ? effectiveInput.body : JSON.stringify(effectiveInput.body)
+      : undefined;
+    if (currentBody !== undefined && Buffer.byteLength(currentBody) > MAX_REQUEST_BYTES) inputLimit();
   // Validação do inputSchema (para métodos com corpo, ou se corpo foi explicitamente fornecido)
   if (allowsBody && isPlainObject(endpoint.inputSchema) && Object.keys(endpoint.inputSchema).length > 0) {
     const schema = endpoint.inputSchema;
@@ -591,86 +638,90 @@ export async function executeRestEndpoint(endpoint: RestEndpoint, input: RestCal
     }
   }
 
-  const targetUrl = await buildEndpointUrl(endpoint.url, mappings, effectiveInput);
-  const defaultHeaders = decryptEndpointHeaders(endpoint.headers);
-  const hasBody = allowsBody && effectiveInput.body !== undefined;
-  const reqHeaders = mergeEndpointHeaders(defaultHeaders, effectiveInput.headers, hasBody);
 
-  const timeoutMs = Math.min(Math.max(endpoint.timeoutMs || 30_000, 1_000), MAX_TIMEOUT_MS);
-  const started = Date.now();
-
-  let currentUrl = targetUrl;
-  let currentMethod: string = method;
-  let currentBody: string | undefined = hasBody
-    ? typeof effectiveInput.body === 'string'
-      ? effectiveInput.body
-      : JSON.stringify(effectiveInput.body)
-    : undefined;
-  const currentHeaders: Record<string, string> = { ...reqHeaders };
-  const sensitive = defaultHeaders.some(h => h.secret && h.value !== '')
-    || Object.keys(reqHeaders).some(isSensitiveHeader);
-  let res: Response | null = null;
-
-  for (let hop = 0; hop <= MAX_REDIRECTS; hop++) {
-    const signal = AbortSignal.timeout(Math.max(1_000, timeoutMs - (Date.now() - started)));
-    res = await pinnedHttpRequest(currentUrl, {
-      method: currentMethod,
-      headers: currentHeaders,
-      body: currentMethod === 'GET' || currentMethod === 'HEAD' ? undefined : currentBody,
-      signal,
-      sensitive,
-    });
-
-    if (res.status >= 300 && res.status < 400) {
-      const location = res.headers.get('location');
-      if (!location) break;
-      // Cancel before policy checks: rejected redirects never leave an unread body.
-      await res.body?.cancel().catch(() => undefined);
-      if (hop === MAX_REDIRECTS) throw new NetworkPolicyError('REDIRECT_LIMIT', 'Limite de redirecionamentos atingido');
+    const currentHeaders = mergeEndpointHeaders(defaultHeaders, effectiveInput.headers, hasBody);
+    // Defaults Accept/Content-Type are not counted as user-supplied fields.
+    const userNames = new Set([...defaultHeaders.map(h => h.name.toLowerCase()), ...Object.keys(effectiveInput.headers ?? {}).map(h => h.toLowerCase())]);
+    if (userNames.size > 30) inputLimit();
+    const secrets = [
+      ...defaultHeaders.filter(h => h.secret || isSensitiveHeader(h.name)).map(h => h.value),
+      ...Object.entries(currentHeaders).filter(([name]) => isSensitiveHeader(name)).map(([, value]) => value),
+    ].filter(Boolean);
+    const sensitive = secrets.length > 0;
+    const variants = sensitiveVariants(secrets);
+    check();
+    let currentUrl = await buildEndpointUrl(endpoint.url, mappings, effectiveInput, signal);
+    let currentMethod: string = method;
+    let res: Response | null = null;
+    for (let hop = 0; hop <= MAX_REDIRECTS; hop++) {
+      check();
+      res = await pinnedHttpRequest(currentUrl, {
+        method: currentMethod, headers: currentHeaders,
+        body: currentMethod === 'GET' || currentMethod === 'HEAD' ? undefined : currentBody,
+        signal, sensitive,
+        onDispatch: () => { check(); if (currentMethod !== 'GET' && currentMethod !== 'HEAD') mutationDispatched = true; },
+      });
+      if (res.status >= 300 && res.status < 400) {
+        const location = res.headers.get('location');
+        if (!location) break;
+        void res.body?.cancel().catch(() => undefined);
+        if (hop === MAX_REDIRECTS) throw new NetworkPolicyError('REDIRECT_LIMIT', 'Limite de redirecionamentos atingido');
       if (/[\\\u0000-\u0020\u007f]/.test(location) || location.includes('#')) {
         throw new NetworkPolicyError('URL_INVALID', 'Localização de redirecionamento inválida');
       }
       const nextUrl = parsePublicUrl(new URL(location, currentUrl).toString());
       assertRedirectOrigin(currentUrl, nextUrl);
-      if (res.status === 303 || ((res.status === 301 || res.status === 302) && currentMethod === 'POST')) {
-        currentMethod = 'GET';
-        currentBody = undefined;
+
+        if (res.status === 303 || ((res.status === 301 || res.status === 302) && currentMethod === 'POST')) {
+          currentMethod = 'GET';
+          currentBody = undefined;
+        }
+        currentUrl = nextUrl;
+        continue;
       }
-      currentUrl = nextUrl;
-      continue;
+      break;
     }
-    break;
-  }
-
-  if (!res) throw new Error('Sem resposta do servidor de destino');
-  const durationMs = Date.now() - started;
-  const contentType = res.headers.get('content-type');
-  const { text, truncated } = await readBoundedText(res);
-
-  let parsedBody: unknown = text;
-  if (!truncated && text.length > 0) {
-    const looksJson = (contentType && /json/i.test(contentType)) || /^[\s]*[\[{]/.test(text);
-    if (looksJson) {
-      try {
-        parsedBody = JSON.parse(text);
-      } catch {
-        parsedBody = text;
+    if (!res) throw new RestExecutionError('UPSTREAM_ERROR', 'Falha na comunicação com a API de destino.');
+    const { text, truncated } = await readBoundedText(res, signal);
+    check();
+    const metadataOnly = sensitive && endpoint.responsePolicy !== 'redacted_body';
+    let redacted = metadataOnly || !res.ok || truncated || containsSensitive(text, variants);
+    let parsedBody: unknown = null;
+    const rawContentType = res.headers.get('content-type');
+    if (!redacted) {
+      parsedBody = text;
+      if (text.length > 0 && ((rawContentType && /json/i.test(rawContentType)) || /^[\s]*[\[{]/.test(text))) {
+        try {
+          parsedBody = JSON.parse(text);
+          // Detect JSON-unescaped representations too, including property names.
+          if (containsSensitive(JSON.stringify(parsedBody), variants)) redacted = true;
+        } catch { parsedBody = text; }
       }
     }
-  } else if (truncated) {
-    parsedBody = `${text}\n…[resposta truncada em ${MAX_RESPONSE_BYTES} bytes]`;
+    const safeUrl = sensitive || !res.ok || truncated ? currentUrl.origin : currentUrl.toString();
+    const contentType = sensitive || !res.ok || truncated || !rawContentType || rawContentType.length > 128
+      ? null : rawContentType;
+    check();
+    return {
+      endpoint: containsSensitive(endpoint.slug, variants) ? '' : endpoint.slug,
+      method, url: containsSensitive(safeUrl, variants) ? '' : safeUrl,
+      status: res.status, ok: res.ok && !truncated, durationMs: Math.round(performance.now() - started),
+      contentType, body: redacted ? null : parsedBody,
+      ...(redacted ? { redacted: true } : {}),
+      ...(truncated ? { truncated: true, code: 'REST_RESPONSE_LIMIT', outcomeUnknown: mutationDispatched }
+        : !res.ok ? { code: 'UPSTREAM_HTTP_ERROR' } : {}),
+    };
+  } catch (error) {
+    if (timer.aborted || performance.now() - started >= timeoutMs || (error instanceof RestExecutionError && error.code === 'REST_TIMEOUT')
+      || (parentSignal?.aborted && parentSignal.reason?.name === 'TimeoutError')) {
+      throw new RestExecutionError('REST_TIMEOUT', 'Tempo limite da execução REST atingido.', mutationDispatched);
+    }
+    if (parentSignal?.aborted) throw new RestExecutionError('REST_CANCELLED', 'Execução REST cancelada.', mutationDispatched);
+    if (error instanceof RestValidationError) throw error;
+    const code = error instanceof NetworkPolicyError || error instanceof RestExecutionError ? error.code : 'UPSTREAM_ERROR';
+    const safe = publicRestError(new RestExecutionError(code, '', mutationDispatched));
+    throw new RestExecutionError(safe.code, safe.error, safe.outcomeUnknown);
   }
-
-  return {
-    endpoint: endpoint.slug,
-    method,
-    url: currentUrl.toString(),
-    status: res.status,
-    ok: res.ok,
-    durationMs,
-    contentType,
-    body: parsedBody,
-  };
 }
 
 // ------------------------------------------------------------------ MCP nativo Plugway REST
@@ -707,8 +758,8 @@ function summarizeEndpoint(ep: RestEndpoint) {
     outputSchema: ep.outputSchema ?? null,
     configuredHeaders: headers.map((h) => ({
       name: h.name,
-      protected: h.secret,
-      ...(h.secret ? {} : { defaultValue: h.value }),
+      protected: h.secret || isSensitiveHeader(h.name),
+      ...(h.secret || isSensitiveHeader(h.name) ? {} : { defaultValue: h.value }),
     })),
   };
 }
@@ -815,6 +866,7 @@ export async function callBuiltinTool(
   inst: LoadedInstallation,
   toolName: string,
   args: Record<string, unknown>,
+  signal?: AbortSignal,
 ): Promise<CallToolResult> {
   const endpoints = await scopedEndpoints(inst);
 
@@ -867,20 +919,17 @@ export async function callBuiltinTool(
         query: isPlainObject(args.query) ? args.query : undefined,
         body: args.body,
         headers: extraHeaders,
-      });
-      return mcpJson(result, !result.ok);
+      }, signal);
+      return { ...mcpJson(result, !result.ok), ...(result.code ? { _meta: { 'plugway/error_code': result.code } } : {}) };
     } catch (err) {
-      if (err instanceof RestValidationError) {
-        return mcpJson({ error: err.message, details: err.details, endpoint: ep.slug }, true);
-      }
-      const msg = err instanceof Error ? err.message : String(err);
-      return mcpFail(`Falha na requisição REST "${ep.slug}" (${ep.method}): ${msg}`);
+      const safe = publicRestError(err, err instanceof RestValidationError);
+      return { ...mcpJson(safe, true), _meta: { 'plugway/error_code': safe.code } };
     }
   }
 
   const directEp = endpoints.find((e) => e.slug === toolName.trim().toLowerCase());
   if (directEp) {
-    return callBuiltinTool(inst, 'call_api_endpoint', { ...args, slug: directEp.slug });
+    return callBuiltinTool(inst, 'call_api_endpoint', { ...args, slug: directEp.slug }, signal);
   }
 
   return mcpFail(`Tool "${toolName}" não existe no Plugway REST. Use list_api_endpoints, get_api_endpoint ou call_api_endpoint.`);
