@@ -38,7 +38,7 @@ export class AccountController {
         where: { userId: user.id },
         select: {
           id: true, type: true, name: true, tokenPrefix: true, lastUsedAt: true, expiresAt: true, revokedAt: true, createdAt: true,
-          installations: { select: { installationId: true } },
+          installations: { select: { installationId: true, allowedTools: true } },
         },
       }),
       prisma.template.findMany({ where: { authorId: user.id } }),

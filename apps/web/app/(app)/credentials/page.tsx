@@ -78,9 +78,29 @@ export default function CredentialsPage() {
                   </p>
                   <p className="mt-1 flex flex-wrap gap-1">
                     {g.installations.length ? (
-                      g.installations.map((i) => (
-                        <span key={i.id} className="code-block rounded border border-[var(--border)] px-1.5 text-[11px] text-[var(--text)]">{i.slug}</span>
-                      ))
+                      g.installations.map((i) => {
+                        const restricted = i.allowedTools != null;
+                        return (
+                          <span
+                            key={i.id}
+                            title={
+                              restricted
+                                ? i.allowedTools!.length
+                                  ? `Tools liberadas: ${i.allowedTools!.join(', ')}`
+                                  : 'Nenhuma tool liberada'
+                                : 'Todas as tools liberadas'
+                            }
+                            className="code-block inline-flex items-center gap-1 rounded border border-[var(--border)] px-1.5 text-[11px] text-[var(--text)]"
+                          >
+                            {i.slug}
+                            {restricted && (
+                              <span className="font-sans text-[10.5px] font-medium text-[var(--accent-strong)]">
+                                ({i.allowedTools!.length}/{i.toolCount ?? i.allowedTools!.length})
+                              </span>
+                            )}
+                          </span>
+                        );
+                      })
                     ) : (
                       <span className="text-[12px] text-[var(--warning)]">Nenhum MCP liberado</span>
                     )}
