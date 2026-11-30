@@ -5,6 +5,7 @@ import { isIP } from 'node:net';
 import { Readable, pipeline, type Transform } from 'node:stream';
 import { createGunzip, createInflate, createBrotliDecompress } from 'node:zlib';
 import { NetworkPolicyError, resolvePublicDestination } from './net';
+import { abortable } from './rest-safety';
 
 export function isSensitiveHeader(name: string): boolean {
   return /^(authorization|proxy-authorization|cookie|cookie2|x-api-key|api-key|x-auth-token|x-access-token|x-token|x-csrf-token)$/i.test(name);
@@ -32,6 +33,7 @@ type PinnedRequestOptions = {
   body?: string;
   signal: AbortSignal;
   sensitive: boolean;
+  onDispatch?: () => void;
 };
 
 /**
@@ -43,7 +45,7 @@ export async function pinnedHttpRequest(
   url: URL, options: PinnedRequestOptions, resolve = resolvePublicDestination,
 ): Promise<Response> {
   options.signal.throwIfAborted();
-  const target = await resolve(url.toString());
+  const target = await abortable(resolve(url.toString()), options.signal);
   options.signal.throwIfAborted();
   if (process.env.NODE_ENV === 'test' && process.env.PLUGWAY_TEST_DISPOSABLE === '1' && !target.local) {
     throw new NetworkPolicyError('DESTINATION_DENIED', 'Teste permite somente socket loopback');
@@ -58,6 +60,7 @@ export async function pinnedHttpRequest(
   const tls = url.protocol === 'https:';
   const send = tls ? httpsRequest : httpRequest;
   return new Promise<Response>((resolveResponse, reject) => {
+    options.onDispatch?.();
     const req = send({
       protocol: url.protocol, hostname: target.address, family: target.family,
       port: Number(url.port || (tls ? 443 : 80)), path: url.pathname + url.search,
