@@ -17,6 +17,7 @@ import { JobsService } from './jobs.service';
 import { LogsController } from './logs/logs.controller';
 import { ConsentController } from './oauth/consent.controller';
 import { RestEndpointsController } from './rest-endpoints/rest-endpoints.controller';
+import { StoredValuesController } from './stored-values/stored-values.controller';
 import { RestEndpointsService } from './rest-endpoints/rest-endpoints.service';
 
 @Module({
@@ -33,6 +34,7 @@ import { RestEndpointsService } from './rest-endpoints/rest-endpoints.service';
     ConsentController,
     AdminController,
     RestEndpointsController,
+    StoredValuesController,
   ],
   providers: [
     RedisService,
