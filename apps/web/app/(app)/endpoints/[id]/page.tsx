@@ -245,7 +245,20 @@ export default function EndpointInspectAndTestPage({ params }: { params: Promise
                       </Link>
                       <p className="text-[11.5px] text-[var(--muted)]">
                         Se falhar: {h.onError === 'abort' ? 'abortar execução' : 'continuar'}
+                        {h.params && Object.keys(h.params).length > 0
+                          ? ` · ${Object.keys(h.params).length} param(s)`
+                          : ''}
                       </p>
+                      {h.extract && h.extract.length > 0 && (
+                        <ul className="mt-1 space-y-0.5">
+                          {h.extract.map((ext, i) => (
+                            <li key={i} className="code-block text-[11px] text-[var(--accent)]">
+                              {ext.fromPath} → {ext.target}:{ext.targetName}
+                              {ext.prefix ? ` (${ext.prefix.trim()}…)` : ''}
+                            </li>
+                          ))}
+                        </ul>
+                      )}
                     </div>
                   </li>
                 ))}

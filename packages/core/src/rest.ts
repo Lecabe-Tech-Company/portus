@@ -8,7 +8,7 @@ import { prisma, type HttpMethod, type RestEndpoint } from './db';
 import { assertPublicUrl, parsePublicUrl, NetworkPolicyError } from './net';
 import { pinnedHttpRequest, assertRedirectOrigin, isSensitiveHeader } from './pinned-http';
 import { valueRefSchema, headerTemplate, hasReferenceSyntax, publicMappings, assertProtectedInputs, prepareRestReferences, RestReferenceError, type HeaderPart } from './rest-references';
-import { resolveServiceAuthHeader, RestServiceAuthError, type ResolvedServiceAuth } from './rest-service-auth';
+import { extractJsonPath, resolveServiceAuthHeader, RestServiceAuthError, type ResolvedServiceAuth } from './rest-service-auth';
 import type { InstallationConfig } from './templates';
 import type { CachedTool, LoadedInstallation } from './upstream';
 
@@ -142,11 +142,31 @@ export interface RestCallInput {
   headers?: Record<string, string>;
 }
 
+export const endpointHookExtractSchema = z.object({
+  /** Caminho JSON na resposta da pré-chamada (ex.: access_token, data.session.id). */
+  fromPath: z.string().trim().min(1).max(200),
+  /** Onde injetar o valor extraído na chamada principal. */
+  target: z.enum(['header', 'query', 'path', 'body']),
+  /** Nome do cabeçalho, parâmetro ou campo no corpo da chamada principal. */
+  targetName: z.string().trim().min(1).max(120),
+  /** Prefixo opcional (ex.: "Bearer " para Authorization). */
+  prefix: z.string().max(64).optional().default(''),
+  /** Se true, trata o valor extraído como sensível (nunca vaza na resposta/logs). */
+  secret: z.boolean().optional().default(true),
+});
+export type EndpointHookExtract = z.infer<typeof endpointHookExtractSchema>;
+
 export const endpointHookStepSchema = z.object({
   id: z.string().trim().min(1).max(64),
   endpointId: z.string().uuid(),
   label: z.string().trim().max(120).optional().default(''),
   onError: z.enum(['abort', 'continue']).default('abort'),
+  /** Parâmetros (path/query) enviados à chamada auxiliar. Aceita valores fixos ou {{input.chave}}. */
+  params: z.record(z.string().max(1000)).optional().default({}),
+  /** Corpo JSON opcional enviado à chamada auxiliar (POST/PUT/PATCH). */
+  body: z.unknown().optional(),
+  /** Valores extraídos da resposta da pré-chamada e injetados na chamada principal. */
+  extract: z.array(endpointHookExtractSchema).max(10).optional().default([]),
 });
 export type EndpointHookStep = z.infer<typeof endpointHookStepSchema>;
 
@@ -693,12 +713,39 @@ function assertRestInputBounds(endpoint: RestEndpoint, input: RestCallInput, hea
   }
 }
 
+function resolveInputTemplate(raw: string, mainInput: RestCallInput): string {
+  return raw.replace(/\{\{\s*input\.([A-Za-z0-9_.\-\[\]]+)\s*\}\}/g, (_match, expr: string) => {
+    const sources: unknown[] = [mainInput.pathParams, mainInput.query, mainInput.params, mainInput.body];
+    for (const src of sources) {
+      if (!src || typeof src !== 'object') continue;
+      const val = extractJsonPath(src, expr);
+      if (val !== undefined && val !== null) return typeof val === 'object' ? JSON.stringify(val) : String(val);
+    }
+    return '';
+  });
+}
+
+function resolveHookBody(value: unknown, mainInput: RestCallInput, depth = 0): unknown {
+  if (depth > 8) return value;
+  if (typeof value === 'string') return resolveInputTemplate(value, mainInput);
+  if (Array.isArray(value)) return value.map((item) => resolveHookBody(item, mainInput, depth + 1));
+  if (isPlainObject(value)) {
+    const out: Record<string, unknown> = {};
+    for (const [k, v] of Object.entries(value)) {
+      if (k === '__proto__' || k === 'constructor' || k === 'prototype') continue;
+      out[k] = resolveHookBody(v, mainInput, depth + 1);
+    }
+    return out;
+  }
+  return value;
+}
+
 /** Single deadline across preparation, DNS, all redirects and body; parent cancellation is additive. */
 export async function executeRestEndpoint(
   endpoint: RestEndpoint,
   input: RestCallInput,
   parentSignal?: AbortSignal,
-  options?: { depth?: number },
+  options?: { depth?: number; onRawJson?: (parsed: unknown) => void },
 ): Promise<RestCallResult> {
   const depth = options?.depth ?? 0;
   const started = performance.now();
@@ -712,6 +759,12 @@ export async function executeRestEndpoint(
   let mutationDispatched = false;
   const trace: EndpointExecutionTraceStep[] = [];
   const hooks = depth === 0 ? parseEndpointHooks((endpoint as { hooks?: unknown }).hooks) : { pre: [], post: [] };
+
+  const injectedHeaders: RestHeaderSecret[] = [];
+  const injectedPath: Record<string, unknown> = {};
+  const injectedQuery: Record<string, unknown> = {};
+  const injectedBodyFields: Record<string, unknown> = {};
+  const injectedSecrets: string[] = [];
 
   const runHookList = async (phase: 'pre' | 'post', steps: EndpointHookStep[]) => {
     if (!steps.length) return;
@@ -742,7 +795,51 @@ export async function executeRestEndpoint(
       }
       const stepStart = performance.now();
       try {
-        const subRes = await executeRestEndpoint(target, {}, signal, { depth: depth + 1 });
+        const hookParams: Record<string, unknown> = {};
+        for (const [k, v] of Object.entries(step.params ?? {})) {
+          const key = k.trim();
+          if (!key) continue;
+          hookParams[key] = resolveInputTemplate(String(v), input);
+        }
+        const hookInput: RestCallInput = {
+          ...(Object.keys(hookParams).length ? { params: hookParams } : {}),
+          ...(step.body !== undefined && target.method !== 'GET' ? { body: resolveHookBody(step.body, input) } : {}),
+        };
+        let capturedJson: unknown = undefined;
+        const extracts = phase === 'pre' ? (step.extract ?? []) : [];
+        const subRes = await executeRestEndpoint(target, hookInput, signal, {
+          depth: depth + 1,
+          onRawJson: extracts.length > 0 ? (parsed) => { capturedJson = parsed; } : undefined,
+        });
+
+        let injectedCount = 0;
+        if (phase === 'pre' && subRes.ok && extracts.length > 0) {
+          const sourceObj = capturedJson !== undefined ? capturedJson : subRes.body;
+          for (const ext of extracts) {
+            const rawVal = sourceObj && typeof sourceObj === 'object' ? extractJsonPath(sourceObj, ext.fromPath) : undefined;
+            if (rawVal === undefined || rawVal === null) continue;
+            const strVal = typeof rawVal === 'object' ? JSON.stringify(rawVal) : String(rawVal);
+            const finalVal = `${ext.prefix ?? ''}${strVal}`;
+            const isSec = Boolean(ext.secret ?? true) || (ext.target === 'header' && isSensitiveHeader(ext.targetName));
+            if (isSec) {
+              if (strVal) injectedSecrets.push(strVal);
+              if (finalVal) injectedSecrets.push(finalVal);
+            }
+            if (ext.target === 'header') {
+              injectedHeaders.push({ name: ext.targetName, value: finalVal, secret: isSec });
+            } else if (ext.target === 'query') {
+              injectedQuery[ext.targetName] = finalVal;
+            } else if (ext.target === 'path') {
+              injectedPath[ext.targetName] = finalVal;
+            } else if (ext.target === 'body') {
+              if (ext.targetName !== '__proto__' && ext.targetName !== 'constructor' && ext.targetName !== 'prototype') {
+                injectedBodyFields[ext.targetName] = ext.prefix ? finalVal : rawVal;
+              }
+            }
+            injectedCount++;
+          }
+        }
+
         trace.push({
           phase,
           endpointId: target.id,
@@ -751,7 +848,7 @@ export async function executeRestEndpoint(
           status: subRes.ok ? 'ok' : 'error',
           httpStatus: subRes.status,
           durationMs: Math.round(performance.now() - stepStart),
-          detail: subRes.ok ? `HTTP ${subRes.status}` : `HTTP ${subRes.status}`,
+          detail: injectedCount > 0 ? `HTTP ${subRes.status} · ${injectedCount} campo${injectedCount > 1 ? 's' : ''} injetado${injectedCount > 1 ? 's' : ''}` : `HTTP ${subRes.status}`,
         });
         if (!subRes.ok && step.onError === 'abort') {
           throw new RestExecutionError('UPSTREAM_ERROR', `Falha na etapa "${label}" (HTTP ${subRes.status}).`, mutationDispatched);
@@ -780,9 +877,19 @@ export async function executeRestEndpoint(
     const mappings = parseUrlParams(endpoint.urlParams);
     const method = endpoint.method;
     const allowsBody = method !== 'GET';
-    const effectiveInput: RestCallInput =
+    const baseEffective: RestCallInput =
       !allowsBody && isPlainObject(input.body) && !input.params && !input.query
         ? { ...input, params: input.body, body: undefined } : input;
+    const mergedBody =
+      allowsBody && Object.keys(injectedBodyFields).length > 0
+        ? { ...(isPlainObject(baseEffective.body) ? baseEffective.body : {}), ...injectedBodyFields }
+        : baseEffective.body;
+    const effectiveInput: RestCallInput = {
+      ...baseEffective,
+      ...(Object.keys(injectedPath).length ? { pathParams: { ...(baseEffective.pathParams ?? {}), ...injectedPath } } : {}),
+      ...(Object.keys(injectedQuery).length ? { query: { ...(baseEffective.query ?? {}), ...injectedQuery } } : {}),
+      ...(mergedBody !== undefined ? { body: mergedBody } : {}),
+    };
     const storedHeaders = decryptEndpointHeaders(endpoint.headers);
     assertRestInputBounds(endpoint, effectiveInput, storedHeaders);
     assertProtectedInputs(mappings, input);
@@ -843,6 +950,15 @@ export async function executeRestEndpoint(
       }
     }
 
+    // Injeta headers extraídos de pré-chamadas (sobrescrevendo com prioridade e proteção)
+    for (const inh of injectedHeaders) {
+      const lowerName = inh.name.toLowerCase();
+      const filtered = defaultHeaders.filter((h) => h.name.toLowerCase() !== lowerName);
+      filtered.push(inh);
+      defaultHeaders.length = 0;
+      defaultHeaders.push(...filtered);
+    }
+
     assertRestInputBounds(endpoint, effectiveInput, defaultHeaders);
     const currentHeaders = mergeEndpointHeaders(defaultHeaders, effectiveInput.headers, hasBody);
     // Defaults Accept/Content-Type are not counted as user-supplied fields.
@@ -850,6 +966,7 @@ export async function executeRestEndpoint(
     if (userNames.size > 30) inputLimit();
     const secrets = [
       ...resolved.secrets,
+      ...injectedSecrets,
       ...(serviceAuth ? [serviceAuth.secretValue, serviceAuth.headerValue] : []),
       ...defaultHeaders.filter(h => h.secret || isSensitiveHeader(h.name)).map(h => h.value),
       ...Object.entries(currentHeaders).filter(([name]) => isSensitiveHeader(name)).map(([, value]) => value),
@@ -941,6 +1058,13 @@ export async function executeRestEndpoint(
     if (!res) throw new RestExecutionError('UPSTREAM_ERROR', 'Falha na comunicação com a API de destino.');
     const { text, truncated } = await readBoundedText(res, signal);
     check();
+    if (options?.onRawJson && res.ok && !truncated && text.length > 0) {
+      try {
+        options.onRawJson(JSON.parse(text));
+      } catch {
+        /* resposta não-JSON: ignora extração */
+      }
+    }
     const metadataOnly = sensitive && endpoint.responsePolicy !== 'redacted_body';
     let redacted = metadataOnly || !res.ok || truncated || containsSensitive(text, variants);
     let parsedBody: unknown = null;
