@@ -17,6 +17,7 @@ import {
 } from 'lucide-react';
 import { toast } from 'react-toastify';
 import { ConfigFields, HeaderFields, type HeaderRow } from '@/components/config-fields';
+import { ConnectorLogo, ConnectorLogoField } from '@/components/connector-logo';
 import { EmptyState, ErrorState } from '@/components/empty-state';
 import { OAuthClientFields, type OAuthClientValue } from '@/components/oauth-client-fields';
 import { PageHeader } from '@/components/page-header';
@@ -233,6 +234,7 @@ function ConfigSection({ inst, reload }: { inst: InstallationDetail; reload: () 
   );
   const [name, setName] = useState(inst.name);
   const [slug, setSlug] = useState(inst.slug);
+  const [customLogoUrl, setCustomLogoUrl] = useState<string | null>(inst.customLogoUrl ?? null);
   const [url, setUrl] = useState(inst.url ?? '');
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [saving, setSaving] = useState(false);
@@ -245,6 +247,7 @@ function ConfigSection({ inst, reload }: { inst: InstallationDetail; reload: () 
       await api.patch(`/installations/${inst.id}`, {
         name,
         slug,
+        logoUrl: customLogoUrl,
         ...(inst.template ? { values } : { url }),
         ...(inst.upstreamAuth === 'headers'
           ? { headers: headers.filter((h) => h.name.trim()).map(({ name, value }) => ({ name, value })) }
@@ -267,6 +270,14 @@ function ConfigSection({ inst, reload }: { inst: InstallationDetail; reload: () 
           Segredos ficam cifrados (AES-256-GCM) e nunca voltam para a interface.
         </p>
       </div>
+      <ConnectorLogoField
+        value={customLogoUrl}
+        defaultLogoUrl={inst.template?.logoUrl}
+        name={name || inst.name}
+        transport={inst.transport}
+        onChange={setCustomLogoUrl}
+        error={errors.logoUrl}
+      />
       <div className="grid gap-4 sm:grid-cols-2">
         <FormField id="name" label="Nome" required error={errors.name}>
           <Input value={name} onChange={(e) => setName(e.target.value)} />
@@ -454,7 +465,17 @@ export default function InstallationDetailPage({ params }: { params: Promise<{ i
   return (
     <>
       <PageHeader
-        title={inst.name}
+        title={
+          <span className="inline-flex items-center gap-3">
+            <ConnectorLogo
+              logoUrl={inst.logoUrl ?? inst.template?.logoUrl}
+              name={inst.name}
+              transport={inst.transport}
+              size="md"
+            />
+            <span className="truncate">{inst.name}</span>
+          </span>
+        }
         breadcrumbs={[
           { label: 'Conectores', href: '/installations' },
           { label: inst.name },

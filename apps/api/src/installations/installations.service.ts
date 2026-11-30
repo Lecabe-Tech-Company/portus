@@ -33,6 +33,7 @@ export type CreateInstallation =
       templateId: string;
       slug: string;
       name: string;
+      logoUrl?: string | null;
       values: Record<string, string>;
       oauthClient?: { clientId: string; clientSecret?: string };
       oauthScopes?: string;
@@ -44,6 +45,7 @@ export type CreateInstallation =
       transport: 'http' | 'sse';
       slug: string;
       name: string;
+      logoUrl?: string | null;
       upstreamAuth: 'none' | 'headers' | 'oauth';
       headers: { name: string; value: string }[];
       oauthClient?: { clientId: string; clientSecret?: string };
@@ -53,6 +55,7 @@ export type CreateInstallation =
 export interface UpdateInstallation {
   name?: string;
   slug?: string;
+  logoUrl?: string | null;
   url?: string;
   values?: Record<string, string>;
   headers?: { name: string; value?: string }[];
@@ -64,7 +67,7 @@ export interface UpdateInstallation {
 }
 
 const listInclude = {
-  template: { select: { id: true, name: true, slug: true, transport: true, runtime: true, packageRef: true, status: true } },
+  template: { select: { id: true, name: true, slug: true, logoUrl: true, transport: true, runtime: true, packageRef: true, status: true } },
   toolCache: { select: { tools: true, refreshedAt: true } },
 } satisfies Prisma.InstallationInclude;
 
@@ -151,6 +154,8 @@ export class InstallationsService {
       id: r.id,
       slug: r.slug,
       name: r.name,
+      logoUrl: r.logoUrl ?? r.template?.logoUrl ?? null,
+      customLogoUrl: r.logoUrl ?? null,
       transport: r.transport,
       url: r.url,
       upstreamAuth: r.upstreamAuth,
@@ -185,6 +190,7 @@ export class InstallationsService {
         id: inst.template.id,
         name: inst.template.name,
         slug: inst.template.slug,
+        logoUrl: inst.template.logoUrl,
         transport: inst.template.transport,
         runtime: inst.template.runtime,
         packageRef: inst.template.packageRef,
@@ -246,6 +252,7 @@ export class InstallationsService {
         templateId: t.id,
         slug: input.slug,
         name: input.name,
+        logoUrl: input.logoUrl ?? null,
         transport: t.transport,
         url: t.url,
         upstreamAuth: t.upstreamAuth,
@@ -263,6 +270,7 @@ export class InstallationsService {
         userId: user.id,
         slug: input.slug,
         name: input.name,
+        logoUrl: input.logoUrl ?? null,
         transport: input.transport,
         url: input.url,
         upstreamAuth: input.upstreamAuth,
@@ -295,6 +303,7 @@ export class InstallationsService {
     const inst = await this.owned(user, id);
     const data: Prisma.InstallationUpdateInput = {};
     if (input.name !== undefined) data.name = input.name;
+    if (input.logoUrl !== undefined) data.logoUrl = input.logoUrl;
     if (input.slug !== undefined && input.slug !== inst.slug) {
       this.assertSlug(input.slug);
       const clash = await prisma.installation.findUnique({ where: { userId_slug: { userId: user.id, slug: input.slug } } });

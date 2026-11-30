@@ -3,6 +3,7 @@
 import { useState } from 'react';
 import { Plus, Trash2 } from 'lucide-react';
 import { toast } from 'react-toastify';
+import { ConnectorLogoField } from '@/components/connector-logo';
 import { Button, IconButton } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
 import { Dialog, DialogBody, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
@@ -23,6 +24,7 @@ export function TemplateDialog({ open, onOpenChange, base, onSaved }: { open: bo
     name: base?.name ?? '',
     slug: base?.slug ?? '',
     description: base?.description ?? '',
+    logoUrl: base?.logoUrl ?? null as string | null,
     transport: (base?.transport ?? 'stdio') as Transport,
     runtime: (base?.runtime ?? 'node') as 'node' | 'python',
     command: base?.command ?? '',
@@ -47,6 +49,7 @@ export function TemplateDialog({ open, onOpenChange, base, onSaved }: { open: bo
       name: f.name,
       slug: f.slug,
       description: f.description,
+      logoUrl: f.logoUrl,
       transport: f.transport,
       ...(stdio
         ? { runtime: f.runtime, packageRef: f.packageRef, command: f.command || undefined, args: f.args.trim() ? f.args.trim().split(/\s+/) : [] }
@@ -77,6 +80,13 @@ export function TemplateDialog({ open, onOpenChange, base, onSaved }: { open: bo
             </div>
           </DialogHeader>
           <DialogBody className="grid gap-4">
+            <ConnectorLogoField
+              value={f.logoUrl}
+              name={f.name || 'conector'}
+              transport={f.transport}
+              onChange={(next) => set('logoUrl', next)}
+              error={errors.logoUrl}
+            />
             <div className="grid gap-4 sm:grid-cols-2">
               <FormField id="t-name" label="Nome" required error={errors.name}>
                 <Input value={f.name} onChange={(e) => { set('name', e.target.value); if (!base) set('slug', slugify(e.target.value)); }} />

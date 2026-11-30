@@ -6,6 +6,7 @@ import { useRouter } from 'next/navigation';
 import { Globe, ShieldCheck } from 'lucide-react';
 import { toast } from 'react-toastify';
 import { HeaderFields, type HeaderRow } from '@/components/config-fields';
+import { ConnectorLogoField } from '@/components/connector-logo';
 import { OAuthClientFields, oauthPayload, type OAuthClientValue } from '@/components/oauth-client-fields';
 import { PageHeader } from '@/components/page-header';
 import { Button } from '@/components/ui/button';
@@ -23,6 +24,7 @@ export default function CustomRemoteConnectorPage() {
   const [name, setName] = useState('');
   const [slug, setSlug] = useState('');
   const [slugTouched, setSlugTouched] = useState(false);
+  const [logoUrl, setLogoUrl] = useState<string | null>(null);
   const [url, setUrl] = useState('');
   const [transport, setTransport] = useState<'http' | 'sse'>('http');
   const [auth, setAuth] = useState<UpstreamAuth>('none');
@@ -47,6 +49,7 @@ export default function CustomRemoteConnectorPage() {
         source: 'remote',
         name,
         slug,
+        ...(logoUrl ? { logoUrl } : {}),
         url,
         transport,
         upstreamAuth: auth,
@@ -84,6 +87,14 @@ export default function CustomRemoteConnectorPage() {
             {error}
           </div>
         )}
+
+        <ConnectorLogoField
+          value={logoUrl}
+          name={name || 'conector'}
+          transport={transport}
+          onChange={setLogoUrl}
+          error={errors.logoUrl}
+        />
 
         <section className="grid gap-4 sm:grid-cols-2">
           <FormField id="remote-name" label="Nome" required error={errors.name} hint="Ex.: Linear da Equipe">

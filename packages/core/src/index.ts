@@ -11,6 +11,7 @@ export * from './rest';
 export * from './rest-service-auth';
 export * from './openapi-import';
 export * from './api-discovery';
+export * from './logo';
 export {
   createStoredValue, listStoredValues, getStoredValue, updateStoredValue, removeStoredValue,
   canonicalStoredOrigin, StoredValueError,

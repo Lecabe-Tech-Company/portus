@@ -24,6 +24,7 @@ export interface OffcanvasConnectorItem {
   id: string;
   slug: string;
   name: string;
+  logoUrl?: string | null;
   transport?: Transport;
   tools?: ToolSummary[];
   endpoints?: EndpointScopeSummary[];

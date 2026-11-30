@@ -281,6 +281,7 @@ export interface Template {
   name: string;
   slug: string;
   description: string;
+  logoUrl: string | null;
   transport: Transport;
   runtime: 'node' | 'python' | null;
   command: string | null;
@@ -339,12 +340,14 @@ export interface InstallationSummary {
   id: string;
   slug: string;
   name: string;
+  logoUrl: string | null;
+  customLogoUrl?: string | null;
   transport: Transport;
   url: string | null;
   upstreamAuth: UpstreamAuth;
   status: InstallationStatus;
   lastError: string | null;
-  template: Pick<Template, 'id' | 'name' | 'slug' | 'transport' | 'runtime' | 'packageRef' | 'status'> | null;
+  template: Pick<Template, 'id' | 'name' | 'slug' | 'logoUrl' | 'transport' | 'runtime' | 'packageRef' | 'status'> | null;
   toolCount: number;
   tools?: ToolSummary[];
   endpoints?: EndpointScopeSummary[];
@@ -354,7 +357,7 @@ export interface InstallationSummary {
 }
 
 export interface InstallationDetail extends Omit<InstallationSummary, 'template' | 'tools'> {
-  template: Pick<Template, 'id' | 'name' | 'slug' | 'transport' | 'runtime' | 'packageRef' | 'configSchema' | 'upstreamAuth'> | null;
+  template: Pick<Template, 'id' | 'name' | 'slug' | 'logoUrl' | 'transport' | 'runtime' | 'packageRef' | 'configSchema' | 'upstreamAuth'> | null;
   config: { values: Record<string, string | null>; secretKeysSet: string[]; headers: { name: string; valueSet: boolean }[] };
   endpointIds?: string[];
   oauth: {
