@@ -3,9 +3,10 @@
 import Link from 'next/link';
 import { Suspense, useEffect, useState } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
-import { Globe, Package, ShieldCheck, Webhook } from 'lucide-react';
+import { ShieldCheck } from 'lucide-react';
 import { toast } from 'react-toastify';
 import { ConfigFields } from '@/components/config-fields';
+import { ConnectorLogo, ConnectorLogoField } from '@/components/connector-logo';
 import { ErrorState } from '@/components/empty-state';
 import { OAuthClientFields, oauthPayload, type OAuthClientValue } from '@/components/oauth-client-fields';
 import { PageHeader } from '@/components/page-header';
@@ -34,6 +35,7 @@ function ConfigureCatalogConnector() {
   const [name, setName] = useState('');
   const [slug, setSlug] = useState('');
   const [slugTouched, setSlugTouched] = useState(false);
+  const [logoUrl, setLogoUrl] = useState<string | null>(null);
   const [values, setValues] = useState<Record<string, string>>({});
   const [oauth, setOauth] = useState<OAuthClientValue>(EMPTY_OAUTH);
   const [restrictEndpoints, setRestrictEndpoints] = useState(false);
@@ -78,6 +80,7 @@ function ConfigureCatalogConnector() {
         templateId: template.id,
         slug,
         name,
+        ...(logoUrl ? { logoUrl } : {}),
         ...(isBuiltin ? { endpointIds: restrictEndpoints ? endpointIds : [] } : { values }),
         ...(template.upstreamAuth === 'oauth' ? oauthPayload(oauth) : {}),
       });
@@ -102,8 +105,6 @@ function ConfigureCatalogConnector() {
     );
   }
 
-  const Icon = isBuiltin ? Webhook : template.transport === 'stdio' ? Package : Globe;
-
   return (
     <>
       <PageHeader
@@ -117,9 +118,12 @@ function ConfigureCatalogConnector() {
 
       {/* Resumo plano do conector escolhido */}
       <div className="mb-6 flex flex-wrap items-center gap-3 border-b border-[var(--border)] pb-4 text-[13px]">
-        <span className="grid size-9 shrink-0 place-items-center rounded-[var(--radius-control)] bg-[var(--surface-warm)] text-[var(--title)]">
-          <Icon className="h-4 w-4" aria-hidden="true" />
-        </span>
+        <ConnectorLogo
+          logoUrl={logoUrl ?? template.logoUrl}
+          name={template.name}
+          transport={template.transport}
+          size="md"
+        />
         <div className="min-w-0 flex-1">
           <p className="font-semibold text-[var(--title)]">{template.name}</p>
           <p className="code-block truncate text-[12px] text-[var(--muted)]">
@@ -141,6 +145,15 @@ function ConfigureCatalogConnector() {
             {error}
           </div>
         )}
+
+        <ConnectorLogoField
+          value={logoUrl}
+          defaultLogoUrl={template.logoUrl}
+          name={name || template.name}
+          transport={template.transport}
+          onChange={setLogoUrl}
+          error={errors.logoUrl}
+        />
 
         <section className="grid gap-4 sm:grid-cols-2">
           <FormField id="inst-name" label="Nome da instância" required error={errors.name}>

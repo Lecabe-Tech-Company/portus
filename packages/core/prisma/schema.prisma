@@ -121,6 +121,8 @@ model Template {
   name              String
   slug              String
   description       String         @default("")
+  /// Logo em data URI validado (jpg, png, svg, webp, avif).
+  logoUrl           String?
   transport         Transport
   runtime           Runtime?
   /// Executável dentro do pacote (uvx --from <packageRef> <command>). Opcional para node.
@@ -171,6 +173,8 @@ model Installation {
   template     Template?          @relation(fields: [templateId], references: [id], onDelete: Restrict)
   slug         String
   name         String
+  /// Logo personalizado da instalação em data URI validado (sobrescreve o logo do template).
+  logoUrl      String?
   transport    Transport
   url          String?
   upstreamAuth UpstreamAuth       @default(none)

@@ -1,6 +1,6 @@
 import { BadRequestException, Body, Controller, Delete, Get, HttpCode, NotFoundException, Param, ParseUUIDPipe, Patch, Post, Query } from '@nestjs/common';
 import { z } from 'zod';
-import { encrypt, prisma, remotePool, stopStdio, type TemplateStatus, type User } from '@plugway/core';
+import { connectorLogoSchema, encrypt, prisma, remotePool, stopStdio, type TemplateStatus, type User } from '@plugway/core';
 import { AdminOnly, CurrentUser } from '../common/session';
 import { ZodPipe } from '../common/zod';
 import { publicTemplate, templateSelect } from '../catalog/catalog.controller';
@@ -10,6 +10,9 @@ const oauthClientSchema = z.object({
   clientId: z.string().trim().max(500).nullable(),
   clientSecret: z.string().max(2000).optional(),
   scopes: z.string().trim().max(1000).regex(/^[\w:./ -]*$/, 'Escopos inválidos').nullable().optional(),
+});
+const templateLogoSchema = z.object({
+  logoUrl: connectorLogoSchema.nullable(),
 });
 
 @AdminOnly()
@@ -61,6 +64,19 @@ export class AdminController {
         ...(body.scopes !== undefined ? { oauthScopes: body.scopes || null } : {}),
         ...(body.clientId === null ? { oauthClientSecret: null } : body.clientSecret ? { oauthClientSecret: encrypt(body.clientSecret) } : {}),
       },
+      select: templateSelect,
+    });
+    return publicTemplate(updated);
+  }
+
+  /** Atualiza ou remove o logo de um conector do catálogo. */
+  @Patch('templates/:id/logo')
+  async updateLogo(@Param('id', ParseUUIDPipe) id: string, @Body(new ZodPipe(templateLogoSchema)) body: z.infer<typeof templateLogoSchema>) {
+    const t = await prisma.template.findUnique({ where: { id }, select: { id: true } });
+    if (!t) throw new NotFoundException('Template não encontrado');
+    const updated = await prisma.template.update({
+      where: { id },
+      data: { logoUrl: body.logoUrl },
       select: templateSelect,
     });
     return publicTemplate(updated);

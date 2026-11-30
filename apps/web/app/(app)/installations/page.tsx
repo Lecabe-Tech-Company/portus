@@ -5,16 +5,15 @@ import { useEffect, useMemo, useState } from 'react';
 import {
   Check,
   Download,
-  Globe,
-  Package,
+  ImagePlus,
   Plug,
   Plus,
   Search,
   Trash2,
   Upload,
-  Webhook,
 } from 'lucide-react';
 import { toast } from 'react-toastify';
+import { ConnectorLogo, TemplateLogoDialog } from '@/components/connector-logo';
 import { EmptyState, ErrorState } from '@/components/empty-state';
 import { PageHeader } from '@/components/page-header';
 import {
@@ -53,21 +52,6 @@ function installedOf(installs: InstallationSummary[] | null | undefined, t: Temp
   return installs?.find((i) => i.template && (i.template.id === t.id || i.template.slug === t.slug)) ?? null;
 }
 
-function TransportIcon({ transport }: { transport: string }) {
-  const builtin = transport === 'builtin';
-  const Icon = builtin ? Webhook : transport === 'stdio' ? Package : Globe;
-  return (
-    <span
-      className={cn(
-        'grid size-8 shrink-0 place-items-center rounded-[var(--radius-control)]',
-        builtin ? 'bg-[var(--accent-soft)] text-[var(--accent)]' : 'bg-[var(--surface-warm)] text-[var(--title)]',
-      )}
-    >
-      <Icon className="h-4 w-4" aria-hidden="true" strokeWidth={1.75} />
-    </span>
-  );
-}
-
 export default function ConnectorsPage() {
   const me = useMe();
   const installs = useApi<InstallationSummary[]>('/installations', { pollMs: 15000 });
@@ -79,9 +63,10 @@ export default function ConnectorsPage() {
   const [kind, setKind] = useState<'all' | 'builtin' | 'stdio' | 'remote'>('all');
   const [statusFilter, setStatusFilter] = useState<InstallationStatus | 'all'>('all');
   const [dialog, setDialog] = useState<{ base: Template | null } | null>(null);
+  const [logoDialog, setLogoDialog] = useState<Template | null>(null);
   const [deletingId, setDeletingId] = useState<string | null>(null);
 
-  const canDeleteTemplate = me.role === 'admin' && me.mfaEnabled;
+  const canManageTemplate = me.role === 'admin' && me.mfaEnabled;
 
   useEffect(() => {
     const p = new URLSearchParams(window.location.search);
@@ -282,7 +267,7 @@ export default function ConnectorsPage() {
                         <TableRow key={t.id}>
                           <TableCell className="min-w-[220px]">
                             <div className="flex items-center gap-3">
-                              <TransportIcon transport={t.transport} />
+                              <ConnectorLogo logoUrl={t.logoUrl} name={t.name} transport={t.transport} />
                               <div className="min-w-0">
                                 <div className="flex flex-wrap items-center gap-1.5">
                                   <span className="font-semibold text-[var(--title)]">{t.name}</span>
@@ -341,7 +326,18 @@ export default function ConnectorsPage() {
                                   <Link href={`/installations/new?template=${t.id}`}>Instalar</Link>
                                 </Button>
                               )}
-                              {canDeleteTemplate && !builtin && (
+                              {canManageTemplate && (
+                                <IconButton
+                                  size="sm"
+                                  aria-label={`Alterar logo de ${t.name}`}
+                                  title="Alterar logo no catálogo"
+                                  className="text-[var(--muted)] hover:bg-[var(--surface-muted)] hover:text-[var(--title)]"
+                                  onClick={() => setLogoDialog(t)}
+                                >
+                                  <ImagePlus aria-hidden="true" />
+                                </IconButton>
+                              )}
+                              {canManageTemplate && !builtin && (
                                 <IconButton
                                   size="sm"
                                   aria-label={`Excluir ${t.name}`}
@@ -437,7 +433,11 @@ export default function ConnectorsPage() {
                             href={`/installations/${i.id}`}
                             className="group flex items-center gap-3 focus-visible:outline-none"
                           >
-                            <TransportIcon transport={i.transport} />
+                            <ConnectorLogo
+                              logoUrl={i.logoUrl ?? i.template?.logoUrl}
+                              name={i.name}
+                              transport={i.transport}
+                            />
                             <div className="min-w-0">
                               <span className="block truncate font-semibold text-[var(--title)] group-hover:underline">
                                 {i.name}
@@ -503,13 +503,18 @@ export default function ConnectorsPage() {
                     return (
                       <TableRow key={t.id}>
                         <TableCell>
-                          <p className="font-medium text-[var(--title)]">{t.name}</p>
-                          <p className="code-block truncate text-[11.5px] text-[var(--muted)]">
-                            {t.packageRef ?? t.url}
-                          </p>
-                          {t.reviewNote && (
-                            <p className="mt-1 text-[12px] text-[var(--muted)]">Nota: {t.reviewNote}</p>
-                          )}
+                          <div className="flex items-center gap-3">
+                            <ConnectorLogo logoUrl={t.logoUrl} name={t.name} transport={t.transport} />
+                            <div className="min-w-0">
+                              <p className="font-medium text-[var(--title)]">{t.name}</p>
+                              <p className="code-block truncate text-[11.5px] text-[var(--muted)]">
+                                {t.packageRef ?? t.url}
+                              </p>
+                              {t.reviewNote && (
+                                <p className="mt-1 text-[12px] text-[var(--muted)]">Nota: {t.reviewNote}</p>
+                              )}
+                            </div>
+                          </div>
                         </TableCell>
                         <TableCell className="whitespace-nowrap">
                           <StatusBadge tone={tone} label={label} />
@@ -541,6 +546,19 @@ export default function ConnectorsPage() {
           onSaved={() => {
             setDialog(null);
             void catalog.reload();
+            void mine.reload();
+          }}
+        />
+      )}
+
+      {logoDialog && (
+        <TemplateLogoDialog
+          template={logoDialog}
+          onClose={() => setLogoDialog(null)}
+          onSaved={() => {
+            setLogoDialog(null);
+            void catalog.reload();
+            void installs.reload();
             void mine.reload();
           }}
         />

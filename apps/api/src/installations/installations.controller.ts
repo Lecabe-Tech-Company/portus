@@ -1,13 +1,14 @@
 import { Body, Controller, Delete, Get, HttpCode, Param, ParseUUIDPipe, Patch, Post, Query, Req, Res } from '@nestjs/common';
 import type { Response } from 'express';
 import { z } from 'zod';
-import { env, type User } from '@plugway/core';
+import { connectorLogoSchema, env, type User } from '@plugway/core';
 import { CurrentUser, Public, readSession, type AuthedRequest } from '../common/session';
 import { ZodPipe } from '../common/zod';
 import { InstallationsService, type CreateInstallation } from './installations.service';
 
 const slug = z.string().trim().toLowerCase();
 const name = z.string().trim().min(1, 'Informe um nome').max(80);
+const logoUrl = connectorLogoSchema.nullable().optional();
 const header = z.object({
   name: z.string().trim().regex(/^[A-Za-z0-9-]{1,100}$/, 'Nome de header inválido'),
   value: z.string().max(8192),
@@ -25,6 +26,7 @@ const createSchema = z.discriminatedUnion('source', [
     templateId: z.string().uuid(),
     slug,
     name,
+    logoUrl,
     values: z.record(z.string().max(8192)).default({}),
     oauthClient: oauthClient.optional(),
     oauthScopes,
@@ -36,6 +38,7 @@ const createSchema = z.discriminatedUnion('source', [
     transport: z.enum(['http', 'sse']),
     slug,
     name,
+    logoUrl,
     upstreamAuth: z.enum(['none', 'headers', 'oauth']).default('none'),
     headers: z.array(header).max(20).default([]),
     oauthClient: oauthClient.optional(),
@@ -46,6 +49,7 @@ const createSchema = z.discriminatedUnion('source', [
 const updateSchema = z.object({
   name: name.optional(),
   slug: slug.optional(),
+  logoUrl,
   url: z.string().trim().url('URL inválida').max(2000).optional(),
   values: z.record(z.string().max(8192)).optional(),
   headers: z.array(header.extend({ value: z.string().max(8192).optional() })).max(20).optional(),

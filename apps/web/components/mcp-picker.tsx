@@ -1,7 +1,8 @@
 'use client';
 
 import { useMemo, useState } from 'react';
-import { Globe, Package, Plus, Search, SlidersHorizontal, Trash2, Webhook } from 'lucide-react';
+import { Plus, Search, SlidersHorizontal, Trash2 } from 'lucide-react';
+import { ConnectorLogo } from '@/components/connector-logo';
 import { ConnectorToolsOffcanvas, type OffcanvasConnectorItem } from '@/components/connector-tools-offcanvas';
 import { InstallationStatusBadge, TRANSPORT_LABEL } from '@/components/status';
 import { Badge } from '@/components/ui/badge';
@@ -19,26 +20,14 @@ import {
 import { Input } from '@/components/ui/input';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import type {
-  EndpointScopeSummary,
   GrantScopeEntry,
   GrantScopeMap,
   InstallationStatus,
-  ToolSummary,
-  Transport,
 } from '@/lib/types';
 
 export interface PickerItem extends OffcanvasConnectorItem {
   status: InstallationStatus;
   toolCount?: number;
-}
-
-function ConnectorIcon({ transport }: { transport?: Transport }) {
-  const Icon = transport === 'builtin' ? Webhook : transport === 'stdio' ? Package : Globe;
-  return (
-    <span className="grid size-8 shrink-0 place-items-center rounded-[var(--radius-control)] bg-[var(--surface-warm)] text-[var(--title)]">
-      <Icon className="h-4 w-4" aria-hidden="true" />
-    </span>
-  );
 }
 
 /**
@@ -190,7 +179,7 @@ export function McpPicker({
                   <TableRow key={item.id}>
                     <TableCell>
                       <div className="flex items-center gap-3">
-                        <ConnectorIcon transport={item.transport} />
+                        <ConnectorLogo logoUrl={item.logoUrl} name={item.name} transport={item.transport} />
                         <div className="min-w-0">
                           <span className="block truncate font-semibold text-[var(--title)]">{item.name}</span>
                           <span className="code-block block truncate text-[11.5px] text-[var(--muted)]">
@@ -260,7 +249,7 @@ export function McpPicker({
                 {filteredAvailable.map((item) => (
                   <li key={item.id} className="flex items-center justify-between gap-3 py-2.5">
                     <div className="flex min-w-0 items-center gap-3">
-                      <ConnectorIcon transport={item.transport} />
+                      <ConnectorLogo logoUrl={item.logoUrl} name={item.name} transport={item.transport} />
                       <div className="min-w-0">
                         <p className="truncate text-[13.5px] font-medium text-[var(--title)]">{item.name}</p>
                         <p className="code-block truncate text-[11.5px] text-[var(--muted)]">

@@ -4,6 +4,7 @@ import Link from 'next/link';
 import { useState } from 'react';
 import { ShieldAlert } from 'lucide-react';
 import { toast } from 'react-toastify';
+import { ConnectorLogo, TemplateLogoDialog } from '@/components/connector-logo';
 import { ErrorState } from '@/components/empty-state';
 import { PageHeader } from '@/components/page-header';
 import { Panel, PanelHead, Stat } from '@/components/panel';
@@ -117,6 +118,7 @@ function Templates({ onChanged }: { onChanged?: () => void }) {
   const { data, error, loading, reload } = useApi<Template[]>(`/admin/templates${status ? `?status=${status}` : ''}`);
   const [review, setReview] = useState<{ t: Template; action: 'approve' | 'reject' } | null>(null);
   const [oauth, setOauth] = useState<Template | null>(null);
+  const [logoTarget, setLogoTarget] = useState<Template | null>(null);
   const [deletingId, setDeletingId] = useState<string | null>(null);
 
   async function remove(t: Template) {
@@ -157,6 +159,7 @@ function Templates({ onChanged }: { onChanged?: () => void }) {
           return (
             <li key={t.id} className="grid gap-2 px-5 py-4">
               <div className="flex flex-wrap items-center gap-2">
+                <ConnectorLogo logoUrl={t.logoUrl} name={t.name} transport={t.transport} size="sm" />
                 <span className="text-[14px] font-medium text-[var(--title)]">{t.name}</span>
                 <span className="code-block text-[11.5px] text-[var(--muted)]">{t.slug}</span>
                 <StatusBadge tone={tone} label={label} />
@@ -178,7 +181,8 @@ function Templates({ onChanged }: { onChanged?: () => void }) {
                 <span className="text-[12px] text-[var(--placeholder)]">
                   {t.author ? `${t.author.name} · ${t.author.email ?? ''}` : 'Plugway'} · {formatDate(t.createdAt)} · {t.installCount} {t.installCount === 1 ? 'instalação' : 'instalações'}
                 </span>
-                <span className="flex gap-2">
+                <span className="flex flex-wrap gap-2">
+                  <Button size="sm" variant="outline" onClick={() => setLogoTarget(t)}>Logo</Button>
                   {t.upstreamAuth === 'oauth' && <Button size="sm" variant="outline" onClick={() => setOauth(t)}>App OAuth</Button>}
                   {t.transport !== 'builtin' && t.status !== 'rejected' && <Button size="sm" variant="destructive-outline" onClick={() => setReview({ t, action: 'reject' })}>Recusar</Button>}
                   {t.transport !== 'builtin' && t.status !== 'approved' && <Button size="sm" onClick={() => setReview({ t, action: 'approve' })}>Aprovar</Button>}
@@ -191,6 +195,16 @@ function Templates({ onChanged }: { onChanged?: () => void }) {
       </ul>
       {review && <ReviewDialog {...review} onClose={() => setReview(null)} onDone={() => { setReview(null); void reload(); onChanged?.(); }} />}
       {oauth && <OAuthClientDialog t={oauth} onClose={() => setOauth(null)} onDone={() => { setOauth(null); void reload(); }} />}
+      {logoTarget && (
+        <TemplateLogoDialog
+          template={logoTarget}
+          onClose={() => setLogoTarget(null)}
+          onSaved={() => {
+            setLogoTarget(null);
+            void reload();
+          }}
+        />
+      )}
     </Panel>
   );
 }
