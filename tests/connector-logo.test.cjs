@@ -92,3 +92,101 @@ test('rejects unsafe SVG payloads (script, event handlers, foreignObject, XXE, e
     );
   }
 });
+
+test('resolveConnectorLogoInput fetches and normalizes PNG, SVG and redirects from URLs and rejects unsafe/oversized/HTML payloads', async () => {
+  const http = require('node:http');
+  const { resolveConnectorLogoInput, fetchConnectorLogoFromUrl } = require('../packages/core/dist/logo.js');
+
+  const pngBuf = Buffer.from(
+    '89504e470d0a1a0a0000000d49484452000000010000000108060000001f15c4890000000a49444154789c63000100000500010d0a2db40000000049454e44ae426082',
+    'hex',
+  );
+  const svgBuf = Buffer.from(
+    '<?xml version="1.0" encoding="UTF-8"?><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16"><rect width="16" height="16"/></svg>',
+    'utf8',
+  );
+  const unsafeSvgBuf = Buffer.from('<svg xmlns="http://www.w3.org/2000/svg"><script>alert(1)</script></svg>', 'utf8');
+  const htmlWithSvg = Buffer.from('<!DOCTYPE html><html><body><svg><rect width="1" height="1"/></svg></body></html>', 'utf8');
+  const bigPng = Buffer.alloc(MAX_LOGO_BYTES + 16);
+  Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]).copy(bigPng);
+
+  const srv = http.createServer((req, res) => {
+    if (req.url === '/logo.png') {
+      res.writeHead(200, { 'content-type': 'image/png' });
+      res.end(pngBuf);
+      return;
+    }
+    if (req.url === '/redirect-logo') {
+      res.writeHead(302, { location: '/logo.png' });
+      res.end();
+      return;
+    }
+    if (req.url === '/logo.svg') {
+      res.writeHead(200, { 'content-type': 'application/octet-stream' });
+      res.end(svgBuf);
+      return;
+    }
+    if (req.url === '/evil.svg') {
+      res.writeHead(200, { 'content-type': 'image/svg+xml' });
+      res.end(unsafeSvgBuf);
+      return;
+    }
+    if (req.url === '/page.html') {
+      res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' });
+      res.end(htmlWithSvg);
+      return;
+    }
+    if (req.url === '/huge.png') {
+      res.writeHead(200, { 'content-type': 'image/png' });
+      res.end(bigPng);
+      return;
+    }
+    res.writeHead(404);
+    res.end('not found');
+  });
+
+  await new Promise((resolve) => srv.listen(0, '127.0.0.1', resolve));
+  const origin = `http://127.0.0.1:${srv.address().port}`;
+
+  const prevEnv = {
+    NODE_ENV: process.env.NODE_ENV,
+    PLUGWAY_TEST_DISPOSABLE: process.env.PLUGWAY_TEST_DISPOSABLE,
+    ALLOW_PRIVATE_UPSTREAMS: process.env.ALLOW_PRIVATE_UPSTREAMS,
+  };
+
+  try {
+    // Without ALLOW_PRIVATE_UPSTREAMS, loopback is rejected (SSRF protection).
+    delete process.env.ALLOW_PRIVATE_UPSTREAMS;
+    await assert.rejects(() => fetchConnectorLogoFromUrl(`${origin}/logo.png`), /Endereço interno|não permitido/i);
+
+    process.env.NODE_ENV = 'test';
+    process.env.PLUGWAY_TEST_DISPOSABLE = '1';
+    process.env.ALLOW_PRIVATE_UPSTREAMS = '1';
+
+    const pngDataUrl = await resolveConnectorLogoInput(`${origin}/logo.png`);
+    assert.equal(pngDataUrl, `data:image/png;base64,${b64(pngBuf)}`);
+
+    const redirectedDataUrl = await resolveConnectorLogoInput(`${origin}/redirect-logo`);
+    assert.equal(redirectedDataUrl, `data:image/png;base64,${b64(pngBuf)}`);
+
+    const svgDataUrl = await resolveConnectorLogoInput(`${origin}/logo.svg`);
+    assert.equal(svgDataUrl, `data:image/svg+xml;base64,${b64(svgBuf)}`);
+
+    // Still accepts data URI directly
+    const directDataUrl = await resolveConnectorLogoInput(`data:image/png;base64,${b64(pngBuf)}`);
+    assert.equal(directDataUrl, `data:image/png;base64,${b64(pngBuf)}`);
+
+    await assert.rejects(() => resolveConnectorLogoInput(`${origin}/evil.svg`), /não permitidas/i);
+    await assert.rejects(() => resolveConnectorLogoInput(`${origin}/page.html`), /não suportado/i);
+    await assert.rejects(() => resolveConnectorLogoInput(`${origin}/huge.png`), /muito grande/i);
+    await assert.rejects(() => resolveConnectorLogoInput(`${origin}/missing.png`), /HTTP 404/);
+    await assert.rejects(() => resolveConnectorLogoInput('ftp://example.com/logo.png'), /Logo inválido/);
+  } finally {
+    srv.close();
+    for (const [k, v] of Object.entries(prevEnv)) {
+      if (v === undefined) delete process.env[k];
+      else process.env[k] = v;
+    }
+  }
+});
+

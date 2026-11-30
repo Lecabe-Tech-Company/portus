@@ -1,4 +1,7 @@
 import { z } from 'zod';
+import { parsePublicUrl } from './net';
+import { pinnedHttpRequest } from './pinned-http';
+import { abortable } from './rest-safety';
 
 /** Formatos de imagem permitidos para logos de conectores. */
 export const ALLOWED_LOGO_MIMES = [
@@ -17,7 +20,11 @@ export const MAX_LOGO_BYTES = 512 * 1024;
 /** Limite aproximado da string data URI (base64 + cabeçalho). */
 export const MAX_LOGO_DATA_URL_CHARS = Math.ceil((MAX_LOGO_BYTES * 4) / 3) + 128;
 
+const LOGO_FETCH_TIMEOUT_MS = 10_000;
+const MAX_LOGO_REDIRECTS = 5;
+const REDIRECT_STATUSES = new Set([301, 302, 303, 307, 308]);
 const DATA_URL_RE = /^data:(image\/(?:jpe?g|png|svg\+xml|webp|avif));base64,([A-Za-z0-9+/=\s]+)$/i;
+const SVG_PROLOG_RE = /^(?:\s*(?:<\?xml[\s\S]*?\?>|<!--[\s\S]*?-->|<!DOCTYPE\s+svg\b[^>]*>))*\s*<svg\b/i;
 
 const MIME_ALIASES: Record<string, AllowedLogoMime> = {
   'image/jpg': 'image/jpeg',
@@ -166,3 +173,132 @@ export const connectorLogoSchema = z
       return z.NEVER;
     }
   });
+
+async function readBoundedBytes(res: Response, maxBytes: number, signal: AbortSignal): Promise<Buffer> {
+  if (!res.body) return Buffer.alloc(0);
+  const reader = res.body.getReader();
+  const chunks: Uint8Array[] = [];
+  let total = 0;
+  try {
+    while (true) {
+      signal.throwIfAborted();
+      const { done, value } = await abortable(reader.read(), signal);
+      if (done) break;
+      if (!value) continue;
+      if (total + value.byteLength > maxBytes) {
+        void reader.cancel().catch(() => undefined);
+        throw new Error('Logo muito grande. Envie uma imagem de até 512 KB.');
+      }
+      chunks.push(value);
+      total += value.byteLength;
+    }
+    signal.throwIfAborted();
+    return Buffer.concat(chunks);
+  } catch (error) {
+    void reader.cancel().catch(() => undefined);
+    throw error;
+  } finally {
+    reader.releaseLock();
+  }
+}
+
+function detectImageMime(buf: Buffer, contentType: string | null): AllowedLogoMime | null {
+  if (isPng(buf)) return 'image/png';
+  if (isJpeg(buf)) return 'image/jpeg';
+  if (isWebp(buf)) return 'image/webp';
+  if (isAvif(buf)) return 'image/avif';
+
+  const normalizedCt = contentType?.split(';', 1)[0]?.trim().toLowerCase() ?? '';
+  if (normalizedCt === 'text/html' || normalizedCt === 'application/xhtml+xml') {
+    return null;
+  }
+  if (!buf.includes(0x00)) {
+    const head = buf.subarray(0, 4096).toString('utf8').replace(/^\uFEFF/, '');
+    if (SVG_PROLOG_RE.test(head)) return 'image/svg+xml';
+  }
+  return null;
+}
+
+/**
+ * Baixa uma imagem pública de logo (JPG, PNG, SVG, WebP ou AVIF até 512 KiB),
+ * valida contra SSRF em cada hop de redirect, verifica magic bytes / segurança SVG
+ * e devolve um data URI base64 normalizado.
+ */
+export async function fetchConnectorLogoFromUrl(rawUrl: string, signal?: AbortSignal): Promise<string> {
+  const timeoutSignal = AbortSignal.timeout(LOGO_FETCH_TIMEOUT_MS);
+  const effectiveSignal = signal ? AbortSignal.any([signal, timeoutSignal]) : timeoutSignal;
+  let current = parsePublicUrl(rawUrl.trim());
+
+  for (let hop = 0; hop <= MAX_LOGO_REDIRECTS; hop++) {
+    const res = await pinnedHttpRequest(current, {
+      method: 'GET',
+      headers: {
+        Accept: 'image/avif,image/webp,image/png,image/jpeg,image/svg+xml,*/*;q=0.5',
+        'User-Agent': 'Plugway-Logo-Fetcher/1.0',
+      },
+      signal: effectiveSignal,
+      sensitive: false,
+    });
+
+    if (REDIRECT_STATUSES.has(res.status)) {
+      const location = res.headers.get('location');
+      void res.body?.cancel().catch(() => undefined);
+      if (!location) throw new Error('Redirecionamento inválido ao baixar imagem do logo.');
+      if (hop === MAX_LOGO_REDIRECTS) throw new Error('Muitos redirecionamentos ao baixar imagem do logo.');
+      let next: URL;
+      try {
+        next = new URL(location, current);
+      } catch {
+        throw new Error('URL de redirecionamento inválida ao baixar imagem do logo.');
+      }
+      if (current.protocol === 'https:' && next.protocol !== 'https:') {
+        throw new Error('Redirecionamento para protocolo inseguro não permitido.');
+      }
+      current = parsePublicUrl(next.toString());
+      continue;
+    }
+
+    if (!res.ok) {
+      void res.body?.cancel().catch(() => undefined);
+      throw new Error(`Falha ao baixar imagem do logo (HTTP ${res.status}).`);
+    }
+
+    const contentLength = Number(res.headers.get('content-length'));
+    if (Number.isFinite(contentLength) && contentLength > MAX_LOGO_BYTES) {
+      void res.body?.cancel().catch(() => undefined);
+      throw new Error('Logo muito grande. Envie uma imagem de até 512 KB.');
+    }
+
+    const buf = await readBoundedBytes(res, MAX_LOGO_BYTES, effectiveSignal);
+    if (buf.length === 0) {
+      throw new Error('Arquivo de imagem vazio.');
+    }
+
+    const mime = detectImageMime(buf, res.headers.get('content-type'));
+    if (!mime) {
+      throw new Error('Formato de imagem não suportado na URL. Use JPG, PNG, SVG, WebP ou AVIF.');
+    }
+
+    return validateConnectorLogoDataUrl(`data:${mime};base64,${buf.toString('base64')}`);
+  }
+
+  throw new Error('Muitos redirecionamentos ao baixar imagem do logo.');
+}
+
+/**
+ * Aceita tanto um data URI base64 quanto uma URL pública de imagem (https://...),
+ * baixando e validando a imagem quando for URL e retornando sempre um data URI normalizado.
+ */
+export async function resolveConnectorLogoInput(raw: string, signal?: AbortSignal): Promise<string> {
+  const trimmed = raw.trim();
+  if (/^data:/i.test(trimmed)) {
+    return validateConnectorLogoDataUrl(trimmed);
+  }
+  if (/^https?:\/\//i.test(trimmed)) {
+    return fetchConnectorLogoFromUrl(trimmed, signal);
+  }
+  throw new Error(
+    'Logo inválido. Informe uma URL pública de imagem (https://...) ou um data URI base64 (JPG, PNG, SVG, WebP ou AVIF).',
+  );
+}
+
