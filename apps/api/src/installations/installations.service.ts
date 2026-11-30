@@ -109,7 +109,15 @@ export class InstallationsService {
     const endpoints = hasBuiltin
       ? await prisma.restEndpoint.findMany({
           where: { userId: user.id },
-          select: { id: true, slug: true, name: true, method: true, url: true, enabled: true },
+          select: {
+            id: true,
+            slug: true,
+            name: true,
+            method: true,
+            url: true,
+            enabled: true,
+            service: { select: { id: true, slug: true, name: true } },
+          },
           orderBy: [{ enabled: 'desc' }, { slug: 'asc' }],
         })
       : [];
@@ -118,7 +126,15 @@ export class InstallationsService {
 
   private summary(
     r: Prisma.InstallationGetPayload<{ include: typeof listInclude }>,
-    userEndpoints: { id: string; slug: string; name: string; method: HttpMethod; url: string; enabled: boolean }[] = [],
+    userEndpoints: {
+      id: string;
+      slug: string;
+      name: string;
+      method: HttpMethod;
+      url: string;
+      enabled: boolean;
+      service?: { id: string; slug: string; name: string } | null;
+    }[] = [],
   ) {
     const rawTools = (r.toolCache?.tools as { name: string; description?: string; annotations?: { readOnlyHint?: boolean } }[] | undefined) ?? [];
     const tools = rawTools.map((t) => ({

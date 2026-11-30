@@ -256,9 +256,10 @@ export default function EndpointDetailPage({ params }: { params: Promise<{ id: s
         description={
           <span className="flex flex-wrap items-center gap-2">
             <HttpMethodBadge method={ep.method} />
+            {ep.service && <Badge variant="outline">{ep.service.name}</Badge>}
             <span className="code-block">{ep.slug}</span>·
             <span className="code-block truncate">{ep.url}</span>
-            {!ep.enabled && <Badge variant="neutral">Desativado</Badge>}
+            {!ep.enabled && <Badge variant="neutral">Rascunho</Badge>}
           </span>
         }
       >
