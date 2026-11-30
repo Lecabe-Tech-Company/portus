@@ -294,6 +294,11 @@ model CallLog {
 }
 
 /// Endpoint REST salvo pelo usuário para execução via MCP nativo Plugway REST.
+enum RestResponsePolicy {
+  metadata_only
+  redacted_body
+}
+
 model RestEndpoint {
   id           String     @id @default(uuid())
   userId       String
@@ -314,6 +319,7 @@ model RestEndpoint {
   outputSchema Json?
   /// Timeout da chamada HTTP em ms (1000–60000).
   timeoutMs    Int        @default(30000)
+  responsePolicy RestResponsePolicy @default(metadata_only)
   enabled      Boolean    @default(true)
   createdAt    DateTime   @default(now())
   updatedAt    DateTime   @updatedAt
