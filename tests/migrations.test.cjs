@@ -1,0 +1,61 @@
+const { test } = require('node:test');
+const assert = require('node:assert/strict');
+const { randomUUID } = require('node:crypto');
+const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
+const { spawnSync } = require('node:child_process');
+
+const baseUrl = 'postgresql://plugway_test:plugway_test@127.0.0.1:55432/plugway_test';
+assert.equal(process.env.PLUGWAY_TEST_DISPOSABLE, '1');
+assert.equal(process.env.NODE_ENV, 'test');
+assert.equal(process.env.DATABASE_URL, baseUrl);
+const { PrismaClient } = require('@prisma/client');
+const root = path.resolve(__dirname, '..');
+const source = path.join(root, 'packages/core/prisma');
+const latest = '20261130024000_account_token_total';
+const previous = ['20261127041227_init', '20261127210000_call_tokens', '20261130000000_rest_endpoints'];
+
+test('B17/T59 migration of populated legacy schema and repeat deploy', { timeout: 120000 }, async () => {
+  const temp = fs.mkdtempSync(path.join(os.tmpdir(), 'plugway-migrations-'));
+  const schemaName = 'baseline_upgrade_' + randomUUID().replaceAll('-', '');
+  const url = baseUrl + '?schema=' + schemaName;
+  const admin = new PrismaClient({ datasourceUrl: baseUrl });
+  let db;
+  try {
+    // Generated schema identifier, never a supplied identifier. Dedicated disposable DB only.
+    await admin.$executeRawUnsafe('CREATE SCHEMA "' + schemaName + '"');
+    const dir = path.join(temp, 'migrations');
+    fs.mkdirSync(dir);
+    fs.copyFileSync(path.join(source, 'schema.prisma'), path.join(temp, 'schema.prisma'));
+    fs.copyFileSync(path.join(source, 'migrations/migration_lock.toml'), path.join(dir, 'migration_lock.toml'));
+    const copy = (name) => fs.cpSync(path.join(source, 'migrations', name), path.join(dir, name), { recursive: true });
+    previous.forEach(copy);
+    function deploy() {
+      const p = spawnSync('npm', ['exec', '-w', '@plugway/core', '--', 'prisma', 'migrate', 'deploy', '--schema', path.join(temp, 'schema.prisma')], {
+        cwd: root, env: { ...process.env, DATABASE_URL: url }, encoding: 'utf8', timeout: 45000,
+      });
+      assert.equal(p.status, 0, 'migration command failed: ' + (p.error?.message ?? p.stderr ?? ''));
+    }
+    deploy();
+    db = new PrismaClient({ datasourceUrl: url });
+    const user = await db.user.create({ data: { email: 'legacy@example.test', name: 'Legacy', passwordHash: 'fixture' } });
+    await db.restEndpoint.create({ data: { userId: user.id, slug: 'legacy', name: 'Legacy', url: 'http://127.0.0.1:1/never-called', headers: 'fixture-ciphertext-placeholder' } });
+    await db.callLog.create({ data: { userId: user.id, mcp: 'legacy', tool: 'legacy', status: 'ok', durationMs: 1, requestBytes: 9, responseBytes: 5 } });
+    copy(latest);
+    deploy();
+    let total = await db.accountTokenTotal.findUniqueOrThrow({ where: { userId: user.id } });
+    assert.equal(total.inputTokens, 3n);
+    assert.equal(total.outputTokens, 2n);
+    assert.equal((await db.restEndpoint.findUniqueOrThrow({ where: { userId_slug: { userId: user.id, slug: 'legacy' } } })).headers, 'fixture-ciphertext-placeholder');
+    deploy();
+    total = await db.accountTokenTotal.findUniqueOrThrow({ where: { userId: user.id } });
+    assert.equal(total.inputTokens, 3n);
+    assert.equal(total.outputTokens, 2n);
+  } finally {
+    if (db) await db.$disconnect();
+    await admin.$executeRawUnsafe('DROP SCHEMA IF EXISTS "' + schemaName + '" CASCADE');
+    await admin.$disconnect();
+    fs.rmSync(temp, { recursive: true, force: true });
+  }
+});
