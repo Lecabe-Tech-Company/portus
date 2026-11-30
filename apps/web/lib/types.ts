@@ -32,11 +32,30 @@ export interface RestEndpointHeader {
   valueSet: boolean;
 }
 
+export interface RestServiceRef {
+  id: string;
+  slug: string;
+  name: string;
+}
+
+export interface RestServiceSummary extends RestServiceRef {
+  description: string;
+  baseUrl: string | null;
+  docsUrl: string | null;
+  sourceFormat: string | null;
+  endpointCount: number;
+  activeEndpointCount: number;
+  createdAt: string;
+  updatedAt: string;
+}
+
 export interface RestEndpointSummary {
   id: string;
   slug: string;
   name: string;
   description: string;
+  serviceId?: string | null;
+  service?: RestServiceRef | null;
   method: HttpMethod;
   url: string;
   urlParamsCount: number;
@@ -55,6 +74,65 @@ export interface RestEndpointDetail extends RestEndpointSummary {
   urlParams: UrlParamMapping[];
   inputSchema: Record<string, unknown> | null;
   outputSchema: Record<string, unknown> | null;
+}
+
+export interface DetectedAuthScheme {
+  key: string;
+  scheme: 'bearer' | 'apiKey' | 'basic' | 'oauth2' | 'other';
+  headerName?: string;
+  prefix?: string;
+  label: string;
+  warning?: string;
+}
+
+export interface ImportedOperationPreview {
+  key: string;
+  slug: string;
+  name: string;
+  description: string;
+  method: HttpMethod;
+  path: string;
+  tags: string[];
+  urlParams: UrlParamMapping[];
+  suggestedHeaders: { name: string; secret: boolean; description?: string }[];
+  inputSchema: Record<string, unknown> | null;
+  outputSchema: Record<string, unknown> | null;
+  compatible: boolean;
+  incompatibleReason?: string;
+  warnings: string[];
+  slugConflict: boolean;
+}
+
+export interface ApiImportPreviewResponse {
+  detectedFormat: 'openapi3' | 'swagger2' | 'postman';
+  detectedFramework: string;
+  specUrl: string | null;
+  serviceSuggestion: {
+    name: string;
+    slug: string;
+    description: string;
+    baseUrl: string;
+    docsUrl: string | null;
+    sourceFormat: string;
+  };
+  servers: string[];
+  authSchemes: DetectedAuthScheme[];
+  operations: ImportedOperationPreview[];
+  warnings: string[];
+  summary: {
+    total: number;
+    compatible: number;
+    incompatible: number;
+    truncated: boolean;
+  };
+  matchedService: { id: string; slug: string; name: string; baseUrl: string | null } | null;
+  maxCommitOperations: number;
+}
+
+export interface ApiImportCommitResponse {
+  service: RestServiceRef | null;
+  createdCount: number;
+  endpoints: { id: string; slug: string; name: string; method: HttpMethod; enabled: boolean }[];
 }
 
 export interface RestEndpointTestResult {
@@ -129,6 +207,7 @@ export interface EndpointScopeSummary {
   method: HttpMethod;
   url: string;
   enabled: boolean;
+  service?: RestServiceRef | null;
 }
 
 export interface GrantScopeEntry {

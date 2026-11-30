@@ -29,7 +29,7 @@ export class AccountController {
   /** LGPD: exporta os dados da conta. Segredos (config, tokens) nunca saem. */
   @Get('export')
   async export(@CurrentUser() user: User, @Res({ passthrough: true }) res: Response) {
-    const [installations, grants, templates, logs, restEndpoints, tokenTotal] = await Promise.all([
+    const [installations, grants, templates, logs, restServices, restEndpoints, tokenTotal] = await Promise.all([
       prisma.installation.findMany({
         where: { userId: user.id },
         select: { id: true, slug: true, name: true, transport: true, url: true, upstreamAuth: true, status: true, templateId: true, createdAt: true },
@@ -43,6 +43,7 @@ export class AccountController {
       }),
       prisma.template.findMany({ where: { authorId: user.id } }),
       prisma.callLog.findMany({ where: { userId: user.id }, orderBy: { createdAt: 'desc' } }),
+      prisma.restService.findMany({ where: { userId: user.id }, orderBy: { slug: 'asc' } }),
       prisma.restEndpoint.findMany({ where: { userId: user.id }, orderBy: { slug: 'asc' } }),
       prisma.accountTokenTotal.findUnique({ where: { userId: user.id } }),
     ]);
@@ -51,8 +52,10 @@ export class AccountController {
       exportedAt: new Date(),
       user: publicUser(user),
       installations,
+      restServices,
       restEndpoints: restEndpoints.map((ep) => ({
         id: ep.id,
+        serviceId: ep.serviceId,
         slug: ep.slug,
         name: ep.name,
         description: ep.description,

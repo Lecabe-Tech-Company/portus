@@ -12,8 +12,9 @@ import { FormField } from '@/components/ui/form-field';
 import { Input } from '@/components/ui/input';
 import { Textarea } from '@/components/ui/textarea';
 import { api, errorMessage, fieldErrors } from '@/lib/api';
-import { slugify } from '@/lib/hooks';
-import type { HttpMethod, RestEndpointDetail, UrlParamMapping } from '@/lib/types';
+import { slugify, useApi } from '@/lib/hooks';
+import { RestServiceDialog } from '@/components/rest-service-dialog';
+import type { HttpMethod, RestEndpointDetail, RestServiceSummary, UrlParamMapping } from '@/lib/types';
 
 const METHODS: HttpMethod[] = ['GET', 'POST', 'PUT', 'PATCH', 'DELETE'];
 const SELECT_CLS = 'h-8 w-full rounded-[var(--radius-control)] border border-[var(--border)] bg-white px-2 text-[13px]';
@@ -178,15 +179,21 @@ function SchemaEditor({
 
 export function RestEndpointForm({
   initial,
+  defaultServiceId,
   onSaved,
 }: {
   initial?: RestEndpointDetail;
+  defaultServiceId?: string | null;
   onSaved: (ep: RestEndpointDetail) => void;
 }) {
   const editing = Boolean(initial);
+  const servicesApi = useApi<RestServiceSummary[]>('/rest-services');
+  const [serviceDialogOpen, setServiceDialogOpen] = useState(false);
+
   const [name, setName] = useState(initial?.name ?? '');
   const [slug, setSlug] = useState(initial?.slug ?? '');
   const [slugTouched, setSlugTouched] = useState(editing);
+  const [serviceId, setServiceId] = useState<string>(initial?.serviceId ?? defaultServiceId ?? '');
   const [description, setDescription] = useState(initial?.description ?? '');
   const [method, setMethod] = useState<HttpMethod>(initial?.method ?? 'GET');
   const [url, setUrl] = useState(initial?.url ?? '');
@@ -276,6 +283,7 @@ export function RestEndpointForm({
       name,
       slug,
       description,
+      serviceId: serviceId || null,
       method,
       url,
       timeoutMs: Math.min(Math.max(Number(timeoutMs) || 30000, 1000), 60000),
@@ -310,6 +318,7 @@ export function RestEndpointForm({
   }
 
   return (
+    <>
     <form onSubmit={submit} className="grid gap-5" noValidate>
       <Panel>
         <PanelHead
@@ -333,6 +342,33 @@ export function RestEndpointForm({
               />
             </FormField>
           </div>
+
+          <FormField
+            id="ep-service"
+            label="Serviço (App)"
+            optional
+            hint="Agrupa este endpoint com outros do mesmo sistema na lista e na liberação por credencial."
+            error={errors.serviceId}
+          >
+            <div className="flex flex-wrap items-center gap-2">
+              <select
+                id="ep-service"
+                className={`${SELECT_CLS} h-9 flex-1`}
+                value={serviceId}
+                onChange={(e) => setServiceId(e.target.value)}
+              >
+                <option value="">Sem serviço (Avulso)</option>
+                {(servicesApi.data ?? []).map((svc) => (
+                  <option key={svc.id} value={svc.id}>
+                    {svc.name} ({svc.slug})
+                  </option>
+                ))}
+              </select>
+              <Button type="button" variant="outline" size="sm" onClick={() => setServiceDialogOpen(true)}>
+                <Plus /> Novo serviço
+              </Button>
+            </div>
+          </FormField>
 
           <div className="grid gap-4 sm:grid-cols-[140px_1fr]">
             <FormField id="ep-method" label="Método HTTP" required error={errors.method}>
@@ -603,5 +639,14 @@ export function RestEndpointForm({
         </Button>
       </div>
     </form>
+    <RestServiceDialog
+      open={serviceDialogOpen}
+      onOpenChange={setServiceDialogOpen}
+      onSaved={(svc) => {
+        setServiceId(svc.id);
+        servicesApi.reload();
+      }}
+    />
+    </>
   );
 }

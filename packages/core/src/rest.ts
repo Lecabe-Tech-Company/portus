@@ -742,10 +742,14 @@ export function intersectEndpointIds(
   return installationIds.filter((id) => grantSet.has(id));
 }
 
+type RestEndpointWithService = RestEndpoint & {
+  service?: { id: string; slug: string; name: string } | null;
+};
+
 async function scopedEndpoints(
   inst: { userId: string; config: string },
   grantAllowedEndpoints?: string[] | null,
-): Promise<RestEndpoint[]> {
+): Promise<RestEndpointWithService[]> {
   const allowedIds = intersectEndpointIds(configuredEndpointIds(inst), grantAllowedEndpoints);
   if (allowedIds !== null && allowedIds.length === 0) return [];
   return prisma.restEndpoint.findMany({
@@ -754,11 +758,12 @@ async function scopedEndpoints(
       enabled: true,
       ...(allowedIds ? { id: { in: allowedIds } } : {}),
     },
+    include: { service: { select: { id: true, slug: true, name: true } } },
     orderBy: { slug: 'asc' },
   });
 }
 
-function summarizeEndpoint(ep: RestEndpoint) {
+function summarizeEndpoint(ep: RestEndpointWithService) {
   const urlParams = parseUrlParams(ep.urlParams);
   const headers = decryptEndpointHeaders(ep.headers);
   return {
@@ -767,6 +772,7 @@ function summarizeEndpoint(ep: RestEndpoint) {
     description: ep.description,
     method: ep.method,
     url: ep.url,
+    service: ep.service ? { slug: ep.service.slug, name: ep.service.name } : null,
     urlParams,
     inputSchema: ep.inputSchema ?? null,
     outputSchema: ep.outputSchema ?? null,
@@ -786,7 +792,7 @@ export async function builtinToolsFor(
   const endpoints = await scopedEndpoints(inst, grantAllowedEndpoints);
   const shortList = endpoints
     .slice(0, 15)
-    .map((e) => `${e.slug} (${e.method}${e.description ? `: ${e.description.slice(0, 60)}` : e.name ? `: ${e.name}` : ''})`)
+    .map((e) => `${e.slug} (${e.method}${e.service ? ` @${e.service.slug}` : ''}${e.description ? `: ${e.description.slice(0, 60)}` : e.name ? `: ${e.name}` : ''})`)
     .join('; ');
   const fullInstructions = endpoints.length
     ? [
@@ -796,7 +802,8 @@ export async function builtinToolsFor(
           const pInfo = params.length
             ? ` [urlParams: ${params.map((p) => `${p.in}:${p.sourceKey || p.name}${p.required ? '*' : ''}`).join(', ')}]`
             : '';
-          return `- ${e.slug} (${e.method} ${e.url})${pInfo}${e.description ? ` — ${e.description}` : ''}`;
+          const sInfo = e.service ? ` [serviço: ${e.service.slug}]` : '';
+          return `- ${e.slug} (${e.method} ${e.url})${sInfo}${pInfo}${e.description ? ` — ${e.description}` : ''}`;
         }),
         'Use get_api_endpoint({ slug }) para ver inputSchema, outputSchema e mapeamento completo antes de chamar call_api_endpoint.',
       ]
@@ -808,13 +815,14 @@ export async function builtinToolsFor(
     {
       name: 'list_api_endpoints',
       description:
-        'Lista ou busca os endpoints de API REST configurados pelo usuário no Plugway, incluindo slug, método HTTP, mapeamento de parâmetros de URL (path/query), inputSchema e outputSchema.' +
+        'Lista ou busca os endpoints de API REST configurados pelo usuário no Plugway, agrupáveis por serviço (app), incluindo slug, método HTTP, mapeamento de parâmetros de URL (path/query), inputSchema e outputSchema.' +
         (shortList ? ` Endpoints: ${shortList.slice(0, 400)}` : ''),
       inputSchema: {
         type: 'object',
         properties: {
-          query: { type: 'string', description: 'Filtro opcional por slug, nome, descrição ou URL.' },
+          query: { type: 'string', description: 'Filtro opcional por slug, nome, descrição, serviço ou URL.' },
           method: { type: 'string', enum: [...HTTP_METHODS], description: 'Filtra por método HTTP.' },
+          service: { type: 'string', description: 'Filtra por slug ou nome do serviço (app) ao qual o endpoint pertence.' },
         },
       },
       annotations: { readOnlyHint: true },
@@ -822,7 +830,7 @@ export async function builtinToolsFor(
     {
       name: 'get_api_endpoint',
       description:
-        'Retorna o contrato completo de um endpoint REST pelo slug: método HTTP, URL, mapeamento de parâmetros de URL (path e query), inputSchema (corpo da requisição), outputSchema (corpo da resposta) e cabeçalhos pré-configurados.',
+        'Retorna o contrato completo de um endpoint REST pelo slug: serviço (app), método HTTP, URL, mapeamento de parâmetros de URL (path e query), inputSchema (corpo da requisição), outputSchema (corpo da resposta) e cabeçalhos pré-configurados.',
       inputSchema: {
         type: 'object',
         required: ['slug'],
@@ -891,10 +899,12 @@ export async function callBuiltinTool(
   if (toolName === 'list_api_endpoints') {
     const q = typeof args.query === 'string' ? args.query.trim().toLowerCase() : '';
     const method = typeof args.method === 'string' ? args.method.toUpperCase() : '';
+    const service = typeof args.service === 'string' ? args.service.trim().toLowerCase() : '';
     const filtered = endpoints.filter(
       (e) =>
         (!method || e.method === method) &&
-        (!q || `${e.slug} ${e.name} ${e.description} ${e.url}`.toLowerCase().includes(q)),
+        (!service || (e.service != null && (e.service.slug.toLowerCase() === service || e.service.name.toLowerCase().includes(service)))) &&
+        (!q || `${e.slug} ${e.name} ${e.description} ${e.url} ${e.service?.slug ?? ''} ${e.service?.name ?? ''}`.toLowerCase().includes(q)),
     );
     return mcpJson({
       endpoints: filtered.map(summarizeEndpoint),
