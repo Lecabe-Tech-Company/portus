@@ -44,6 +44,7 @@ export interface RestEndpointSummary {
   hasInputSchema: boolean;
   hasOutputSchema: boolean;
   timeoutMs: number;
+  responsePolicy?: 'metadata_only' | 'redacted_body';
   enabled: boolean;
   createdAt: string;
   updatedAt: string;
@@ -65,6 +66,11 @@ export interface RestEndpointTestResult {
   durationMs: number;
   contentType: string | null;
   body: unknown;
+  traceId?: string;
+  redacted?: boolean;
+  truncated?: boolean;
+  code?: string;
+  outcomeUnknown?: boolean;
 }
 
 export interface ConfigField {
