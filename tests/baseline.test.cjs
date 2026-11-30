@@ -16,7 +16,7 @@ const realFetch = globalThis.fetch;
 globalThis.fetch = (input, init) => {
   const url = new URL(input instanceof Request ? input.url : String(input));
   if (!allowedOrigins.has(url.origin)) throw new Error('Baseline: HTTP outside fixture denied');
-  return realFetch(input, init);
+  return realFetch(input, { ...init, redirect: init?.redirect ?? 'error' });
 };
 
 require('reflect-metadata');
