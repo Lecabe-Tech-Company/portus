@@ -17,6 +17,7 @@ import {
   type CallStatus,
 } from '@plugway/core';
 import { cosine, embedder, queryText, toolText, toolVectors } from './semantic';
+import { ADMIN_INSTRUCTIONS_ADDENDUM, registerAdminTools } from './admin-tools';
 
 export const INSTRUCTIONS = `Plugway é um hub de MCPs e APIs REST. Em vez de expor centenas de tools, ele expõe duas:
 1. list_mcp_tools: descubra tools. Passe "query" com a intenção (ex.: "criar issue no github" ou "consultar pedido na api") e receba as tools mais relevantes, já com inputSchema. Sem argumentos, lista só os MCPs liberados. Com "mcp", lista as tools daquele MCP.
@@ -215,8 +216,12 @@ function withDiscoveryLog(ctx: { grantId: string; userId: string }, fn: (input: 
   };
 }
 
-export function buildHubServer(ctx: { grantId: string; userId: string }) {
-  const server = new McpServer({ name: 'plugway', version: '0.1.0' }, { instructions: INSTRUCTIONS });
+export function buildHubServer(ctx: { grantId: string; userId: string; role?: 'user' | 'admin' }) {
+  const isAdmin = ctx.role === 'admin';
+  const server = new McpServer(
+    { name: 'plugway', version: '0.1.0' },
+    { instructions: isAdmin ? `${INSTRUCTIONS}${ADMIN_INSTRUCTIONS_ADDENDUM}` : INSTRUCTIONS },
+  );
 
   server.registerTool(
     'list_mcp_tools',
@@ -394,6 +399,10 @@ export function buildHubServer(ctx: { grantId: string; userId: string }) {
       }
     },
   );
+
+  if (isAdmin) {
+    registerAdminTools(server, ctx);
+  }
 
   return server;
 }
