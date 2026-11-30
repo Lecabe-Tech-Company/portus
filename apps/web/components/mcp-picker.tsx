@@ -7,7 +7,7 @@ import { ConnectorToolsOffcanvas, type OffcanvasConnectorItem } from '@/componen
 import { InstallationStatusBadge, TRANSPORT_LABEL } from '@/components/status';
 import { Badge } from '@/components/ui/badge';
 import { Button, IconButton } from '@/components/ui/button';
-import { DataTableSection } from '@/components/ui/data-table';
+import { DataTableSection, usePagination } from '@/components/ui/data-table';
 import {
   Dialog,
   DialogBody,
@@ -53,6 +53,7 @@ export function McpPicker({
     () => items.filter((i) => i.id in value),
     [items, value],
   );
+  const connectedPager = usePagination(connected, { itemLabel: 'conectores' });
   const available = useMemo(
     () => items.filter((i) => !(i.id in value) && i.status !== 'disabled'),
     [items, value],
@@ -161,7 +162,7 @@ export function McpPicker({
           </p>
         </div>
       ) : (
-        <DataTableSection>
+        <DataTableSection pagination={connectedPager.pagination}>
           <Table>
             <TableHeader>
               <TableRow>
@@ -173,7 +174,7 @@ export function McpPicker({
               </TableRow>
             </TableHeader>
             <TableBody>
-              {connected.map((item) => {
+              {connectedPager.pageItems.map((item) => {
                 const entry = value[item.id] ?? { allowedTools: null, allowedEndpoints: null };
                 return (
                   <TableRow key={item.id}>

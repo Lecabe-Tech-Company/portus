@@ -10,7 +10,7 @@ import { RestServiceDialog } from '@/components/rest-service-dialog';
 import { HttpMethodBadge } from '@/components/status';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
-import { DataTableSection } from '@/components/ui/data-table';
+import { DataTableSection, usePagination } from '@/components/ui/data-table';
 import { Input } from '@/components/ui/input';
 import { Skeleton } from '@/components/ui/skeleton';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
@@ -59,6 +59,11 @@ export default function ApiEndpointsPage({ params }: { params: Promise<{ id: str
       return `${ep.name} ${ep.slug} ${ep.url} ${ep.description}`.toLowerCase().includes(term);
     });
   }, [serviceEndpoints, method, statusFilter, q]);
+
+  const endpointsPager = usePagination(filtered, {
+    resetKey: `${id}|${q}|${method}|${statusFilter}`,
+    itemLabel: 'endpoints',
+  });
 
   const loading = servicesApi.loading || endpointsApi.loading;
   const error = servicesApi.error ?? endpointsApi.error;
@@ -186,12 +191,7 @@ export default function ApiEndpointsPage({ params }: { params: Promise<{ id: str
               </select>
             </>
           }
-          footer={
-            <span>
-              Exibindo <strong className="text-[var(--title)]">{filtered.length}</strong> de{' '}
-              <strong className="text-[var(--title)]">{serviceEndpoints.length}</strong> endpoints
-            </span>
-          }
+          pagination={endpointsPager.pagination}
         >
           <Table>
             <TableHeader>
@@ -206,7 +206,7 @@ export default function ApiEndpointsPage({ params }: { params: Promise<{ id: str
               </TableRow>
             </TableHeader>
             <TableBody>
-              {filtered.map((ep) => {
+              {endpointsPager.pageItems.map((ep) => {
                 const preCount = (ep.preHooksCount ?? 0) + (hasServiceAuth && ep.useServiceAuth !== false ? 1 : 0);
                 const postCount = ep.postHooksCount ?? 0;
                 return (
