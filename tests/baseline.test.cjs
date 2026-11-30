@@ -493,3 +493,45 @@ test('E3 secret CRUD, reuse, rotation, egress and sanitization through simulated
     assert.equal((await valueApi('DELETE','/'+s.id,{revision:2})).status,204);
   }finally{store.resolve=oldResolve;net.assertPublicUrl=oldAssert;transport.pinnedHttpRequest=oldSend;}
 });
+
+test('E3 #18 inline header value supports spaced and unspaced references, protects automatically',async()=>{
+  const v=await makeVariable('INLINE_TESTE','abc123');
+  const forms=[
+    {value:'Bearer {{ variables.INLINE_TESTE }}',secret:false},
+    {value:'Bearer {{variables.INLINE_TESTE}}',secret:true,template:null},
+    {template:'Bearer {{ variables.INLINE_TESTE }}',secret:true},
+  ];
+  for(const [i,form] of forms.entries()){
+    const ep=await createRest('inline-ref-'+i,{headers:[{name:'X-Fixture-Token',...form}]});
+    assert.equal(ep.headers[0].secret,true);
+    assert.equal(ep.headers[0].value,null);
+    assert.equal(ep.headers[0].template,'Bearer {{variables.INLINE_TESTE}}');
+    const r=await api('POST','/'+ep.id+'/test',{headers:{'x-fixture-token':'override'}});
+    assert.equal(r.status,200);
+    assert.equal(fixture.hits.at(-1).protectedHeader,'Bearer abc123');
+    const refs=await prisma.restEndpointStoredValueRef.findMany({where:{userId:owner.id,endpointId:ep.id}});
+    assert.deepEqual(refs.map(x=>x.storedValueId),[v.id]);
+  }
+  const use=await valueApi('GET','/'+v.id+'/where-used');
+  assert.equal((await use.json()).length,3);
+});
+test('E3 #18 malformed/missing inline reference rejected atomically; legacy literal fails closed and save repairs',async()=>{
+  const v=await makeVariable('INLINE_REPAIR','resolved');
+  const ep=await createRest('inline-repair');
+  for(const value of ['Bearer {{ variables.MISSING }}','Bearer {{ variables.INLINE_REPAIR }','Bearer {{ variables.inline_repair }}','Bearer {{ secrets.INLINE_REPAIR }}']){
+    const r=await api('PATCH','/'+ep.id,{headers:[{name:'X-Fixture-Token',value,secret:false}]});
+    assert.equal(r.status,400);
+  }
+  await prisma.restEndpoint.update({where:{id:ep.id},data:{headers:core.encryptEndpointHeaders([{name:'X-Fixture-Token',value:'Bearer {{ variables.INLINE_REPAIR }}',secret:false}])}});
+  const before=fixture.hits.length;
+  const denied=await api('POST','/'+ep.id+'/test',{});
+  assert.equal(denied.status,400);assert.equal((await denied.json()).code,'REST_REFERENCE_INVALID');assert.equal(fixture.hits.length,before);
+  const detail=await (await api('GET','/'+ep.id)).json();
+  assert.equal(detail.headers[0].value,null);
+  const repaired=await api('PATCH','/'+ep.id,{headers:[{name:'X-Fixture-Token',value:'',secret:true,template:null}]});
+  assert.equal(repaired.status,200);assert.equal((await repaired.json()).headers[0].template,'Bearer {{variables.INLINE_REPAIR}}');
+  const result=await api('POST','/'+ep.id+'/test',{});
+  assert.equal(result.status,200);assert.equal(fixture.hits.at(-1).protectedHeader,'Bearer resolved');
+  const refs=await prisma.restEndpointStoredValueRef.findMany({where:{userId:owner.id,endpointId:ep.id}});
+  assert.deepEqual(refs.map(x=>x.storedValueId),[v.id]);
+});
