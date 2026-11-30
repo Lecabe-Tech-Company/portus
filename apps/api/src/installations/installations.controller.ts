@@ -20,6 +20,10 @@ const oauthClient = z.object({
 });
 const oauthScopes = z.string().trim().max(1000).regex(/^[\w:./ -]*$/, 'Escopos inválidos').optional();
 
+const probeSchema = z
+  .object({ templateId: z.string().uuid().optional(), url: z.string().trim().url('URL inválida').max(2000).optional() })
+  .refine((v) => Boolean(v.templateId || v.url), 'Informe templateId ou url');
+
 const createSchema = z.discriminatedUnion('source', [
   z.object({
     source: z.literal('template'),
@@ -75,6 +79,13 @@ export class InstallationsController {
     return this.svc.create(user, body);
   }
 
+  /** Antes de instalar: o provedor OAuth aceita registro automático ou exige Client ID / Secret? */
+  @Post('oauth/probe')
+  @HttpCode(200)
+  probeOAuth(@CurrentUser() user: User, @Body(new ZodPipe(probeSchema)) body: z.infer<typeof probeSchema>) {
+    return this.svc.probeOAuth(user, body);
+  }
+
   @Get(':id')
   get(@CurrentUser() user: User, @Param('id', ParseUUIDPipe) id: string) {
     return this.svc.get(user, id);
@@ -101,6 +112,11 @@ export class InstallationsController {
   @HttpCode(200)
   upgrade(@CurrentUser() user: User, @Param('id', ParseUUIDPipe) id: string) {
     return this.svc.upgrade(user, id);
+  }
+
+  @Get(':id/oauth/registration')
+  oauthRegistration(@CurrentUser() user: User, @Param('id', ParseUUIDPipe) id: string, @Query('fresh') fresh?: string) {
+    return this.svc.oauthRegistration(user, id, fresh === '1');
   }
 
   @Post(':id/oauth/start')

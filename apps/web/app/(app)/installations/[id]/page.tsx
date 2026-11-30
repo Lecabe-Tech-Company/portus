@@ -24,7 +24,7 @@ import { ConfigFields, HeaderFields, type HeaderRow } from '@/components/config-
 import { ConnectorLogo, ConnectorLogoField } from '@/components/connector-logo';
 import { CopyButton } from '@/components/copy-button';
 import { EmptyState, ErrorState } from '@/components/empty-state';
-import { OAuthClientFields, type OAuthClientValue } from '@/components/oauth-client-fields';
+import { OAuthClientFields, validateRequiredOAuthClient, type OAuthClientValue } from '@/components/oauth-client-fields';
 import { PageHeader } from '@/components/page-header';
 import { CallStatusBadge, HttpMethodBadge, InstallationStatusBadge, TRANSPORT_LABEL } from '@/components/status';
 import { Badge } from '@/components/ui/badge';
@@ -38,9 +38,15 @@ import { Input } from '@/components/ui/input';
 import { Skeleton } from '@/components/ui/skeleton';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
-import { api, errorMessage, fieldErrors } from '@/lib/api';
+import { ApiError, api, errorMessage, fieldErrors } from '@/lib/api';
 import { formatDate, relativeTime, useApi } from '@/lib/hooks';
-import type { CallLog, InstallationDetail, RestEndpointSummary, Tool } from '@/lib/types';
+import type { CallLog, InstallationDetail, OAuthRegistrationInfo, RestEndpointSummary, Tool } from '@/lib/types';
+
+const OAUTH_CLIENT_REQUIRED = 'oauth_client_required';
+
+function isOAuthClientRequired(err: unknown) {
+  return err instanceof ApiError && err.code === OAUTH_CLIENT_REQUIRED;
+}
 
 const SELECT_CLS =
   'h-9 w-full rounded-[var(--radius-control)] border border-[var(--border)] bg-[var(--surface)] px-3 text-[13px] text-[var(--title)] outline-none focus-visible:border-[var(--accent)] focus-visible:ring-[3px] focus-visible:ring-[var(--focus-ring)]';
@@ -68,6 +74,7 @@ function classifyError(inst: InstallationDetail): DiagnosticKind | null {
 
 function ConnectionDiagnosticBanner({
   inst,
+  registration,
   busy,
   onAuthorize,
   onOpenConfig,
@@ -76,6 +83,7 @@ function ConnectionDiagnosticBanner({
   onRetry,
 }: {
   inst: InstallationDetail;
+  registration?: OAuthRegistrationInfo;
   busy: string | null;
   onAuthorize: () => void;
   onOpenConfig: () => void;
@@ -88,12 +96,19 @@ function ConnectionDiagnosticBanner({
 
   const isCustomRemote = !inst.template && (inst.transport === 'http' || inst.transport === 'sse');
   const isWarning = kind === 'needs_auth';
+  const needsClient = Boolean(registration?.needsClient);
+  const providerName = registration?.guide?.name;
 
   let title = 'Não foi possível conectar';
   let explanation = 'Confira os dados de conexão na aba Configuração & Auth e tente novamente.';
   let steps: string[] = [];
 
-  if (kind === 'needs_auth') {
+  if (kind === 'needs_auth' && needsClient) {
+    title = providerName ? `Configure seu app OAuth do ${providerName}` : 'Configure seu app OAuth para conectar';
+    explanation = `${providerName ? `O ${providerName}` : 'Este provedor'} não aceita registro automático de cliente. Antes de autorizar, informe o Client ID${
+      registration?.guide?.requiresSecret ? ' e o Client Secret' : ''
+    } do seu app OAuth na aba Configuração & Auth (o passo a passo está lá).`;
+  } else if (kind === 'needs_auth') {
     title = 'Autorização OAuth necessária';
     explanation =
       'Este conector usa OAuth 2.0. Clique em Autorizar agora para entrar na sua conta do provedor e liberar o acesso com segurança.';
@@ -174,13 +189,13 @@ function ConnectionDiagnosticBanner({
           )}
 
           <div className="flex flex-wrap items-center gap-2 pt-0.5">
-            {(kind === 'needs_auth' || (kind === 'unauthorized' && inst.upstreamAuth === 'oauth')) && inst.oauth && (
+            {((kind === 'needs_auth' && !needsClient) || (kind === 'unauthorized' && inst.upstreamAuth === 'oauth')) && inst.oauth && (
               <Button size="sm" onClick={onAuthorize} loading={busy === 'oauth-start'}>
                 <Link2 className="h-3.5 w-3.5" /> {kind === 'needs_auth' ? 'Autorizar agora' : 'Reautorizar agora'}
               </Button>
             )}
 
-            {kind === 'no_dcr' && inst.oauth && (
+            {(kind === 'no_dcr' || (kind === 'needs_auth' && needsClient)) && inst.oauth && (
               <Button size="sm" onClick={onOpenOAuthClient}>
                 <KeyRound className="h-3.5 w-3.5" /> Informar Client ID / Secret
               </Button>
@@ -296,15 +311,22 @@ function ToolRow({ tool }: { tool: Tool }) {
 function OAuthSection({
   inst,
   reload,
+  registration,
+  reloadRegistration,
   editing,
   onEditingChange,
 }: {
   inst: InstallationDetail;
   reload: () => Promise<void>;
+  registration?: OAuthRegistrationInfo;
+  reloadRegistration: () => Promise<void>;
   editing: boolean;
   onEditingChange: (v: boolean) => void;
 }) {
   const o = inst.oauth!;
+  const manualRequired = registration?.mode === 'manual' && !o.templateClient;
+  const needsClient = Boolean(registration?.needsClient);
+  const showForm = editing || needsClient;
   const [client, setClient] = useState<OAuthClientValue>({
     clientId: o.clientId ?? '',
     clientSecret: '',
@@ -324,6 +346,11 @@ function OAuthSection({
       toast.success('Conectado.');
       await reload();
     } catch (err) {
+      if (isOAuthClientRequired(err)) {
+        // O provedor exige app próprio: abre o formulário em vez de só avisar.
+        onEditingChange(true);
+        await reloadRegistration();
+      }
       toast.error(errorMessage(err));
     }
     setBusy(null);
@@ -347,7 +374,16 @@ function OAuthSection({
     setBusy(null);
   }
 
-  async function saveClient() {
+  async function saveClient(andAuthorize = false) {
+    const localErrors = validateRequiredOAuthClient(client, {
+      required: manualRequired,
+      guide: registration?.guide,
+      hasClientSecret: o.hasClientSecret && client.clientId.trim() === (o.clientId ?? ''),
+    });
+    if (Object.keys(localErrors).length) {
+      setErrors(localErrors);
+      return;
+    }
     setBusy('save');
     setErrors({});
     try {
@@ -357,9 +393,13 @@ function OAuthSection({
           : null,
         oauthScopes: client.scopes.trim(),
       });
-      toast.success('App OAuth salvo. Clique em Autorizar para conectar.');
       onEditingChange(false);
-      await reload();
+      await Promise.all([reload(), reloadRegistration()]);
+      if (andAuthorize) {
+        await connect();
+        return;
+      }
+      toast.success('App OAuth salvo. Clique em Autorizar para conectar.');
     } catch (err) {
       setErrors(fieldErrors(err));
       toast.error(errorMessage(err));
@@ -375,7 +415,9 @@ function OAuthSection({
           <p className="text-[12.5px] text-[var(--muted)]">
             {o.connected
               ? `Conectado${o.expiresAt ? ` · renova automaticamente (expira ${formatDate(o.expiresAt)})` : ''}`
-              : 'Autorize o Plugway a acessar sua conta neste provedor.'}
+              : needsClient
+                ? 'Informe o Client ID / Secret do seu app OAuth para liberar a autorização.'
+                : 'Autorize o Plugway a acessar sua conta neste provedor.'}
           </p>
         </div>
         <div className="flex flex-wrap gap-2">
@@ -384,13 +426,15 @@ function OAuthSection({
               <Link2Off /> Desconectar
             </Button>
           )}
-          <Button size="sm" onClick={connect} loading={busy === 'connect'} variant={o.connected ? 'outline' : 'default'}>
-            <Link2 /> {o.connected ? 'Reautorizar' : 'Autorizar'}
-          </Button>
+          {!needsClient && (
+            <Button size="sm" onClick={connect} loading={busy === 'connect'} variant={o.connected ? 'outline' : 'default'}>
+              <Link2 /> {o.connected ? 'Reautorizar' : 'Autorizar'}
+            </Button>
+          )}
         </div>
       </div>
 
-      {editing ? (
+      {showForm ? (
         <div className="grid max-w-2xl gap-4 pt-2">
           <OAuthClientFields
             value={client}
@@ -400,14 +444,24 @@ function OAuthSection({
             hasClientSecret={o.hasClientSecret}
             defaultScopes={o.defaultScopes}
             templateClient={o.templateClient}
+            required={manualRequired}
+            guide={registration?.guide}
           />
           <div className="flex justify-end gap-2">
-            <Button variant="outline" size="sm" onClick={() => onEditingChange(false)}>
-              Cancelar
-            </Button>
-            <Button size="sm" onClick={saveClient} loading={busy === 'save'}>
-              Salvar client
-            </Button>
+            {!needsClient && (
+              <Button variant="outline" size="sm" onClick={() => onEditingChange(false)}>
+                Cancelar
+              </Button>
+            )}
+            {needsClient ? (
+              <Button size="sm" onClick={() => saveClient(true)} loading={busy === 'save' || busy === 'connect'}>
+                <Link2 /> Salvar e autorizar
+              </Button>
+            ) : (
+              <Button size="sm" onClick={() => saveClient()} loading={busy === 'save'}>
+                Salvar client
+              </Button>
+            )}
           </div>
         </div>
       ) : (
@@ -419,6 +473,10 @@ function OAuthSection({
                 <code className="code-block">{o.clientId}</code>
               ) : o.templateClient ? (
                 'app OAuth do Plugway'
+              ) : registration?.mode === 'cimd' ? (
+                'automático (CIMD)'
+              ) : registration?.mode === 'dcr' ? (
+                'automático (registro dinâmico)'
               ) : o.clientMetadataUrl ? (
                 'automático (CIMD / DCR)'
               ) : (
@@ -669,6 +727,9 @@ export default function InstallationDetailPage({ params }: { params: Promise<{ i
   const [q, setQ] = useState('');
   const [activeTab, setActiveTab] = useState<'tools' | 'config' | 'calls' | null>(null);
   const [editingOAuth, setEditingOAuth] = useState(false);
+  const registration = useApi<OAuthRegistrationInfo>(
+    inst?.upstreamAuth === 'oauth' ? `/installations/${id}/oauth/registration` : null,
+  );
 
   useEffect(() => {
     if (search.get('oauth') === 'ok') {
@@ -706,6 +767,11 @@ export default function InstallationDetailPage({ params }: { params: Promise<{ i
       toast.success('Conectado.');
       await reload();
     } catch (err) {
+      if (isOAuthClientRequired(err)) {
+        setActiveTab('config');
+        setEditingOAuth(true);
+        await registration.reload();
+      }
       toast.error(errorMessage(err));
     }
     setBusy(null);
@@ -792,6 +858,7 @@ export default function InstallationDetailPage({ params }: { params: Promise<{ i
       <div className="mb-5 grid gap-3">
         <ConnectionDiagnosticBanner
           inst={inst}
+          registration={registration.data}
           busy={busy}
           onAuthorize={startOAuthNow}
           onOpenConfig={() => setActiveTab('config')}
@@ -883,6 +950,8 @@ export default function InstallationDetailPage({ params }: { params: Promise<{ i
             <OAuthSection
               inst={inst}
               reload={reload}
+              registration={registration.data}
+              reloadRegistration={registration.reload}
               editing={editingOAuth}
               onEditingChange={setEditingOAuth}
             />
