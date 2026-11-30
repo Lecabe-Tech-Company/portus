@@ -1,4 +1,5 @@
-import { BadRequestException, ConflictException, Injectable, NotFoundException } from '@nestjs/common';
+import { randomUUID } from 'node:crypto';
+import { BadRequestException, ConflictException, Injectable, NotFoundException, HttpException, Logger } from '@nestjs/common';
 import {
   SLUG_RE,
   assertPublicEndpointUrl,
@@ -11,6 +12,8 @@ import {
   Prisma,
   refreshUserBuiltinInstallations,
   RestValidationError,
+  publicRestError,
+  type RestResponsePolicy,
   type HttpMethod,
   type RestCallInput,
   type RestEndpoint,
@@ -31,6 +34,7 @@ export interface CreateRestEndpointInput {
   outputSchema?: Record<string, unknown> | null;
   timeoutMs: number;
   enabled: boolean;
+  responsePolicy?: RestResponsePolicy;
 }
 
 export interface UpdateRestEndpointInput {
@@ -45,12 +49,14 @@ export interface UpdateRestEndpointInput {
   outputSchema?: Record<string, unknown> | null;
   timeoutMs?: number;
   enabled?: boolean;
+  responsePolicy?: RestResponsePolicy;
 }
 
 const MAX_SCHEMA_BYTES = 64 * 1024;
 
 @Injectable()
 export class RestEndpointsService {
+  private readonly logger = new Logger(RestEndpointsService.name);
   private async owned(user: User, id: string): Promise<RestEndpoint> {
     const ep = await prisma.restEndpoint.findFirst({ where: { id, userId: user.id } });
     if (!ep) throw new NotFoundException('Endpoint REST não encontrado');
@@ -123,6 +129,7 @@ export class RestEndpointsService {
       hasInputSchema: Boolean(ep.inputSchema && Object.keys(ep.inputSchema as object).length > 0),
       hasOutputSchema: Boolean(ep.outputSchema && Object.keys(ep.outputSchema as object).length > 0),
       timeoutMs: ep.timeoutMs,
+      responsePolicy: ep.responsePolicy,
       enabled: ep.enabled,
       createdAt: ep.createdAt,
       updatedAt: ep.updatedAt,
@@ -186,6 +193,7 @@ export class RestEndpointsService {
         inputSchema: input.inputSchema ? (input.inputSchema as Prisma.InputJsonValue) : undefined,
         outputSchema: input.outputSchema ? (input.outputSchema as Prisma.InputJsonValue) : undefined,
         timeoutMs: input.timeoutMs,
+        responsePolicy: input.responsePolicy ?? 'metadata_only',
         enabled: input.enabled,
       },
     });
@@ -203,6 +211,8 @@ export class RestEndpointsService {
     if (input.method !== undefined) data.method = input.method;
     if (input.timeoutMs !== undefined) data.timeoutMs = input.timeoutMs;
     if (input.enabled !== undefined) data.enabled = input.enabled;
+    if (input.responsePolicy !== undefined) data.responsePolicy = input.responsePolicy;
+    if (input.url !== undefined && input.url !== ep.url && input.responsePolicy === undefined) data.responsePolicy = 'metadata_only';
 
     if (input.slug !== undefined && input.slug !== ep.slug) {
       this.assertSlug(input.slug);
@@ -262,13 +272,16 @@ export class RestEndpointsService {
 
   async test(user: User, id: string, input: RestCallInput) {
     const ep = await this.owned(user, id);
+    const traceId = randomUUID();
     try {
-      return await executeRestEndpoint(ep, input);
+      const result = await executeRestEndpoint(ep, input);
+      if (result.code) this.logger.warn(JSON.stringify({ traceId, code: result.code }));
+      return { ...result, traceId };
     } catch (err) {
-      if (err instanceof RestValidationError) {
-        throw new BadRequestException({ message: err.message, details: err.details });
-      }
-      throw new BadRequestException({ message: err instanceof Error ? err.message : String(err) });
+      const safe = publicRestError(err, err instanceof RestValidationError);
+      this.logger.warn(JSON.stringify({ traceId, code: safe.code }));
+      const status = safe.code === 'REST_TIMEOUT' ? 504 : safe.code === 'UPSTREAM_ERROR' ? 502 : 400;
+      throw new HttpException({ message: safe.error, code: safe.code, outcomeUnknown: safe.outcomeUnknown, traceId }, status);
     }
   }
 }

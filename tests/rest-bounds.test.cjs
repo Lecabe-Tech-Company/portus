@@ -1,0 +1,131 @@
+const { test, before, after } = require('node:test');
+const assert = require('node:assert/strict');
+const http = require('node:http');
+const { once } = require('node:events');
+const { randomBytes } = require('node:crypto');
+const { performance } = require('node:perf_hooks');
+const { gzipSync } = require('node:zlib');
+
+assert.equal(process.env.PLUGWAY_TEST_DISPOSABLE,'1');
+assert.equal(process.env.NODE_ENV,'test');
+process.env.ALLOW_PRIVATE_UPSTREAMS='1';
+process.env.ENCRYPTION_KEY=randomBytes(32).toString('hex');
+const core=require('../packages/core/dist/rest');
+const {pinnedHttpRequest}=require('../packages/core/dist/pinned-http');
+const {resolvePublicDestination}=require('../packages/core/dist/net');
+const sentinel='fixture-only-'+randomBytes(20).toString('hex');
+const hits=[];
+let server, origin, slowClosed=false;
+const delay=ms=>new Promise(r=>setTimeout(r,ms));
+const code=expected=>err=>err.code===expected;
+before(async()=>{
+  server=http.createServer((req,res)=>{
+    hits.push(req.url);
+    req.resume();
+    const json=body=>{res.writeHead(200,{'content-type':'application/json'});res.end(JSON.stringify(body));};
+    if(req.url==='/slow'){
+      res.writeHead(200,{'content-type':'application/json'});
+      res.write('{"slow":"');
+      const timer=setInterval(()=>res.write('x'),100);
+      res.on('close',()=>{clearInterval(timer);slowClosed=true;});
+      return;
+    }
+    if(req.url==='/hop1'||req.url==='/hop2'){
+      const timer=setTimeout(()=>{res.writeHead(302,{location:req.url==='/hop1'?'/hop2':'/ok'}).end();},650);
+      res.on('close',()=>clearTimeout(timer)); return;
+    }
+    if(req.url==='/huge'||req.url==='/compressed'){
+      const bytes=Buffer.alloc(2*1024*1024+1,120);
+      res.writeHead(200,req.url==='/compressed'?{'content-encoding':'gzip'}:{});
+      res.end(req.url==='/compressed'?gzipSync(bytes):bytes);return;
+    }
+    if(req.url==='/echo')return json({token:req.headers.authorization,custom:req.headers['x-fixture-token']});
+    if(req.url==='/encoded')return json({encoded:Buffer.from(sentinel).toString('base64')});
+    if(req.url==='/error'){
+      res.writeHead(503,{'content-type':'application/json'});res.end(JSON.stringify({error:sentinel}));return;
+    }
+    if(req.url==='/reflect-url'){
+      res.writeHead(302,{location:'/ok?value='+sentinel});res.end();return;
+    }
+    json({ok:true});
+  });
+  server.listen(0,'127.0.0.1');await once(server,'listening');
+  origin='http://127.0.0.1:'+server.address().port;
+});
+after(async()=>{server.closeAllConnections();await new Promise(r=>server.close(r));});
+function ep(route,overrides={}){
+  return {slug:'fixture',method:'GET',enabled:true,url:origin+route,headers:core.encryptEndpointHeaders([]),urlParams:[],inputSchema:null,outputSchema:null,timeoutMs:1000,responsePolicy:'metadata_only',...overrides};
+}
+function credential(){return core.encryptEndpointHeaders([{name:'Authorization',value:'Bearer '+sentinel,secret:true}]);}
+test('T11 deadline includes response stream and closes socket',async()=>{
+  const start=performance.now();
+  await assert.rejects(core.executeRestEndpoint(ep('/slow',{method:'POST'}),{body:{x:1}}),e=>e.code==='REST_TIMEOUT'&&e.outcomeUnknown===true);
+  assert.ok(performance.now()-start<1450);
+  for(let i=0;i<20&&!slowClosed;i++)await delay(20);
+  assert.ok(slowClosed);
+});
+test('T11 deadline not renewed per redirect',async()=>{
+  const count=hits.length,start=performance.now();
+  await assert.rejects(core.executeRestEndpoint(ep('/hop1'),{}),code('REST_TIMEOUT'));
+  assert.ok(performance.now()-start<1450);
+  assert.deepEqual(hits.slice(count),['/hop1','/hop2']);
+});
+test('T11 abort late DNS and never dispatch a socket',async()=>{
+  const count=hits.length,start=performance.now();
+  const url=new URL(origin.replace('127.0.0.1','fixture.test')+'/ok');
+  let dispatch=false;
+  const resolver=raw=>resolvePublicDestination(raw,async()=>{await delay(200);return [{address:'127.0.0.1',family:4}];});
+  await assert.rejects(pinnedHttpRequest(url,{method:'GET',headers:{},sensitive:false,signal:AbortSignal.timeout(50),onDispatch:()=>{dispatch=true;}},resolver),e=>e.name==='TimeoutError');
+  assert.ok(performance.now()-start<180);
+  await delay(230);assert.equal(dispatch,false);assert.equal(hits.length,count);
+});
+test('T11 parent cancellation before send and during body',async()=>{
+  const count=hits.length;
+  const c=new AbortController();c.abort();
+  await assert.rejects(core.executeRestEndpoint(ep('/ok'),{},c.signal),code('REST_CANCELLED'));
+  assert.equal(hits.length,count);
+  const active=new AbortController();const t=setTimeout(()=>active.abort(),80);
+  try{await assert.rejects(core.executeRestEndpoint(ep('/slow'),{},active.signal),code('REST_CANCELLED'));}finally{clearTimeout(t);}
+});
+test('T11 oversized request, headers, params, schema and nesting before I/O',async()=>{
+  const count=hits.length;
+  const deep=Array.from({length:40}).reduce(x=>({x}),{});
+  for(const [endpoint,input] of [
+    [ep('/ok',{method:'POST'}),{body:'x'.repeat(1024*1024+1)}],
+    [ep('/ok'),{headers:Object.fromEntries(Array.from({length:31},(_,i)=>['X-H'+i,'x']))}],
+    [ep('/ok'),{headers:{'X-Test':'é'.repeat(4097)}}],
+    [ep('/ok'),{query:{tags:Array(51).fill('x')}}],
+    [ep('/ok'),{query:{x:'a'.repeat(9000)}}],
+    [ep('/ok',{inputSchema:{description:'x'.repeat(65537)}}),{}],
+    [ep('/ok',{method:'POST'}),{body:deep}],
+  ])await assert.rejects(core.executeRestEndpoint(endpoint,input),code('REST_INPUT_LIMIT'));
+  assert.equal(hits.length,count);
+});
+test('T11 oversized and compressed response omits entire body',async()=>{
+  for(const route of ['/huge','/compressed']){
+    const r=await core.executeRestEndpoint(ep(route,{timeoutMs:5000}),{});
+    assert.equal(r.code,'REST_RESPONSE_LIMIT');assert.equal(r.body,null);assert.equal(r.truncated,true);assert.equal(r.ok,false);assert.equal(r.status,200);
+  }
+});
+test('T12 protected response defaults to metadata only, trusted opt-in retains safe body',async()=>{
+  const headers=credential();
+  const meta=await core.executeRestEndpoint(ep('/ok',{headers}),{});
+  assert.equal(meta.body,null);assert.equal(meta.redacted,true);assert.equal(meta.url,origin);assert.equal(meta.contentType,null);
+  const trusted=await core.executeRestEndpoint(ep('/ok',{headers,responsePolicy:'redacted_body'}),{});
+  assert.deepEqual(trusted.body,{ok:true});
+});
+test('T12 literal, bearer component, encoded and custom header echo never returned',async()=>{
+  for(const route of ['/echo','/encoded','/reflect-url']){
+    const r=await core.executeRestEndpoint(ep(route,{headers:credential(),responsePolicy:'redacted_body'}),{});
+    assert.ok(!JSON.stringify(r).includes(sentinel),'sentinel leaked');
+    if(route!=='/reflect-url')assert.equal(r.body,null);
+  }
+  const custom=await core.executeRestEndpoint(ep('/echo',{headers:core.encryptEndpointHeaders([{name:'X-Fixture-Token',value:sentinel,secret:true}]),responsePolicy:'redacted_body'}),{});
+  assert.equal(custom.body,null);
+});
+test('T12 error body omitted even without credentials; fixed error not arbitrary payload',async()=>{
+  const r=await core.executeRestEndpoint(ep('/error'),{});
+  assert.equal(r.status,503);assert.equal(r.code,'UPSTREAM_HTTP_ERROR');assert.equal(r.body,null);
+  const safe=core.publicRestError(new Error(sentinel));assert.equal(safe.code,'UPSTREAM_ERROR');
+  assert.ok(!JSON.stringify([r,safe]).includes(sentinel));
+});

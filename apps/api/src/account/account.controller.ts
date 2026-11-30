@@ -63,6 +63,7 @@ export class AccountController {
         inputSchema: ep.inputSchema,
         outputSchema: ep.outputSchema,
         timeoutMs: ep.timeoutMs,
+        responsePolicy: ep.responsePolicy,
         enabled: ep.enabled,
         createdAt: ep.createdAt,
       })),
