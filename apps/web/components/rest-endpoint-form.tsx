@@ -221,7 +221,7 @@ export function RestEndpointForm({
     const queryMappings = urlParams.filter((p) => p.in === 'query' && p.name.trim());
     if (!queryMappings.length) return base;
     const sep = base.includes('?') ? '&' : '?';
-    const qs = queryMappings.map((p) => `${p.name}={${p.sourceKey.trim() || p.name}}`).join('&');
+    const qs = queryMappings.map((p) => `${p.name}={${p.variableName ? 'protegido' : p.sourceKey.trim() || p.name}}`).join('&');
     return `${base}${sep}${qs}`;
   }, [url, urlParams]);
 
@@ -293,7 +293,7 @@ export function RestEndpointForm({
         })),
       headers: headers
         .filter((h) => h.name.trim())
-        .map((h) => ({ name: h.name.trim(), value: h.template ? '' : h.value, secret: h.template ? true : h.secret, ...(h.template ? {template:h.template} : {}) })),
+        .map((h) => ({ name: h.name.trim(), value: h.template ? '' : h.value, secret: h.template ? true : h.secret, template:h.template || null })),
       inputSchema,
       outputSchema,
     };
