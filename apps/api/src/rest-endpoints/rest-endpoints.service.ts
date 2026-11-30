@@ -28,6 +28,7 @@ export interface CreateRestEndpointInput {
   name: string;
   description: string;
   serviceId?: string | null;
+  useServiceAuth?: boolean;
   method: HttpMethod;
   url: string;
   headers: { name: string; value?: string; secret?: boolean; template?: string | null }[];
@@ -44,6 +45,7 @@ export interface UpdateRestEndpointInput {
   name?: string;
   description?: string;
   serviceId?: string | null;
+  useServiceAuth?: boolean;
   method?: HttpMethod;
   url?: string;
   headers?: { name: string; value?: string; secret?: boolean; template?: string | null }[];
@@ -56,9 +58,9 @@ export interface UpdateRestEndpointInput {
 }
 
 const MAX_SCHEMA_BYTES = 64 * 1024;
-const serviceInclude = { service: { select: { id: true, slug: true, name: true } } } as const;
+const serviceInclude = { service: { select: { id: true, slug: true, name: true, authType: true, authStatus: true } } } as const;
 type RestEndpointWithService = RestEndpoint & {
-  service?: { id: string; slug: string; name: string } | null;
+  service?: { id: string; slug: string; name: string; authType: string; authStatus: string } | null;
 };
 
 @Injectable()
@@ -150,6 +152,7 @@ export class RestEndpointsService {
       description: ep.description,
       serviceId: ep.serviceId ?? null,
       service: ep.service ?? null,
+      useServiceAuth: ep.useServiceAuth,
       method: ep.method,
       url: ep.url,
       urlParamsCount: urlParams.length,
@@ -217,6 +220,7 @@ export class RestEndpointsService {
           data: {
             userId: user.id,
             serviceId,
+            useServiceAuth: input.useServiceAuth ?? true,
             slug: input.slug,
             name: input.name,
             description: input.description,
@@ -251,6 +255,7 @@ export class RestEndpointsService {
     if (input.serviceId !== undefined) {
       data.serviceId = await this.assertOwnService(user, input.serviceId);
     }
+    if (input.useServiceAuth !== undefined) data.useServiceAuth = input.useServiceAuth;
     if (input.method !== undefined) data.method = input.method;
     if (input.timeoutMs !== undefined) data.timeoutMs = input.timeoutMs;
     if (input.enabled !== undefined) data.enabled = input.enabled;

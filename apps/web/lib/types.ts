@@ -48,10 +48,32 @@ export interface RestEndpointHeader {
   template?: string;
 }
 
+export type RestServiceAuthType =
+  | 'none'
+  | 'oauth2_client_credentials'
+  | 'oauth2_authorization_code'
+  | 'custom_token';
+
+export interface RestServiceAuthSummary {
+  type: RestServiceAuthType;
+  status: 'idle' | 'active' | 'expired' | 'needs_auth' | 'error';
+  headerName: string;
+  tokenPrefix: string;
+  hasToken: boolean;
+  hasRefreshToken: boolean;
+  expiresAt: string | null;
+  updatedAt: string | null;
+  lastError: string | null;
+  callbackUrl: string;
+  config: Record<string, unknown> | null;
+}
+
 export interface RestServiceRef {
   id: string;
   slug: string;
   name: string;
+  authType?: RestServiceAuthType;
+  authStatus?: string;
 }
 
 export interface RestServiceSummary extends RestServiceRef {
@@ -61,6 +83,7 @@ export interface RestServiceSummary extends RestServiceRef {
   sourceFormat: string | null;
   endpointCount: number;
   activeEndpointCount: number;
+  auth?: RestServiceAuthSummary;
   createdAt: string;
   updatedAt: string;
 }
@@ -72,6 +95,7 @@ export interface RestEndpointSummary {
   description: string;
   serviceId?: string | null;
   service?: RestServiceRef | null;
+  useServiceAuth?: boolean;
   method: HttpMethod;
   url: string;
   urlParamsCount: number;

@@ -1,7 +1,7 @@
 'use client';
 
 import Link from 'next/link';
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import {
   ArrowRight,
   CheckCircle2,
@@ -9,6 +9,7 @@ import {
   ChevronRight,
   Download,
   FolderPlus,
+  KeyRound,
   Layers,
   Pencil,
   Plus,
@@ -19,6 +20,7 @@ import {
 import { toast } from 'react-toastify';
 import { EmptyState, ErrorState } from '@/components/empty-state';
 import { PageHeader } from '@/components/page-header';
+import { RestServiceAuthDialog } from '@/components/rest-service-auth-dialog';
 import { RestServiceDialog } from '@/components/rest-service-dialog';
 import { HttpMethodBadge } from '@/components/status';
 import { Badge } from '@/components/ui/badge';
@@ -92,9 +94,30 @@ export default function EndpointsPage() {
 
   const [serviceDialogOpen, setServiceDialogOpen] = useState(false);
   const [editingService, setEditingService] = useState<RestServiceSummary | null>(null);
+  const [authServiceId, setAuthServiceId] = useState<string | null>(null);
   const [deletingService, setDeletingService] = useState<RestServiceSummary | null>(null);
   const [deleteWithEndpoints, setDeleteWithEndpoints] = useState(false);
   const [deleting, setDeleting] = useState(false);
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const params = new URLSearchParams(window.location.search);
+    const result = params.get('serviceAuth');
+    if (!result) return;
+    if (result === 'ok') {
+      toast.success('Conta OAuth do serviço conectada com sucesso!');
+      const sid = params.get('serviceId');
+      if (sid) setAuthServiceId(sid);
+    } else if (result === 'error') {
+      const reason = params.get('reason') || 'Erro na autenticação OAuth.';
+      toast.error(`Falha ao conectar OAuth do serviço: ${reason}`);
+    }
+    params.delete('serviceAuth');
+    params.delete('serviceId');
+    params.delete('reason');
+    const nextSearch = params.toString();
+    window.history.replaceState({}, '', `${window.location.pathname}${nextSearch ? `?${nextSearch}` : ''}`);
+  }, []);
 
   const endpoints = endpointsApi.data ?? [];
   const services = servicesApi.data ?? [];
@@ -365,6 +388,35 @@ export default function EndpointsPage() {
                           <Badge variant="neutral">
                             {items.length} endpoint{items.length === 1 ? '' : 's'}
                           </Badge>
+                          {service.auth && service.auth.type !== 'none' && (
+                            <Badge
+                              variant={
+                                service.auth.status === 'active'
+                                  ? 'positive'
+                                  : service.auth.status === 'error'
+                                    ? 'destructive'
+                                    : service.auth.status === 'needs_auth' || service.auth.status === 'expired'
+                                      ? 'warning'
+                                      : 'outline'
+                              }
+                            >
+                              {service.auth.type === 'custom_token'
+                                ? service.auth.status === 'active'
+                                  ? 'Token ativo'
+                                  : service.auth.status === 'error'
+                                    ? 'Erro no token'
+                                    : 'Token customizado'
+                                : service.auth.status === 'active'
+                                  ? 'OAuth ativo'
+                                  : service.auth.status === 'needs_auth'
+                                    ? 'Conectar OAuth'
+                                    : service.auth.status === 'expired'
+                                      ? 'OAuth expirado'
+                                      : service.auth.status === 'error'
+                                        ? 'Erro OAuth'
+                                        : 'OAuth configurado'}
+                            </Badge>
+                          )}
                         </span>
                         {(service.baseUrl || service.description) && (
                           <span className="mt-0.5 block truncate text-[12px] text-[var(--muted)]">
@@ -375,6 +427,14 @@ export default function EndpointsPage() {
                     </button>
 
                     <div className="flex items-center gap-1.5">
+                      <Button
+                        type="button"
+                        variant={service.auth && service.auth.type !== 'none' ? 'outline' : 'ghost'}
+                        size="sm"
+                        onClick={() => setAuthServiceId(service.id)}
+                      >
+                        <KeyRound /> Autenticação
+                      </Button>
                       <Button variant="outline" size="sm" asChild>
                         <Link href={`/endpoints/new?serviceId=${service.id}`}>
                           <Plus /> Endpoint
@@ -456,6 +516,14 @@ export default function EndpointsPage() {
         open={serviceDialogOpen}
         onOpenChange={setServiceDialogOpen}
         initial={editingService}
+        onSaved={() => reloadAll()}
+      />
+
+      <RestServiceAuthDialog
+        open={Boolean(authServiceId)}
+        onOpenChange={(open) => !open && setAuthServiceId(null)}
+        service={services.find((s) => s.id === authServiceId) ?? null}
+        endpoints={endpoints}
         onSaved={() => reloadAll()}
       />
 

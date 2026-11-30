@@ -1,10 +1,23 @@
 import { BadRequestException, ConflictException, Injectable, NotFoundException } from '@nestjs/common';
 import {
   SLUG_RE,
+  RestServiceAuthError,
   assertPublicUrl,
+  completeServiceOAuthCallback,
+  decryptServiceAuthConfig,
+  encryptServiceAuthConfig,
+  maskRestServiceAuth,
   prisma,
+  refreshServiceAuthToken,
   refreshUserBuiltinInstallations,
+  startServiceOAuthAuthorization,
+  type AuthorizationCodeAuthConfig,
+  type ClientCredentialsAuthConfig,
+  type CustomTokenAuthConfig,
+  type HttpMethod,
   type RestService,
+  type RestServiceAuthConfig,
+  type RestServiceAuthType,
   type User,
 } from '@plugway/core';
 
@@ -25,9 +38,76 @@ export interface UpdateRestServiceInput {
   docsUrl?: string | null;
 }
 
+export type UpdateRestServiceAuthInput =
+  | { type: 'none' }
+  | {
+      type: 'oauth2_client_credentials';
+      tokenUrl: string;
+      clientId: string;
+      clientSecret?: string;
+      clearClientSecret?: boolean;
+      scope?: string;
+      audience?: string;
+      clientAuthMethod?: 'body' | 'basic';
+      extraParams?: Record<string, string>;
+      tokenPath?: string;
+      expiresInPath?: string;
+      fallbackTtlSec?: number;
+      headerName?: string;
+      tokenPrefix?: string;
+      refreshMarginSec?: number;
+      retryOn401?: boolean;
+      retryOn403?: boolean;
+    }
+  | {
+      type: 'oauth2_authorization_code';
+      authorizationUrl: string;
+      tokenUrl: string;
+      clientId: string;
+      clientSecret?: string;
+      clearClientSecret?: boolean;
+      scopes?: string;
+      usePkce?: boolean;
+      clientAuthMethod?: 'body' | 'basic';
+      extraAuthParams?: Record<string, string>;
+      tokenPath?: string;
+      refreshTokenPath?: string;
+      expiresInPath?: string;
+      fallbackTtlSec?: number;
+      headerName?: string;
+      tokenPrefix?: string;
+      refreshMarginSec?: number;
+      retryOn401?: boolean;
+      retryOn403?: boolean;
+    }
+  | {
+      type: 'custom_token';
+      source: 'endpoint' | 'direct';
+      authEndpointId?: string | null;
+      requestBody?: string;
+      keepRequestBody?: boolean;
+      tokenUrl?: string;
+      method?: HttpMethod;
+      headers?: { name: string; value?: string; secret?: boolean }[];
+      bodyFormat?: 'json' | 'form' | 'none';
+      body?: string;
+      keepBody?: boolean;
+      tokenPath: string;
+      expiresInPath?: string;
+      expiresAtPath?: string;
+      fallbackTtlSec?: number;
+      headerName?: string;
+      tokenPrefix?: string;
+      refreshMarginSec?: number;
+      retryOn401?: boolean;
+      retryOn403?: boolean;
+    };
+
 type ServiceWithCounts = RestService & {
   endpoints?: { enabled: boolean }[];
 };
+
+const HEADER_NAME_RE = /^[A-Za-z0-9-]{1,100}$/;
 
 @Injectable()
 export class RestServicesService {
@@ -49,7 +129,7 @@ export class RestServicesService {
     }
   }
 
-  private async normalizeOptionalUrl(field: 'baseUrl' | 'docsUrl', raw: string | null | undefined): Promise<string | null> {
+  private async normalizeOptionalUrl(field: string, raw: string | null | undefined): Promise<string | null> {
     if (raw === undefined || raw === null) return null;
     const trimmed = raw.trim();
     if (!trimmed) return null;
@@ -64,6 +144,43 @@ export class RestServicesService {
     }
   }
 
+  private async assertRequiredUrl(field: string, raw: string | undefined): Promise<string> {
+    const trimmed = (raw ?? '').trim();
+    if (!trimmed) {
+      throw new BadRequestException({ message: 'URL obrigatória', fields: { [field]: 'Informe uma URL válida' } });
+    }
+    try {
+      const parsed = await assertPublicUrl(trimmed);
+      return parsed.toString();
+    } catch (err) {
+      throw new BadRequestException({
+        message: 'URL inválida',
+        fields: { [field]: (err as Error).message },
+      });
+    }
+  }
+
+  private sanitizeHeaderName(raw?: string): string {
+    const name = (raw ?? 'Authorization').trim() || 'Authorization';
+    if (!HEADER_NAME_RE.test(name)) {
+      throw new BadRequestException({ message: 'Nome de cabeçalho inválido', fields: { headerName: 'Use apenas letras, números e hífen' } });
+    }
+    return name;
+  }
+
+  private sanitizeExtraMap(raw?: Record<string, string>): Record<string, string> {
+    const out: Record<string, string> = {};
+    if (!raw || typeof raw !== 'object') return out;
+    let count = 0;
+    for (const [k, v] of Object.entries(raw)) {
+      const key = k.trim();
+      if (!key || typeof v !== 'string') continue;
+      if (++count > 20) break;
+      out[key.slice(0, 80)] = v.slice(0, 500);
+    }
+    return out;
+  }
+
   private serialize(svc: ServiceWithCounts) {
     const endpoints = svc.endpoints ?? [];
     return {
@@ -76,6 +193,7 @@ export class RestServicesService {
       sourceFormat: svc.sourceFormat,
       endpointCount: endpoints.length,
       activeEndpointCount: endpoints.filter((e) => e.enabled).length,
+      auth: maskRestServiceAuth(svc),
       createdAt: svc.createdAt,
       updatedAt: svc.updatedAt,
     };
@@ -160,26 +278,300 @@ export class RestServicesService {
     }
 
     const updated = await prisma.restService.update({
-      where: { id },
+      where: { id: svc.id },
       data,
       include: { endpoints: { select: { enabled: true } } },
     });
-
-    if (data.slug !== undefined || data.name !== undefined) {
-      await refreshUserBuiltinInstallations(user.id).catch(() => undefined);
-    }
+    await refreshUserBuiltinInstallations(user.id).catch(() => undefined);
     return this.serialize(updated);
   }
 
+  async updateAuth(user: User, id: string, input: UpdateRestServiceAuthInput) {
+    const svc = await this.owned(user, id);
+    const prevCfg = decryptServiceAuthConfig(svc.authConfig);
+
+    if (input.type === 'none') {
+      const updated = await prisma.restService.update({
+        where: { id: svc.id },
+        data: {
+          authType: 'none',
+          authConfig: null,
+          authToken: null,
+          authTokenExpiresAt: null,
+          authStatus: 'idle',
+          authLastError: null,
+          authUpdatedAt: null,
+          authCodeVerifier: null,
+        },
+        include: { endpoints: { select: { enabled: true } } },
+      });
+      return this.serialize(updated);
+    }
+
+    let nextCfg: RestServiceAuthConfig;
+    let invalidateToken = svc.authType !== input.type;
+
+    if (input.type === 'oauth2_client_credentials') {
+      const prev = prevCfg.type === 'oauth2_client_credentials' ? prevCfg : null;
+      const tokenUrl = await this.assertRequiredUrl('tokenUrl', input.tokenUrl);
+      const clientId = input.clientId.trim();
+      if (!clientId) {
+        throw new BadRequestException({ message: 'Informe o Client ID', fields: { clientId: 'Obrigatório' } });
+      }
+      const clientSecret = input.clearClientSecret
+        ? ''
+        : input.clientSecret && input.clientSecret.length > 0
+          ? input.clientSecret
+          : prev?.clientSecret ?? '';
+
+      const built: ClientCredentialsAuthConfig = {
+        type: 'oauth2_client_credentials',
+        tokenUrl,
+        clientId,
+        clientSecret,
+        scope: (input.scope ?? '').trim(),
+        audience: (input.audience ?? '').trim(),
+        clientAuthMethod: input.clientAuthMethod ?? 'body',
+        extraParams: this.sanitizeExtraMap(input.extraParams),
+        tokenPath: (input.tokenPath ?? 'access_token').trim() || 'access_token',
+        expiresInPath: (input.expiresInPath ?? 'expires_in').trim() || 'expires_in',
+        fallbackTtlSec: Math.max(0, Math.min(365 * 86400, Math.round(input.fallbackTtlSec ?? 3600))),
+        headerName: this.sanitizeHeaderName(input.headerName),
+        tokenPrefix: input.tokenPrefix ?? 'Bearer ',
+        refreshMarginSec: Math.max(0, Math.min(3600, Math.round(input.refreshMarginSec ?? 60))),
+        retryOn401: input.retryOn401 ?? true,
+        retryOn403: input.retryOn403 ?? false,
+      };
+      if (
+        prev &&
+        (prev.tokenUrl !== built.tokenUrl ||
+          prev.clientId !== built.clientId ||
+          prev.clientSecret !== built.clientSecret ||
+          prev.scope !== built.scope ||
+          prev.audience !== built.audience ||
+          prev.clientAuthMethod !== built.clientAuthMethod)
+      ) {
+        invalidateToken = true;
+      }
+      nextCfg = built;
+    } else if (input.type === 'oauth2_authorization_code') {
+      const prev = prevCfg.type === 'oauth2_authorization_code' ? prevCfg : null;
+      const authorizationUrl = await this.assertRequiredUrl('authorizationUrl', input.authorizationUrl);
+      const tokenUrl = await this.assertRequiredUrl('tokenUrl', input.tokenUrl);
+      const clientId = input.clientId.trim();
+      if (!clientId) {
+        throw new BadRequestException({ message: 'Informe o Client ID', fields: { clientId: 'Obrigatório' } });
+      }
+      const clientSecret = input.clearClientSecret
+        ? ''
+        : input.clientSecret && input.clientSecret.length > 0
+          ? input.clientSecret
+          : prev?.clientSecret ?? '';
+
+      const built: AuthorizationCodeAuthConfig = {
+        type: 'oauth2_authorization_code',
+        authorizationUrl,
+        tokenUrl,
+        clientId,
+        clientSecret,
+        scopes: (input.scopes ?? '').trim(),
+        usePkce: input.usePkce ?? true,
+        clientAuthMethod: input.clientAuthMethod ?? 'body',
+        extraAuthParams: this.sanitizeExtraMap(input.extraAuthParams),
+        tokenPath: (input.tokenPath ?? 'access_token').trim() || 'access_token',
+        refreshTokenPath: (input.refreshTokenPath ?? 'refresh_token').trim() || 'refresh_token',
+        expiresInPath: (input.expiresInPath ?? 'expires_in').trim() || 'expires_in',
+        fallbackTtlSec: Math.max(0, Math.min(365 * 86400, Math.round(input.fallbackTtlSec ?? 3600))),
+        headerName: this.sanitizeHeaderName(input.headerName),
+        tokenPrefix: input.tokenPrefix ?? 'Bearer ',
+        refreshMarginSec: Math.max(0, Math.min(3600, Math.round(input.refreshMarginSec ?? 60))),
+        retryOn401: input.retryOn401 ?? true,
+        retryOn403: input.retryOn403 ?? false,
+      };
+      if (
+        prev &&
+        (prev.authorizationUrl !== built.authorizationUrl ||
+          prev.tokenUrl !== built.tokenUrl ||
+          prev.clientId !== built.clientId ||
+          prev.scopes !== built.scopes)
+      ) {
+        invalidateToken = true;
+      }
+      nextCfg = built;
+    } else {
+      const prev = prevCfg.type === 'custom_token' ? prevCfg : null;
+      const tokenPath = (input.tokenPath ?? '').trim();
+      if (!tokenPath) {
+        throw new BadRequestException({
+          message: 'Informe o caminho JSON do token',
+          fields: { tokenPath: 'Ex.: access_token ou data.token' },
+        });
+      }
+
+      let authEndpointId: string | undefined;
+      let tokenUrl: string | undefined;
+      if (input.source === 'endpoint') {
+        if (!input.authEndpointId) {
+          throw new BadRequestException({
+            message: 'Selecione o endpoint de autenticação',
+            fields: { authEndpointId: 'Obrigatório' },
+          });
+        }
+        const ep = await prisma.restEndpoint.findFirst({
+          where: { id: input.authEndpointId, userId: user.id },
+          select: { id: true },
+        });
+        if (!ep) {
+          throw new BadRequestException({
+            message: 'Endpoint de autenticação não encontrado',
+            fields: { authEndpointId: 'Selecione um endpoint válido da sua conta' },
+          });
+        }
+        authEndpointId = ep.id;
+      } else {
+        tokenUrl = await this.assertRequiredUrl('tokenUrl', input.tokenUrl);
+      }
+
+      // Preservar valores de cabeçalhos secretos quando não reenviados na edição
+      const prevHeadersByName = new Map((prev?.headers ?? []).map((h) => [h.name.toLowerCase(), h]));
+      const mergedHeaders = (input.headers ?? [])
+        .map((h) => {
+          const name = h.name.trim();
+          if (!name) return null;
+          if (!HEADER_NAME_RE.test(name)) {
+            throw new BadRequestException({ message: `Nome de cabeçalho inválido: ${name}` });
+          }
+          const secret = h.secret ?? true;
+          const rawVal = h.value ?? '';
+          const value = rawVal.length > 0 ? rawVal : secret ? (prevHeadersByName.get(name.toLowerCase())?.value ?? '') : '';
+          return { name, value, secret };
+        })
+        .filter((h): h is { name: string; value: string; secret: boolean } => Boolean(h));
+
+      const body =
+        input.body !== undefined && input.body.length > 0
+          ? input.body
+          : input.keepBody
+            ? (prev?.body ?? '')
+            : (input.body ?? '');
+
+      const requestBody =
+        input.requestBody !== undefined && input.requestBody.length > 0
+          ? input.requestBody
+          : input.keepRequestBody
+            ? (prev?.requestBody ?? '')
+            : (input.requestBody ?? '');
+
+      const built: CustomTokenAuthConfig = {
+        type: 'custom_token',
+        source: input.source,
+        authEndpointId,
+        requestBody,
+        tokenUrl,
+        method: input.method ?? 'POST',
+        headers: mergedHeaders,
+        bodyFormat: input.bodyFormat ?? 'json',
+        body,
+        tokenPath,
+        expiresInPath: (input.expiresInPath ?? '').trim(),
+        expiresAtPath: (input.expiresAtPath ?? '').trim(),
+        fallbackTtlSec: Math.max(0, Math.min(365 * 86400, Math.round(input.fallbackTtlSec ?? 3600))),
+        headerName: this.sanitizeHeaderName(input.headerName),
+        tokenPrefix: input.tokenPrefix ?? 'Bearer ',
+        refreshMarginSec: Math.max(0, Math.min(3600, Math.round(input.refreshMarginSec ?? 60))),
+        retryOn401: input.retryOn401 ?? true,
+        retryOn403: input.retryOn403 ?? false,
+      };
+      if (
+        prev &&
+        (prev.source !== built.source ||
+          prev.authEndpointId !== built.authEndpointId ||
+          prev.tokenUrl !== built.tokenUrl ||
+          prev.tokenPath !== built.tokenPath ||
+          prev.body !== built.body ||
+          prev.requestBody !== built.requestBody)
+      ) {
+        invalidateToken = true;
+      }
+      nextCfg = built;
+    }
+
+    const nextStatus =
+      invalidateToken || !svc.authToken
+        ? input.type === 'oauth2_authorization_code'
+          ? 'needs_auth'
+          : 'idle'
+        : svc.authStatus;
+
+    const updated = await prisma.restService.update({
+      where: { id: svc.id },
+      data: {
+        authType: input.type as RestServiceAuthType,
+        authConfig: encryptServiceAuthConfig(nextCfg),
+        ...(invalidateToken ? { authToken: null, authTokenExpiresAt: null, authCodeVerifier: null } : {}),
+        authStatus: nextStatus,
+        authLastError: null,
+      },
+      include: { endpoints: { select: { enabled: true } } },
+    });
+    return this.serialize(updated);
+  }
+
+  async refreshAuth(user: User, id: string) {
+    const svc = await this.owned(user, id);
+    try {
+      const { durationMs } = await refreshServiceAuthToken(svc.id, user.id);
+      const reloaded = await this.owned(user, id);
+      return { service: this.serialize(reloaded), durationMs };
+    } catch (err) {
+      if (err instanceof RestServiceAuthError) {
+        throw new BadRequestException({ message: err.message, code: err.code });
+      }
+      throw new BadRequestException({ message: 'Não foi possível renovar o token do serviço.', code: 'AUTH_REFRESH_FAILED' });
+    }
+  }
+
+  async startOAuth(user: User, id: string) {
+    const svc = await this.owned(user, id);
+    try {
+      return await startServiceOAuthAuthorization(svc.id, user.id);
+    } catch (err) {
+      if (err instanceof RestServiceAuthError) {
+        throw new BadRequestException({ message: err.message, code: err.code });
+      }
+      throw new BadRequestException({ message: 'Não foi possível iniciar o fluxo OAuth.', code: 'OAUTH_START_FAILED' });
+    }
+  }
+
+  async disconnectAuth(user: User, id: string) {
+    const svc = await this.owned(user, id);
+    const updated = await prisma.restService.update({
+      where: { id: svc.id },
+      data: {
+        authToken: null,
+        authTokenExpiresAt: null,
+        authCodeVerifier: null,
+        authLastError: null,
+        authStatus: svc.authType === 'oauth2_authorization_code' ? 'needs_auth' : 'idle',
+      },
+      include: { endpoints: { select: { enabled: true } } },
+    });
+    return this.serialize(updated);
+  }
+
+  async handleOAuthCallback(state: string, code: string) {
+    return completeServiceOAuthCallback(state, code);
+  }
+
   async remove(user: User, id: string, deleteEndpoints = false) {
-    await this.owned(user, id);
+    const svc = await this.owned(user, id);
     if (deleteEndpoints) {
       await prisma.$transaction([
-        prisma.restEndpoint.deleteMany({ where: { userId: user.id, serviceId: id } }),
-        prisma.restService.delete({ where: { id } }),
+        prisma.restEndpoint.deleteMany({ where: { userId: user.id, serviceId: svc.id } }),
+        prisma.restService.delete({ where: { id: svc.id } }),
       ]);
     } else {
-      await prisma.restService.delete({ where: { id } });
+      await prisma.restService.delete({ where: { id: svc.id } });
     }
     await refreshUserBuiltinInstallations(user.id).catch(() => undefined);
   }

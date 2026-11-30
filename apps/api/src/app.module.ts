@@ -21,7 +21,7 @@ import { StoredValuesController } from './stored-values/stored-values.controller
 import { RestEndpointsService } from './rest-endpoints/rest-endpoints.service';
 import { RestImportController } from './rest-endpoints/rest-import.controller';
 import { RestImportService } from './rest-endpoints/rest-import.service';
-import { RestServicesController } from './rest-services/rest-services.controller';
+import { RestServiceOAuthCallbackController, RestServicesController } from './rest-services/rest-services.controller';
 import { RestServicesService } from './rest-services/rest-services.service';
 
 @Module({
@@ -37,6 +37,7 @@ import { RestServicesService } from './rest-services/rest-services.service';
     LogsController,
     ConsentController,
     AdminController,
+    RestServiceOAuthCallbackController,
     RestServicesController,
     RestImportController,
     RestEndpointsController,

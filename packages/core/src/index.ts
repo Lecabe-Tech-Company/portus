@@ -8,6 +8,7 @@ export * from './upstream-oauth';
 export * from './oauth-as';
 export * from './tokens';
 export * from './rest';
+export * from './rest-service-auth';
 export * from './openapi-import';
 export * from './api-discovery';
 export {

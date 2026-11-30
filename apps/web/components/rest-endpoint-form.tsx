@@ -195,6 +195,7 @@ export function RestEndpointForm({
   const [slug, setSlug] = useState(initial?.slug ?? '');
   const [slugTouched, setSlugTouched] = useState(editing);
   const [serviceId, setServiceId] = useState<string>(initial?.serviceId ?? defaultServiceId ?? '');
+  const [useServiceAuth, setUseServiceAuth] = useState<boolean>(initial?.useServiceAuth ?? true);
   const [description, setDescription] = useState(initial?.description ?? '');
   const [method, setMethod] = useState<HttpMethod>(initial?.method ?? 'GET');
   const [url, setUrl] = useState(initial?.url ?? '');
@@ -286,6 +287,7 @@ export function RestEndpointForm({
       slug,
       description,
       serviceId: serviceId || null,
+      useServiceAuth,
       method,
       url,
       timeoutMs: Math.min(Math.max(Number(timeoutMs) || 30000, 1000), 60000),
@@ -318,6 +320,16 @@ export function RestEndpointForm({
     }
     setSaving(false);
   }
+
+  const selectedService = useMemo(
+    () => (servicesApi.data ?? []).find((s) => s.id === serviceId) ?? null,
+    [servicesApi.data, serviceId],
+  );
+  const isOwnServiceAuthEndpoint = Boolean(
+    initial?.id &&
+      selectedService?.auth?.type === 'custom_token' &&
+      (selectedService.auth.config as Record<string, unknown> | null)?.authEndpointId === initial.id,
+  );
 
   return (
     <>
@@ -371,6 +383,30 @@ export function RestEndpointForm({
               </Button>
             </div>
           </FormField>
+
+          {serviceId && (
+            <div className="flex flex-wrap items-center justify-between gap-2 rounded-[var(--radius-control)] border border-[var(--border)] bg-[var(--surface-footer)] px-3 py-2 text-[12.5px]">
+              {isOwnServiceAuthEndpoint ? (
+                <span className="text-[var(--muted)]">
+                  Este endpoint está configurado como o <strong className="text-[var(--title)]">gerador de token</strong> do serviço (não herda o token para evitar loop).
+                </span>
+              ) : (
+                <>
+                  <label className="flex cursor-pointer items-center gap-2 text-[var(--title)]">
+                    <Checkbox checked={useServiceAuth} onCheckedChange={(v) => setUseServiceAuth(Boolean(v))} />
+                    <span>Herdar autenticação gerenciada do serviço</span>
+                  </label>
+                  {selectedService?.auth && selectedService.auth.type !== 'none' ? (
+                    <Badge variant={selectedService.auth.status === 'active' ? 'positive' : 'outline'}>
+                      {selectedService.auth.headerName}: {selectedService.auth.type === 'custom_token' ? 'Token gerenciado' : 'OAuth 2.0'}
+                    </Badge>
+                  ) : (
+                    <span className="text-[11.5px] text-[var(--muted)]">Nenhuma auth configurada neste serviço</span>
+                  )}
+                </>
+              )}
+            </div>
+          )}
 
           <div className="grid gap-4 sm:grid-cols-[140px_1fr]">
             <FormField id="ep-method" label="Método HTTP" required error={errors.method}>
