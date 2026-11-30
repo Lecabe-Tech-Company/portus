@@ -38,6 +38,7 @@ model User {
   templates     Template[]     @relation("TemplateAuthor")
   reviewed      Template[]     @relation("TemplateReviewer")
   restEndpoints RestEndpoint[]
+  storedValues  StoredValue[]
   accountTokenTotal AccountTokenTotal?
 }
 
@@ -324,7 +325,10 @@ model RestEndpoint {
   createdAt    DateTime   @default(now())
   updatedAt    DateTime   @updatedAt
 
+  storedValueRefs RestEndpointStoredValueRef[]
+
   @@unique([userId, slug])
+  @@unique([userId, id])
   @@index([userId, enabled])
 }
 
@@ -334,4 +338,47 @@ model AccountTokenTotal {
   user         User   @relation(fields: [userId], references: [id], onDelete: Cascade)
   inputTokens  BigInt @default(0)
   outputTokens BigInt @default(0)
+}
+
+enum StoredValueKind {
+  secret
+  variable
+}
+
+/// Valores reutilizáveis privados da conta. CHECKs e trigger adicionais na migration E2-01.
+model StoredValue {
+  id             String          @id @default(uuid())
+  userId         String
+  user           User            @relation(fields: [userId], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  name           String          @db.VarChar(64)
+  kind           StoredValueKind
+  description    String          @default("") @db.VarChar(500)
+  /// Exclusivo para secret; envelope AES-256-GCM v1. Nunca expor por DTO.
+  ciphertext     String?
+  /// Exclusivo para variable não confidencial.
+  value          String?
+  /// Apenas secret: origens HTTPS exatas, canonicalizadas pelo core.
+  allowedOrigins String[]        @default([])
+  revision       Int             @default(1)
+  createdAt      DateTime        @default(now())
+  updatedAt      DateTime        @updatedAt
+
+  endpointRefs   RestEndpointStoredValueRef[]
+
+  @@unique([userId, name])
+  @@unique([userId, id])
+  @@index([userId, kind])
+}
+
+/// Dependência deduplicada por endpoint/valor. AST e posições serão persistidas em E3.
+model RestEndpointStoredValueRef {
+  userId        String
+  endpointId    String
+  storedValueId String
+  endpoint      RestEndpoint @relation(fields: [userId, endpointId], references: [userId, id], onDelete: Cascade, onUpdate: NoAction, map: "RestEndpointStoredValueRef_endpoint_fkey")
+  storedValue   StoredValue  @relation(fields: [userId, storedValueId], references: [userId, id], onDelete: NoAction, onUpdate: NoAction, map: "RestEndpointStoredValueRef_value_fkey")
+  createdAt     DateTime     @default(now())
+
+  @@id([userId, endpointId, storedValueId])
+  @@index([userId, storedValueId])
 }

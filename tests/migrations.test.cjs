@@ -15,6 +15,7 @@ const root = path.resolve(__dirname, '..');
 const source = path.join(root, 'packages/core/prisma');
 const latest = '20261130024000_account_token_total';
 const policyMigration = '20261130033000_rest_response_policy';
+const storedValuesMigration = '20261130040000_stored_values';
 const previous = ['20261127041227_init', '20261127210000_call_tokens', '20261130000000_rest_endpoints'];
 
 test('B17/T59 migration of populated legacy schema and repeat deploy', { timeout: 120000 }, async () => {
@@ -52,7 +53,18 @@ test('B17/T59 migration of populated legacy schema and repeat deploy', { timeout
     deploy();
     assert.equal((await db.restEndpoint.findUniqueOrThrow({ where: { userId_slug: { userId: user.id, slug: 'legacy' } } })).responsePolicy, 'metadata_only');
     assert.equal((await db.restEndpoint.findUniqueOrThrow({ where: { userId_slug: { userId: user.id, slug: 'legacy' } } })).headers, 'fixture-ciphertext-placeholder');
+    copy(storedValuesMigration);
     deploy();
+    assert.equal(await db.storedValue.count(), 0);
+    assert.equal(await db.restEndpointStoredValueRef.count(), 0);
+    const legacy = await db.restEndpoint.findUniqueOrThrow({ where: { userId_slug: { userId: user.id, slug: 'legacy' } } });
+    assert.equal(legacy.headers, 'fixture-ciphertext-placeholder');
+    assert.equal(legacy.responsePolicy, 'metadata_only');
+    const created = await db.storedValue.create({ data: { userId: user.id, name: 'AFTER_UPGRADE', kind: 'variable', value: 'fixture' } });
+    await db.restEndpointStoredValueRef.create({ data: { userId: user.id, endpointId: legacy.id, storedValueId: created.id } });
+    deploy();
+    assert.equal(await db.storedValue.count(), 1);
+    assert.equal(await db.restEndpointStoredValueRef.count(), 1);
     total = await db.accountTokenTotal.findUniqueOrThrow({ where: { userId: user.id } });
     assert.equal(total.inputTokens, 3n);
     assert.equal(total.outputTokens, 2n);
