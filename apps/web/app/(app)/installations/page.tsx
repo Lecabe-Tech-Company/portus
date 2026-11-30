@@ -4,6 +4,7 @@ import Link from 'next/link';
 import { useEffect, useMemo, useState } from 'react';
 import {
   Check,
+  Clock,
   Download,
   ImagePlus,
   Plug,
@@ -11,6 +12,7 @@ import {
   Search,
   Trash2,
   Upload,
+  Wrench,
 } from 'lucide-react';
 import { toast } from 'react-toastify';
 import { ConnectorLogo, TemplateLogoDialog } from '@/components/connector-logo';
@@ -24,11 +26,11 @@ import {
 import { TemplateDialog } from '@/components/template-form';
 import { Badge, StatusBadge } from '@/components/ui/badge';
 import { Button, IconButton } from '@/components/ui/button';
+import { Card, CardFooter } from '@/components/ui/card';
 import { confirmAction } from '@/components/ui/confirm-dialog';
-import { DataTableSection, usePagination } from '@/components/ui/data-table';
+import { DataTablePagination, usePagination } from '@/components/ui/data-table';
 import { Input } from '@/components/ui/input';
 import { Skeleton } from '@/components/ui/skeleton';
-import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { api, errorMessage } from '@/lib/api';
 import { useMe } from '@/lib/auth';
@@ -38,6 +40,7 @@ import { cn } from '@/lib/utils';
 
 type TabKey = 'all' | 'installed' | 'available' | 'mine';
 
+const MOSAIC_PAGE_SIZE = 12;
 const STATUS_FILTERS: (InstallationStatus | 'all')[] = ['all', 'ok', 'error', 'needs_auth', 'pending', 'disabled'];
 const REVIEW_STATUS = {
   pending: ['warning', 'Em revisão'],
@@ -50,6 +53,16 @@ const selectCls =
 
 function installedOf(installs: InstallationSummary[] | null | undefined, t: Template) {
   return installs?.find((i) => i.template && (i.template.id === t.id || i.template.slug === t.slug)) ?? null;
+}
+
+function MosaicSkeleton() {
+  return (
+    <div className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-3">
+      {Array.from({ length: 6 }).map((_, idx) => (
+        <Skeleton key={idx} className="h-52 w-full rounded-[var(--radius-card)]" />
+      ))}
+    </div>
+  );
 }
 
 export default function ConnectorsPage() {
@@ -142,14 +155,17 @@ export default function ConnectorsPage() {
   }, [installedList, statusFilter, q]);
 
   const catalogPager = usePagination(filteredCatalog, {
+    pageSize: MOSAIC_PAGE_SIZE,
     resetKey: `${tab}|${kind}|${q}`,
     itemLabel: 'conectores',
   });
   const installedPager = usePagination(filteredInstalled, {
+    pageSize: MOSAIC_PAGE_SIZE,
     resetKey: `${statusFilter}|${q}`,
     itemLabel: 'conectores',
   });
   const minePager = usePagination(mine.data ?? [], {
+    pageSize: MOSAIC_PAGE_SIZE,
     itemLabel: 'publicações',
   });
 
@@ -230,7 +246,7 @@ export default function ConnectorsPage() {
         {/* Catálogo completo e Não instalados */}
         {(tab === 'all' || tab === 'available') && (
           <TabsContent value={tab}>
-            {loading && <Skeleton className="h-72 w-full" />}
+            {loading && <MosaicSkeleton />}
             {!loading && !filteredCatalog.length && (
               <EmptyState
                 icon={Plug}
@@ -260,114 +276,122 @@ export default function ConnectorsPage() {
               />
             )}
             {!loading && filteredCatalog.length > 0 && (
-              <DataTableSection pagination={catalogPager.pagination}>
-                <Table>
-                  <TableHeader>
-                    <TableRow>
-                      <TableHead>Conector</TableHead>
-                      <TableHead>Descrição</TableHead>
-                      <TableHead>Tipo</TableHead>
-                      <TableHead className="text-right">Instalações</TableHead>
-                      <TableHead className="text-right">Ação</TableHead>
-                    </TableRow>
-                  </TableHeader>
-                  <TableBody>
-                    {catalogPager.pageItems.map(({ t, installed }) => {
-                      const builtin = t.transport === 'builtin';
-                      const required = t.configSchema.filter((c) => c.required).length;
-                      return (
-                        <TableRow key={t.id}>
-                          <TableCell className="min-w-[220px]">
-                            <div className="flex items-center gap-3">
-                              <ConnectorLogo logoUrl={t.logoUrl} name={t.name} transport={t.transport} />
-                              <div className="min-w-0">
-                                <div className="flex flex-wrap items-center gap-1.5">
-                                  <span className="font-semibold text-[var(--title)]">{t.name}</span>
-                                  {installed && (
-                                    <Badge variant="positive" className="gap-1">
-                                      <Check className="h-3 w-3" aria-hidden="true" strokeWidth={2.5} /> Instalado
-                                    </Badge>
-                                  )}
-                                  {t.visibility === 'private' && <Badge variant="neutral">Privado</Badge>}
-                                </div>
-                                <p className="code-block truncate text-[11.5px] text-[var(--muted)]">
-                                  {builtin ? 'nativo · APIs REST via Plugway' : (t.packageRef ?? t.url)}
-                                </p>
+              <section className="space-y-4">
+                <div className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-3">
+                  {catalogPager.pageItems.map(({ t, installed }) => {
+                    const builtin = t.transport === 'builtin';
+                    const required = t.configSchema.filter((c) => c.required).length;
+                    return (
+                      <Card
+                        key={t.id}
+                        className="flex h-full flex-col justify-between transition-colors hover:border-[var(--border-strong)]"
+                      >
+                        <div className="flex flex-1 flex-col p-5 pb-4">
+                          <div className="flex items-start gap-3.5">
+                            <ConnectorLogo
+                              logoUrl={t.logoUrl}
+                              name={t.name}
+                              transport={t.transport}
+                              size="lg"
+                            />
+                            <div className="min-w-0 flex-1">
+                              <div className="flex items-start justify-between gap-2">
+                                <h3 className="truncate text-[15px] font-semibold leading-5 text-[var(--title)]">
+                                  {t.name}
+                                </h3>
+                                {installed && (
+                                  <Badge variant="positive" className="shrink-0 gap-1">
+                                    <Check className="h-3 w-3" aria-hidden="true" strokeWidth={2.5} /> Instalado
+                                  </Badge>
+                                )}
                               </div>
+                              <p
+                                className="code-block mt-1 truncate text-[11.5px] text-[var(--muted)]"
+                                title={builtin ? 'nativo · APIs REST via Plugway' : (t.packageRef ?? t.url ?? undefined)}
+                              >
+                                {builtin ? 'nativo · APIs REST via Plugway' : (t.packageRef ?? t.url)}
+                              </p>
                             </div>
-                          </TableCell>
-                          <TableCell className="max-w-md">
-                            <p className="line-clamp-2 text-[12.5px] leading-5 text-[var(--muted)]">
-                              {t.description || 'Sem descrição.'}
-                            </p>
-                          </TableCell>
-                          <TableCell className="whitespace-nowrap">
-                            <div className="flex flex-wrap items-center gap-1.5">
-                              <Badge variant={builtin ? 'info' : 'outline'}>{TRANSPORT_LABEL[t.transport]}</Badge>
-                              {t.upstreamAuth === 'oauth' && <Badge variant="golden">OAuth</Badge>}
-                              {required > 0 && (
-                                <Badge variant="warning">
-                                  {required} campo{required > 1 ? 's' : ''}
-                                </Badge>
-                              )}
-                            </div>
-                          </TableCell>
-                          <TableCell className="tabular whitespace-nowrap text-right text-[12.5px] text-[var(--muted)]">
-                            <span className="inline-flex items-center gap-1">
+                          </div>
+
+                          <p className="mt-3.5 line-clamp-2 min-h-[2.5rem] text-[13px] leading-5 text-[var(--muted)]">
+                            {t.description || 'Sem descrição.'}
+                          </p>
+
+                          <div className="mt-3.5 flex flex-wrap items-center gap-1.5">
+                            <Badge variant={builtin ? 'info' : 'outline'}>{TRANSPORT_LABEL[t.transport]}</Badge>
+                            {t.upstreamAuth === 'oauth' && <Badge variant="golden">OAuth</Badge>}
+                            {t.visibility === 'private' && <Badge variant="neutral">Privado</Badge>}
+                            {required > 0 && (
+                              <Badge variant="warning">
+                                {required} campo{required > 1 ? 's' : ''}
+                              </Badge>
+                            )}
+                          </div>
+                        </div>
+
+                        <CardFooter className="justify-between gap-2 px-5 py-3">
+                          <div className="flex items-center gap-1.5">
+                            <span
+                              className="tabular inline-flex items-center gap-1 text-[12px] text-[var(--muted)]"
+                              title="Total de instalações"
+                            >
                               <Download className="h-3.5 w-3.5" aria-hidden="true" /> {t.installCount}
                             </span>
-                          </TableCell>
-                          <TableCell className="whitespace-nowrap text-right">
-                            <div className="inline-flex items-center justify-end gap-1.5">
-                              {installed ? (
-                                <>
-                                  <Button asChild size="sm" variant="ghost">
-                                    <Link
-                                      href={`/installations/new?template=${t.id}`}
-                                      title="Instalar uma nova instância com outra configuração"
-                                    >
-                                      Outra
-                                    </Link>
-                                  </Button>
-                                  <Button asChild size="sm" variant="outline">
-                                    <Link href={`/installations/${installed.id}`}>Abrir</Link>
-                                  </Button>
-                                </>
-                              ) : (
-                                <Button asChild size="sm">
-                                  <Link href={`/installations/new?template=${t.id}`}>Instalar</Link>
+                            {canManageTemplate && (
+                              <IconButton
+                                size="sm"
+                                aria-label={`Alterar logo de ${t.name}`}
+                                title="Alterar logo no catálogo"
+                                className="text-[var(--muted)] hover:bg-[var(--surface-muted)] hover:text-[var(--title)]"
+                                onClick={() => setLogoDialog(t)}
+                              >
+                                <ImagePlus aria-hidden="true" />
+                              </IconButton>
+                            )}
+                            {canManageTemplate && !builtin && (
+                              <IconButton
+                                size="sm"
+                                aria-label={`Excluir ${t.name}`}
+                                title="Excluir do catálogo"
+                                className="text-[var(--muted)] hover:bg-[var(--danger-soft)] hover:text-[var(--danger)]"
+                                loading={deletingId === t.id}
+                                onClick={() => removeTemplate(t)}
+                              >
+                                <Trash2 aria-hidden="true" />
+                              </IconButton>
+                            )}
+                          </div>
+
+                          <div className="flex items-center gap-1.5">
+                            {installed ? (
+                              <>
+                                <Button asChild size="sm" variant="ghost">
+                                  <Link
+                                    href={`/installations/new?template=${t.id}`}
+                                    title="Instalar uma nova instância com outra configuração"
+                                  >
+                                    Outra
+                                  </Link>
                                 </Button>
-                              )}
-                              {canManageTemplate && (
-                                <IconButton
-                                  size="sm"
-                                  aria-label={`Alterar logo de ${t.name}`}
-                                  title="Alterar logo no catálogo"
-                                  className="text-[var(--muted)] hover:bg-[var(--surface-muted)] hover:text-[var(--title)]"
-                                  onClick={() => setLogoDialog(t)}
-                                >
-                                  <ImagePlus aria-hidden="true" />
-                                </IconButton>
-                              )}
-                              {canManageTemplate && !builtin && (
-                                <IconButton
-                                  size="sm"
-                                  aria-label={`Excluir ${t.name}`}
-                                  className="text-[var(--muted)] hover:bg-[var(--danger-soft)] hover:text-[var(--danger)]"
-                                  loading={deletingId === t.id}
-                                  onClick={() => removeTemplate(t)}
-                                >
-                                  <Trash2 aria-hidden="true" />
-                                </IconButton>
-                              )}
-                            </div>
-                          </TableCell>
-                        </TableRow>
-                      );
-                    })}
-                  </TableBody>
-                </Table>
-              </DataTableSection>
+                                <Button asChild size="sm" variant="outline">
+                                  <Link href={`/installations/${installed.id}`}>Abrir</Link>
+                                </Button>
+                              </>
+                            ) : (
+                              <Button asChild size="sm">
+                                <Link href={`/installations/new?template=${t.id}`}>Instalar</Link>
+                              </Button>
+                            )}
+                          </div>
+                        </CardFooter>
+                      </Card>
+                    );
+                  })}
+                </div>
+
+                <DataTablePagination {...catalogPager.pagination} />
+              </section>
             )}
           </TabsContent>
         )}
@@ -397,7 +421,7 @@ export default function ConnectorsPage() {
             </div>
           )}
 
-          {loading && <Skeleton className="h-64 w-full" />}
+          {loading && <MosaicSkeleton />}
           {!loading && !installedList.length && (
             <EmptyState
               icon={Plug}
@@ -423,128 +447,152 @@ export default function ConnectorsPage() {
           )}
 
           {!loading && filteredInstalled.length > 0 && (
-            <DataTableSection pagination={installedPager.pagination}>
-              <Table>
-                <TableHeader>
-                  <TableRow>
-                    <TableHead>Conector</TableHead>
-                    <TableHead>Origem</TableHead>
-                    <TableHead>Status</TableHead>
-                    <TableHead className="text-right">Ferramentas</TableHead>
-                    <TableHead className="text-right">Atualizado</TableHead>
-                    <TableHead className="text-right">Ação</TableHead>
-                  </TableRow>
-                </TableHeader>
-                <TableBody>
-                  {installedPager.pageItems.map((i) => {
-                    const failing = Boolean(i.lastError) && i.status !== 'ok';
-                    return (
-                      <TableRow key={i.id}>
-                        <TableCell>
+            <section className="space-y-4">
+              <div className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-3">
+                {installedPager.pageItems.map((i) => {
+                  const failing = Boolean(i.lastError) && i.status !== 'ok';
+                  const builtin = i.transport === 'builtin';
+                  return (
+                    <Card
+                      key={i.id}
+                      className="flex h-full flex-col justify-between transition-colors hover:border-[var(--border-strong)]"
+                    >
+                      <div className="flex flex-1 flex-col p-5 pb-4">
+                        <div className="flex items-start gap-3.5">
                           <Link
                             href={`/installations/${i.id}`}
-                            className="group flex items-center gap-3 focus-visible:outline-none"
+                            className="shrink-0 focus-visible:outline-none"
+                            tabIndex={-1}
                           >
                             <ConnectorLogo
                               logoUrl={i.logoUrl ?? i.template?.logoUrl}
                               name={i.name}
                               transport={i.transport}
+                              size="lg"
                             />
-                            <div className="min-w-0">
-                              <span className="block truncate font-semibold text-[var(--title)] group-hover:underline">
-                                {i.name}
-                              </span>
-                              <span className="code-block block truncate text-[11.5px] text-[var(--muted)]">
-                                {i.slug}
-                              </span>
-                            </div>
                           </Link>
-                        </TableCell>
-                        <TableCell className="max-w-sm">
+                          <div className="min-w-0 flex-1">
+                            <div className="flex items-start justify-between gap-2">
+                              <Link
+                                href={`/installations/${i.id}`}
+                                className="truncate text-[15px] font-semibold leading-5 text-[var(--title)] hover:underline"
+                              >
+                                {i.name}
+                              </Link>
+                              <div className="shrink-0">
+                                <InstallationStatusBadge status={i.status} />
+                              </div>
+                            </div>
+                            <p className="code-block mt-1 truncate text-[11.5px] text-[var(--muted)]">{i.slug}</p>
+                          </div>
+                        </div>
+
+                        <div className="mt-3.5 min-h-[2.5rem]">
                           {failing ? (
-                            <p className="line-clamp-1 text-[12px] text-[var(--danger)]" title={i.lastError ?? undefined}>
+                            <p
+                              className="line-clamp-2 text-[12.5px] leading-5 text-[var(--danger)]"
+                              title={i.lastError ?? undefined}
+                            >
                               {i.lastError}
                             </p>
                           ) : (
-                            <p className="code-block truncate text-[12px] text-[var(--muted)]">
-                              {i.transport === 'builtin'
-                                ? 'Nativo Plugway · APIs REST'
-                                : (i.template?.packageRef ?? i.url)}
+                            <p
+                              className="code-block truncate text-[12px] leading-5 text-[var(--muted)]"
+                              title={builtin ? 'Nativo Plugway · APIs REST' : (i.template?.packageRef ?? i.url ?? undefined)}
+                            >
+                              {builtin ? 'Nativo Plugway · APIs REST' : (i.template?.packageRef ?? i.url)}
                             </p>
                           )}
-                        </TableCell>
-                        <TableCell className="whitespace-nowrap">
-                          <InstallationStatusBadge status={i.status} />
-                        </TableCell>
-                        <TableCell className="tabular whitespace-nowrap text-right font-medium text-[var(--title)]">
-                          {i.toolCount}
-                        </TableCell>
-                        <TableCell className="whitespace-nowrap text-right text-[12px] text-[var(--muted)]">
-                          {relativeTime(i.toolsRefreshedAt)}
-                        </TableCell>
-                        <TableCell className="whitespace-nowrap text-right">
-                          <Button asChild size="sm" variant="outline">
-                            <Link href={`/installations/${i.id}`}>Abrir</Link>
-                          </Button>
-                        </TableCell>
-                      </TableRow>
-                    );
-                  })}
-                </TableBody>
-              </Table>
-            </DataTableSection>
+                        </div>
+
+                        <div className="mt-3 flex flex-wrap items-center gap-x-4 gap-y-1 text-[12px] text-[var(--muted)]">
+                          <span className="inline-flex items-center gap-1.5">
+                            <Wrench className="h-3.5 w-3.5" aria-hidden="true" />
+                            <strong className="tabular font-medium text-[var(--title)]">{i.toolCount}</strong>{' '}
+                            {i.toolCount === 1 ? 'ferramenta' : 'ferramentas'}
+                          </span>
+                          <span className="inline-flex items-center gap-1.5">
+                            <Clock className="h-3.5 w-3.5" aria-hidden="true" />
+                            {relativeTime(i.toolsRefreshedAt)}
+                          </span>
+                        </div>
+                      </div>
+
+                      <CardFooter className="justify-between gap-2 px-5 py-3">
+                        <Badge variant={builtin ? 'info' : 'outline'}>{TRANSPORT_LABEL[i.transport]}</Badge>
+                        <Button asChild size="sm" variant="outline">
+                          <Link href={`/installations/${i.id}`}>Abrir</Link>
+                        </Button>
+                      </CardFooter>
+                    </Card>
+                  );
+                })}
+              </div>
+
+              <DataTablePagination {...installedPager.pagination} />
+            </section>
           )}
         </TabsContent>
 
         {/* Minhas publicações no catálogo */}
         <TabsContent value="mine">
           {mine.data && mine.data.length > 0 && (
-            <DataTableSection pagination={minePager.pagination}>
-              <Table>
-                <TableHeader>
-                  <TableRow>
-                    <TableHead>Conector enviado</TableHead>
-                    <TableHead>Status</TableHead>
-                    <TableHead>Enviado em</TableHead>
-                    <TableHead className="text-right">Ação</TableHead>
-                  </TableRow>
-                </TableHeader>
-                <TableBody>
-                  {minePager.pageItems.map((t) => {
-                    const [tone, label] = REVIEW_STATUS[t.status];
-                    return (
-                      <TableRow key={t.id}>
-                        <TableCell>
-                          <div className="flex items-center gap-3">
-                            <ConnectorLogo logoUrl={t.logoUrl} name={t.name} transport={t.transport} />
-                            <div className="min-w-0">
-                              <p className="font-medium text-[var(--title)]">{t.name}</p>
-                              <p className="code-block truncate text-[11.5px] text-[var(--muted)]">
-                                {t.packageRef ?? t.url}
-                              </p>
-                              {t.reviewNote && (
-                                <p className="mt-1 text-[12px] text-[var(--muted)]">Nota: {t.reviewNote}</p>
-                              )}
+            <section className="space-y-4">
+              <div className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-3">
+                {minePager.pageItems.map((t) => {
+                  const [tone, label] = REVIEW_STATUS[t.status];
+                  return (
+                    <Card
+                      key={t.id}
+                      className="flex h-full flex-col justify-between transition-colors hover:border-[var(--border-strong)]"
+                    >
+                      <div className="flex flex-1 flex-col p-5 pb-4">
+                        <div className="flex items-start gap-3.5">
+                          <ConnectorLogo
+                            logoUrl={t.logoUrl}
+                            name={t.name}
+                            transport={t.transport}
+                            size="lg"
+                          />
+                          <div className="min-w-0 flex-1">
+                            <div className="flex items-start justify-between gap-2">
+                              <h3 className="truncate text-[15px] font-semibold leading-5 text-[var(--title)]">
+                                {t.name}
+                              </h3>
+                              <div className="shrink-0">
+                                <StatusBadge tone={tone} label={label} />
+                              </div>
                             </div>
+                            <p className="code-block mt-1 truncate text-[11.5px] text-[var(--muted)]">
+                              {t.packageRef ?? t.url}
+                            </p>
                           </div>
-                        </TableCell>
-                        <TableCell className="whitespace-nowrap">
-                          <StatusBadge tone={tone} label={label} />
-                        </TableCell>
-                        <TableCell className="whitespace-nowrap text-[12.5px] text-[var(--muted)]">
-                          {formatDate(t.createdAt)}
-                        </TableCell>
-                        <TableCell className="whitespace-nowrap text-right">
-                          <Button size="sm" variant="outline" onClick={() => setDialog({ base: t })}>
-                            Nova versão
-                          </Button>
-                        </TableCell>
-                      </TableRow>
-                    );
-                  })}
-                </TableBody>
-              </Table>
-            </DataTableSection>
+                        </div>
+
+                        {t.reviewNote ? (
+                          <p className="mt-3.5 line-clamp-2 text-[12.5px] leading-5 text-[var(--muted)]">
+                            Nota: {t.reviewNote}
+                          </p>
+                        ) : (
+                          <p className="mt-3.5 line-clamp-2 text-[12.5px] leading-5 text-[var(--muted)]">
+                            {t.description || 'Sem descrição.'}
+                          </p>
+                        )}
+                      </div>
+
+                      <CardFooter className="justify-between gap-2 px-5 py-3">
+                        <span className="text-[12px] text-[var(--muted)]">Enviado em {formatDate(t.createdAt)}</span>
+                        <Button size="sm" variant="outline" onClick={() => setDialog({ base: t })}>
+                          Nova versão
+                        </Button>
+                      </CardFooter>
+                    </Card>
+                  );
+                })}
+              </div>
+
+              <DataTablePagination {...minePager.pagination} />
+            </section>
           )}
         </TabsContent>
       </Tabs>
