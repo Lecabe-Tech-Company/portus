@@ -336,16 +336,24 @@ export default function ImportApiPage() {
     setImportJob(data);
     setCommitting(false);
 
+    if (Array.isArray(data.conflicts) && data.conflicts.length) {
+      setServerConflictSlugs(new Set(data.conflicts));
+    }
+
     if (data.status === 'completed') {
-      toast.success(
-        `${data.created} endpoint${data.created === 1 ? '' : 's'} importado${data.created === 1 ? '' : 's'}${data.service ? ` no serviço "${data.service.name}"` : ''}!`,
-      );
+      const failed = data.failedCount ?? 0;
+      if (failed > 0) {
+        toast.warn(
+          `${data.created} endpoint${data.created === 1 ? '' : 's'} importado${data.created === 1 ? '' : 's'}, ${failed} ignorado${failed === 1 ? '' : 's'} com erro.`,
+        );
+      } else {
+        toast.success(
+          `${data.created} endpoint${data.created === 1 ? '' : 's'} importado${data.created === 1 ? '' : 's'}${data.service ? ` no serviço "${data.service.name}"` : ''}!`,
+        );
+      }
     } else if (data.status === 'failed') {
       const msg = data.error || 'Não foi possível concluir a importação.';
       setCommitError(msg);
-      if (Array.isArray(data.conflicts) && data.conflicts.length) {
-        setServerConflictSlugs(new Set(data.conflicts));
-      }
       toast.error(msg);
     }
   }
@@ -1142,9 +1150,20 @@ export default function ImportApiPage() {
                   <span>
                     <strong className="text-[var(--title)]">{importJob.created}</strong> / {importJob.total} endpoints
                   </span>
+                  {(importJob.failedCount ?? 0) > 0 && (
+                    <Badge variant="warning">
+                      {importJob.failedCount} com erro
+                    </Badge>
+                  )}
                   <Badge
                     variant={
-                      importJob.status === 'completed' ? 'positive' : importJob.status === 'failed' ? 'destructive' : 'outline'
+                      importJob.status === 'completed'
+                        ? (importJob.failedCount ?? 0) > 0
+                          ? 'warning'
+                          : 'positive'
+                        : importJob.status === 'failed'
+                          ? 'destructive'
+                          : 'outline'
                     }
                   >
                     {importJob.percent}%
@@ -1157,7 +1176,9 @@ export default function ImportApiPage() {
                   className={cn(
                     'h-full rounded-full transition-all duration-300 ease-out',
                     importJob.status === 'completed'
-                      ? 'bg-[var(--success)]'
+                      ? (importJob.failedCount ?? 0) > 0
+                        ? 'bg-[var(--warning)]'
+                        : 'bg-[var(--success)]'
                       : importJob.status === 'failed'
                         ? 'bg-[var(--destructive)]'
                         : 'bg-[var(--accent)]',
@@ -1176,6 +1197,23 @@ export default function ImportApiPage() {
                 </p>
               )}
 
+              {importJob.failedItems && importJob.failedItems.length > 0 && (
+                <div className="grid gap-1.5 rounded-[var(--radius-control)] border border-[var(--warning)]/35 bg-white p-3">
+                  <p className="text-[12px] font-semibold text-[var(--title)]">
+                    Endpoints não importados ({importJob.failedCount ?? importJob.failedItems.length}):
+                  </p>
+                  <ul className="max-h-44 divide-y divide-[var(--border)] overflow-y-auto text-[12px]">
+                    {importJob.failedItems.map((item, idx) => (
+                      <li key={`${item.slug}-${idx}`} className="flex flex-wrap items-baseline gap-2 py-1.5">
+                        <HttpMethodBadge method={item.method} />
+                        <code className="code-block font-medium text-[var(--title)]">{item.slug}</code>
+                        <span className="text-[var(--destructive)]">{item.reason}</span>
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              )}
+
               {importJob.status === 'completed' && (
                 <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
                   <p className="text-[12.5px] text-[var(--text)]">
@@ -1185,6 +1223,13 @@ export default function ImportApiPage() {
                       <>
                         {' '}
                         no serviço <strong className="text-[var(--title)]">{importJob.service.name}</strong>
+                      </>
+                    ) : null}
+                    {(importJob.failedCount ?? 0) > 0 ? (
+                      <>
+                        {' '}
+                        · <strong className="text-[var(--warning)]">{importJob.failedCount}</strong> ignorado
+                        {importJob.failedCount === 1 ? '' : 's'}
                       </>
                     ) : null}
                     .

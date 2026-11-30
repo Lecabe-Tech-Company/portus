@@ -1,6 +1,7 @@
 import type { HttpMethod } from './db';
 import {
   HTTP_METHODS,
+  normalizeUrlParams,
   type UrlParamMapping,
 } from './rest';
 import {
@@ -592,6 +593,7 @@ export function parseEndpointFromDocContent(
       in: 'path',
       sourceKey: '',
       type: 'string',
+      multiple: false,
       description: '',
       required: true,
       defaultValue: '',
@@ -600,13 +602,19 @@ export function parseEndpointFromDocContent(
 
   const seenQuery = new Set<string>();
   const addQueryParam = (pName: string, type: UrlParamMapping['type'] = 'string', required = false, desc = '') => {
-    if (!/^[A-Za-z0-9_.\-\[\]]+$/.test(pName) || seenQuery.has(pName)) return;
+    if (!/^[A-Za-z0-9_.\-\[\]]+$/.test(pName)) return;
+    if (seenQuery.has(pName)) {
+      const existing = urlParams.find((u) => u.in === 'query' && u.name === pName);
+      if (existing) existing.multiple = true;
+      return;
+    }
     seenQuery.add(pName);
     urlParams.push({
       name: pName,
       in: 'query',
       sourceKey: '',
       type,
+      multiple: pName.endsWith('[]'),
       description: desc,
       required,
       defaultValue: '',
@@ -701,7 +709,7 @@ export function parseEndpointFromDocContent(
     name: name || `${method} ${normalizedPath}`,
     description,
     tags: groupTag ? [groupTag] : [],
-    urlParams,
+    urlParams: normalizeUrlParams(urlParams),
     inputSchema,
     outputSchema,
     authSchemes,

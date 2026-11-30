@@ -582,7 +582,7 @@ export function RestEndpointForm({
                         onChange={(e) => setUrlParams((rows) => rows.map((r, j) => (j === idx ? { ...r, defaultValue: e.target.value } : r)))}
                       />
                     </FormField>
-                    <div className="flex items-end pb-1.5">
+                    <div className="flex flex-wrap items-end gap-4 pb-1.5">
                       <label className="flex cursor-pointer items-center gap-2 text-[12.5px] font-medium text-[var(--title)]">
                         <Checkbox
                           checked={p.required}
@@ -591,6 +591,19 @@ export function RestEndpointForm({
                         />
                         Obrigatório
                       </label>
+                      {p.in === 'query' && (
+                        <label
+                          className="flex cursor-pointer items-center gap-2 text-[12.5px] font-medium text-[var(--title)]"
+                          title="Aceita array de valores na chamada MCP e repete a chave na query string (ex.: ?id[]=1&id[]=2)"
+                        >
+                          <Checkbox
+                            checked={Boolean(p.multiple)}
+                            disabled={Boolean(p.variableName)}
+                            onCheckedChange={(v) => setUrlParams((rows) => rows.map((r, j) => (j === idx ? { ...r, multiple: Boolean(v) } : r)))}
+                          />
+                          Múltiplos (array)
+                        </label>
+                      )}
                     </div>
                   </div>
                 </div>

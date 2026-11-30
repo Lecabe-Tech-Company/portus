@@ -11,6 +11,8 @@ process.env.ENCRYPTION_KEY = process.env.ENCRYPTION_KEY || randomBytes(32).toStr
 const {
   parseApiSpec,
   discoverApiSpecFromUrl,
+  buildEndpointUrl,
+  normalizeUrlParams,
   SpecImportError,
   NetworkPolicyError,
   MAX_SPEC_BYTES,
@@ -653,6 +655,67 @@ test('Postman / Knuckles Scribe collection imports paths/schemas without copying
   assert.ok(getOp.urlParams.some((p) => p.in === 'path' && p.name === 'clientId'));
   assert.ok(getOp.urlParams.some((p) => p.in === 'query' && p.name === 'active'));
   assert.ok(getOp.outputSchema?.properties?.name);
+});
+
+test('Multi-value query params (id[]) deduplicate cleanly with MCP sourceKey and expand arrays in buildEndpointUrl', async () => {
+  // 1. Postman/Scribe com query param `id[]` repetido duas vezes
+  const postmanMulti = JSON.stringify({
+    info: { name: 'Financeiro', schema: 'https://schema.getpostman.com/json/collection/v2.1.0/collection.json' },
+    item: [
+      {
+        name: 'Obter despesas por IDs',
+        request: {
+          method: 'GET',
+          url: {
+            raw: 'https://erp.example.com/v1/despesas?id[]=10&id[]=20',
+            query: [
+              { key: 'id[]', value: '10', description: 'Lista de IDs das despesas' },
+              { key: 'id[]', value: '20' },
+            ],
+          },
+        },
+      },
+    ],
+  });
+
+  const pmPreview = parseApiSpec(postmanMulti);
+  assert.equal(pmPreview.operations.length, 1);
+  const pmParams = pmPreview.operations[0].urlParams;
+  assert.equal(pmParams.length, 1, 'duplicate id[] query entries must collapse into 1 multi-param');
+  assert.equal(pmParams[0].name, 'id[]');
+  assert.equal(pmParams[0].multiple, true);
+  assert.equal(pmParams[0].sourceKey, 'id', 'clean MCP sourceKey without brackets');
+
+  // 2. OpenAPI 3 com query param array de integers
+  const oasMulti = JSON.stringify({
+    openapi: '3.0.3',
+    info: { title: 'ERP', version: '1.0' },
+    servers: [{ url: 'https://erp.example.com/v1' }],
+    paths: {
+      '/despesas': {
+        get: {
+          operationId: 'obterPorIds',
+          parameters: [
+            { name: 'id[]', in: 'query', required: true, schema: { type: 'array', items: { type: 'integer' } } },
+          ],
+          responses: { 200: { description: 'ok' } },
+        },
+      },
+    },
+  });
+  const oasPreview = parseApiSpec(oasMulti);
+  const oasParam = oasPreview.operations[0].urlParams[0];
+  assert.equal(oasParam.name, 'id[]');
+  assert.equal(oasParam.type, 'integer');
+  assert.equal(oasParam.multiple, true);
+  assert.equal(oasParam.sourceKey, 'id');
+
+  // 3. Execução via buildEndpointUrl: agente MCP envia { params: { id: [101, 102] } } -> ?id[]=101&id[]=102
+  process.env.ALLOW_PRIVATE_UPSTREAMS = '1';
+  const built = await buildEndpointUrl('http://127.0.0.1:1/v1/despesas', normalizeUrlParams([oasParam]), {
+    params: { id: [101, 102] },
+  });
+  assert.deepEqual(built.searchParams.getAll('id[]'), ['101', '102']);
 });
 
 test('T41 security negatives: external $ref, custom YAML tags and oversized spec are rejected with zero I/O', () => {
