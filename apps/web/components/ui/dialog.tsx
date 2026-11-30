@@ -49,7 +49,7 @@ export const DialogContent = React.forwardRef<
     <DialogPrimitive.Content
       ref={ref}
       className={cn(
-        'fixed inset-x-0 bottom-0 z-[60] flex max-h-[92dvh] w-full flex-col overflow-hidden rounded-t-[var(--radius-modal)] border border-[var(--border)] bg-white text-[var(--text)] outline-none',
+        'fixed inset-x-0 bottom-0 z-[60] flex max-h-[92dvh] w-full flex-col overflow-hidden rounded-t-[var(--radius-modal)] border border-[var(--border)] bg-[var(--surface)] text-[var(--text)] outline-none shadow-[var(--shadow-modal)]',
         'sm:inset-auto sm:left-1/2 sm:top-1/2 sm:max-h-[88dvh] sm:w-[calc(100vw-2rem)] sm:-translate-x-1/2 sm:-translate-y-1/2 sm:rounded-[var(--radius-modal)]',
         'data-[state=open]:animate-[dialog-in_160ms_ease-out]',
         sizes[size],
@@ -60,7 +60,7 @@ export const DialogContent = React.forwardRef<
       {children}
       {!hideClose && (
         <DialogPrimitive.Close
-          className="absolute right-5 top-5 grid h-9 w-9 place-items-center rounded-[var(--radius-control)] border border-[var(--border)] bg-white text-[var(--muted)] transition-colors hover:bg-[var(--surface-muted)] hover:text-[var(--title)] focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-[var(--focus-ring)]"
+          className="absolute right-5 top-5 grid h-8 w-8 cursor-pointer place-items-center rounded-[var(--radius-control)] border border-[var(--border)] bg-[var(--surface)] text-[var(--muted)] transition-colors hover:bg-[var(--surface-muted)] hover:text-[var(--title)] focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-[var(--focus-ring)]"
           aria-label="Fechar"
         >
           <X className="h-4 w-4" />
@@ -127,7 +127,7 @@ export const SheetContent = React.forwardRef<
     <DialogPrimitive.Content
       ref={ref}
       className={cn(
-        'fixed inset-y-0 z-[60] flex w-[min(86vw,300px)] flex-col bg-white outline-none',
+        'fixed inset-y-0 z-[60] flex w-[min(86vw,300px)] flex-col bg-[var(--surface)] outline-none',
         side === 'left' ? 'left-0 border-r data-[state=open]:animate-[sheet-left_180ms_ease-out]' : 'right-0 border-l data-[state=open]:animate-[sheet-right_180ms_ease-out]',
         'border-[var(--border)]',
         className,

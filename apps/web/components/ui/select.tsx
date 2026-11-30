@@ -42,7 +42,7 @@ export const SelectContent = React.forwardRef<
       ref={ref}
       position={position}
       className={cn(
-        'relative z-[70] max-h-[min(24rem,var(--radix-select-content-available-height))] min-w-32 overflow-hidden rounded-[var(--radius-card)] border border-[var(--border)] bg-white',
+        'relative z-[70] max-h-[min(24rem,var(--radix-select-content-available-height))] min-w-32 overflow-hidden rounded-[var(--radius-card)] border border-[var(--border)] bg-[var(--surface)] shadow-[var(--shadow-modal)]',
         position === 'popper' && 'w-full min-w-[var(--radix-select-trigger-width)] translate-y-1.5',
         className,
       )}

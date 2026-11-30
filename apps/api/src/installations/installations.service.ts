@@ -10,7 +10,9 @@ import {
   loadInstallation,
   maskConfig,
   oauthProviderFor,
+  oauthProviderGuide,
   prisma,
+  probeOAuthRegistration,
   refreshToolCache,
   remotePool,
   stopStdio,
@@ -18,7 +20,9 @@ import {
   verifyUpstreamState,
   env,
   UPSTREAM_CALLBACK_PATH,
+  upstreamClientMetadataUrl,
   type HttpMethod,
+  type OAuthRegistrationProbe,
   type InstallationConfig,
   type Prisma,
   type User,
@@ -33,6 +37,7 @@ export type CreateInstallation =
       templateId: string;
       slug: string;
       name: string;
+      logoUrl?: string | null;
       values: Record<string, string>;
       oauthClient?: { clientId: string; clientSecret?: string };
       oauthScopes?: string;
@@ -44,6 +49,7 @@ export type CreateInstallation =
       transport: 'http' | 'sse';
       slug: string;
       name: string;
+      logoUrl?: string | null;
       upstreamAuth: 'none' | 'headers' | 'oauth';
       headers: { name: string; value: string }[];
       oauthClient?: { clientId: string; clientSecret?: string };
@@ -53,7 +59,10 @@ export type CreateInstallation =
 export interface UpdateInstallation {
   name?: string;
   slug?: string;
+  logoUrl?: string | null;
   url?: string;
+  transport?: 'http' | 'sse';
+  upstreamAuth?: 'none' | 'headers' | 'oauth';
   values?: Record<string, string>;
   headers?: { name: string; value?: string }[];
   /** clientId vazio ou null remove o client próprio; clientSecret vazio mantém o guardado. */
@@ -64,7 +73,7 @@ export interface UpdateInstallation {
 }
 
 const listInclude = {
-  template: { select: { id: true, name: true, slug: true, transport: true, runtime: true, packageRef: true, status: true } },
+  template: { select: { id: true, name: true, slug: true, logoUrl: true, transport: true, runtime: true, packageRef: true, status: true } },
   toolCache: { select: { tools: true, refreshedAt: true } },
 } satisfies Prisma.InstallationInclude;
 
@@ -151,6 +160,8 @@ export class InstallationsService {
       id: r.id,
       slug: r.slug,
       name: r.name,
+      logoUrl: r.logoUrl ?? r.template?.logoUrl ?? null,
+      customLogoUrl: r.logoUrl ?? null,
       transport: r.transport,
       url: r.url,
       upstreamAuth: r.upstreamAuth,
@@ -185,6 +196,7 @@ export class InstallationsService {
         id: inst.template.id,
         name: inst.template.name,
         slug: inst.template.slug,
+        logoUrl: inst.template.logoUrl,
         transport: inst.template.transport,
         runtime: inst.template.runtime,
         packageRef: inst.template.packageRef,
@@ -196,7 +208,8 @@ export class InstallationsService {
       oauth:
         inst.upstreamAuth === 'oauth'
           ? {
-              callbackUrl: env.appUrl + UPSTREAM_CALLBACK_PATH,
+              callbackUrl: env.appUrl.replace(/\/+$/, '') + UPSTREAM_CALLBACK_PATH,
+              clientMetadataUrl: upstreamClientMetadataUrl() ?? null,
               clientId: config.oauthClient?.clientId ?? null,
               hasClientSecret: Boolean(config.oauthClient?.clientSecret),
               scopes: config.oauthScopes ?? null,
@@ -246,6 +259,7 @@ export class InstallationsService {
         templateId: t.id,
         slug: input.slug,
         name: input.name,
+        logoUrl: input.logoUrl ?? null,
         transport: t.transport,
         url: t.url,
         upstreamAuth: t.upstreamAuth,
@@ -263,6 +277,7 @@ export class InstallationsService {
         userId: user.id,
         slug: input.slug,
         name: input.name,
+        logoUrl: input.logoUrl ?? null,
         transport: input.transport,
         url: input.url,
         upstreamAuth: input.upstreamAuth,
@@ -295,6 +310,7 @@ export class InstallationsService {
     const inst = await this.owned(user, id);
     const data: Prisma.InstallationUpdateInput = {};
     if (input.name !== undefined) data.name = input.name;
+    if (input.logoUrl !== undefined) data.logoUrl = input.logoUrl;
     if (input.slug !== undefined && input.slug !== inst.slug) {
       this.assertSlug(input.slug);
       const clash = await prisma.installation.findUnique({ where: { userId_slug: { userId: user.id, slug: input.slug } } });
@@ -306,6 +322,26 @@ export class InstallationsService {
       data.url = input.url;
     }
     let reconnect = false;
+    let skipBackgroundRefresh = false;
+    const isCustomRemote = !inst.templateId && (inst.transport === 'http' || inst.transport === 'sse');
+    const nextAuth = isCustomRemote && input.upstreamAuth !== undefined ? input.upstreamAuth : inst.upstreamAuth;
+    if (isCustomRemote && input.transport !== undefined && input.transport !== inst.transport) {
+      data.transport = input.transport;
+      reconnect = true;
+    }
+    if (isCustomRemote && input.upstreamAuth !== undefined && input.upstreamAuth !== inst.upstreamAuth) {
+      data.upstreamAuth = input.upstreamAuth;
+      await prisma.upstreamOAuthToken.deleteMany({ where: { installationId: id } });
+      if (input.upstreamAuth === 'oauth') {
+        data.status = 'needs_auth';
+        data.lastError = null;
+        skipBackgroundRefresh = true;
+      } else {
+        data.status = 'pending';
+        data.lastError = null;
+      }
+      reconnect = true;
+    }
     if (
       input.values ||
       input.headers ||
@@ -352,7 +388,11 @@ export class InstallationsService {
       // Trocar client ou escopos invalida a autorização anterior.
       if (clientChanged) {
         await prisma.upstreamOAuthToken.deleteMany({ where: { installationId: id } });
-        if (inst.upstreamAuth === 'oauth') data.status = 'needs_auth';
+        if (nextAuth === 'oauth') {
+          data.status = 'needs_auth';
+          data.lastError = null;
+          skipBackgroundRefresh = true;
+        }
       }
       reconnect = true;
     }
@@ -364,7 +404,7 @@ export class InstallationsService {
     if (data.url) reconnect = true;
     await prisma.installation.update({ where: { id }, data });
     if (reconnect || input.enabled === false) await this.disconnect(inst);
-    if (reconnect) {
+    if (reconnect && !skipBackgroundRefresh) {
       if (inst.transport === 'builtin') await refreshToolCache(id);
       else this.refreshInBackground(id);
     }
@@ -406,10 +446,46 @@ export class InstallationsService {
     return this.get(user, id);
   }
 
+  /**
+   * Diz, antes do clique em Autorizar, se o provedor aceita registro automático (CIMD/DCR)
+   * ou se o usuário precisa informar Client ID / Secret do próprio app OAuth.
+   */
+  async oauthRegistration(user: User, id: string, fresh = false) {
+    const owned = await this.owned(user, id);
+    if (owned.upstreamAuth !== 'oauth' || !owned.url) throw new BadRequestException('Esta instalação não usa OAuth');
+    const inst = await loadInstallation(id);
+    const cfg = installationConfig(inst);
+    const hasClient = Boolean(cfg.oauthClient?.clientId || inst.template?.oauthClientId);
+    const probe = await probeOAuthRegistration(inst.url!, { noCache: fresh });
+    return registrationResult(probe, hasClient);
+  }
+
+  /** Mesma checagem para a tela de instalação (template do catálogo ou URL remota ainda não salva). */
+  async probeOAuth(user: User, input: { templateId?: string; url?: string }) {
+    if (input.templateId) {
+      const t = await prisma.template.findFirst({
+        where: { id: input.templateId, status: 'approved', OR: [{ visibility: 'public' }, { authorId: user.id }] },
+        select: { url: true, upstreamAuth: true, oauthClientId: true },
+      });
+      if (!t) throw new NotFoundException('Template não encontrado ou não aprovado');
+      if (t.upstreamAuth !== 'oauth' || !t.url) throw new BadRequestException('Este conector não usa OAuth');
+      return registrationResult(await probeOAuthRegistration(t.url), Boolean(t.oauthClientId));
+    }
+    if (!input.url) throw new BadRequestException('Informe templateId ou url');
+    await this.assertUrl(input.url);
+    return registrationResult(await probeOAuthRegistration(input.url), false);
+  }
+
   async startOAuth(user: User, id: string) {
     const owned = await this.owned(user, id);
     if (owned.upstreamAuth !== 'oauth' || !owned.url) throw new BadRequestException('Esta instalação não usa OAuth');
     const inst = await loadInstallation(id);
+    const cfg = installationConfig(inst);
+    const hasClient = Boolean(cfg.oauthClient?.clientId || inst.template?.oauthClientId);
+    if (!hasClient) {
+      const probe = await probeOAuthRegistration(inst.url!);
+      if (probe.mode === 'manual') throw oauthClientRequired(probe);
+    }
     const provider = oauthProviderFor(inst);
     try {
       const result = await auth(provider, { serverUrl: inst.url! });
@@ -418,6 +494,10 @@ export class InstallationsService {
         return { authorized: true };
       }
     } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      if (!hasClient && /regist/i.test(msg)) {
+        throw oauthClientRequired(await probeOAuthRegistration(inst.url!, { noCache: true }));
+      }
       throw new BadRequestException({ message: oauthErrorMessage(err) });
     }
     return { authorizationUrl: provider.authorizationUrl?.toString() };
@@ -450,11 +530,39 @@ export class InstallationsService {
   }
 }
 
-/** Mensagem útil quando o provedor não aceita registro dinâmico (DCR). */
+export const OAUTH_CLIENT_REQUIRED = 'oauth_client_required';
+
+function registrationResult(probe: OAuthRegistrationProbe, hasClient: boolean) {
+  const { error: _error, ...rest } = probe;
+  return {
+    ...rest,
+    hasClient,
+    /** true = esconder "Autorizar" e pedir Client ID / Secret antes. */
+    needsClient: probe.mode === 'manual' && !hasClient,
+    callbackUrl: env.appUrl.replace(/\/+$/, '') + UPSTREAM_CALLBACK_PATH,
+  };
+}
+
+/** Erro estruturado: a interface abre o formulário de Client ID / Secret em vez de só mostrar um toast. */
+function oauthClientRequired(probe: OAuthRegistrationProbe) {
+  const guide = probe.guide ?? oauthProviderGuide(probe.issuer, probe.authorizationServerUrl);
+  return new BadRequestException({
+    code: OAUTH_CLIENT_REQUIRED,
+    message: `${guide ? `O ${guide.name}` : 'Este provedor'} não aceita registro automático de cliente. Informe o Client ID${
+      guide?.requiresSecret ? ' e o Client Secret' : ''
+    } do seu app OAuth para conectar.`,
+    guide,
+  });
+}
+
+/** Mensagem útil quando o provedor não aceita CIMD nem registro dinâmico (DCR). */
 export function oauthErrorMessage(err: unknown) {
   const msg = err instanceof Error ? err.message : String(err);
   if (/regist/i.test(msg)) {
-    return 'Este provedor não aceita registro automático de cliente. Cadastre um app OAuth no provedor e informe Client ID e Secret.';
+    if (!upstreamClientMetadataUrl()) {
+      return 'Este provedor não aceita registro dinâmico (DCR) e o registro automático CIMD exige APP_URL em HTTPS. Configure APP_URL em HTTPS ou informe um Client ID/Secret em "Usar meu app OAuth".';
+    }
+    return 'Este provedor não aceita registro automático de cliente (nem CIMD nem DCR). Crie um app OAuth no provedor usando a URL de callback do Plugway e informe o Client ID (e Secret, se houver) em "Usar meu app OAuth".';
   }
   return `Falha ao iniciar OAuth: ${msg}`;
 }

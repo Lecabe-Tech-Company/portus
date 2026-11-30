@@ -18,7 +18,7 @@ export function AuthFormInput({ className, type, showToggle, ...props }: AuthFor
       <input
         type={inputType}
         className={cn(
-          'flex h-11 w-full rounded-[var(--radius-control)] border border-[var(--border)] bg-white px-3.5 text-sm text-[var(--title)] outline-none transition-colors placeholder:text-[var(--placeholder)] hover:border-[var(--border-strong)]',
+          'flex h-11 w-full rounded-[var(--radius-control)] border border-[var(--border)] bg-[var(--surface)] px-3.5 text-sm text-[var(--title)] outline-none transition-colors placeholder:text-[var(--placeholder)] hover:border-[var(--border-strong)]',
           'focus:border-[var(--accent)] focus:ring-[3px] focus:ring-[var(--focus-ring)]',
           showToggle && 'pr-12',
           className,

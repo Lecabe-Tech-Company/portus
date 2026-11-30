@@ -23,6 +23,7 @@ export interface UrlParamMapping {
   description: string;
   required: boolean;
   defaultValue: string;
+  multiple?: boolean;
   variableName?: string;
 }
 
@@ -48,10 +49,32 @@ export interface RestEndpointHeader {
   template?: string;
 }
 
+export type RestServiceAuthType =
+  | 'none'
+  | 'oauth2_client_credentials'
+  | 'oauth2_authorization_code'
+  | 'custom_token';
+
+export interface RestServiceAuthSummary {
+  type: RestServiceAuthType;
+  status: 'idle' | 'active' | 'expired' | 'needs_auth' | 'error';
+  headerName: string;
+  tokenPrefix: string;
+  hasToken: boolean;
+  hasRefreshToken: boolean;
+  expiresAt: string | null;
+  updatedAt: string | null;
+  lastError: string | null;
+  callbackUrl: string;
+  config: Record<string, unknown> | null;
+}
+
 export interface RestServiceRef {
   id: string;
   slug: string;
   name: string;
+  authType?: RestServiceAuthType;
+  authStatus?: string;
 }
 
 export interface RestServiceSummary extends RestServiceRef {
@@ -61,8 +84,47 @@ export interface RestServiceSummary extends RestServiceRef {
   sourceFormat: string | null;
   endpointCount: number;
   activeEndpointCount: number;
+  auth?: RestServiceAuthSummary;
   createdAt: string;
   updatedAt: string;
+}
+
+export interface EndpointHookExtract {
+  fromPath: string;
+  target: 'header' | 'query' | 'path' | 'body';
+  targetName: string;
+  prefix?: string;
+  secret?: boolean;
+}
+
+export interface EndpointHookStep {
+  id: string;
+  endpointId: string;
+  label: string;
+  onError: 'abort' | 'continue';
+  params?: Record<string, string>;
+  body?: unknown;
+  extract?: EndpointHookExtract[];
+  endpointName?: string;
+  endpointSlug?: string;
+  endpointMethod?: HttpMethod;
+  endpointEnabled?: boolean;
+}
+
+export interface EndpointHooksConfig {
+  pre: EndpointHookStep[];
+  post: EndpointHookStep[];
+}
+
+export interface EndpointExecutionTraceStep {
+  phase: 'service_auth' | 'pre' | 'main' | 'post';
+  label: string;
+  endpointId?: string;
+  method?: HttpMethod;
+  status: 'ok' | 'skipped' | 'error';
+  httpStatus?: number;
+  durationMs?: number;
+  detail?: string;
 }
 
 export interface RestEndpointSummary {
@@ -72,10 +134,13 @@ export interface RestEndpointSummary {
   description: string;
   serviceId?: string | null;
   service?: RestServiceRef | null;
+  useServiceAuth?: boolean;
   method: HttpMethod;
   url: string;
   urlParamsCount: number;
   headerCount: number;
+  preHooksCount?: number;
+  postHooksCount?: number;
   hasInputSchema: boolean;
   hasOutputSchema: boolean;
   timeoutMs: number;
@@ -90,6 +155,7 @@ export interface RestEndpointDetail extends RestEndpointSummary {
   urlParams: UrlParamMapping[];
   inputSchema: Record<string, unknown> | null;
   outputSchema: Record<string, unknown> | null;
+  hooks?: EndpointHooksConfig;
 }
 
 export interface DetectedAuthScheme {
@@ -120,7 +186,7 @@ export interface ImportedOperationPreview {
 }
 
 export interface ApiImportPreviewResponse {
-  detectedFormat: 'openapi3' | 'swagger2' | 'postman';
+  detectedFormat: 'openapi3' | 'swagger2' | 'postman' | 'docs';
   detectedFramework: string;
   specUrl: string | null;
   discoveredSpecs?: { url: string; label: string }[];
@@ -143,13 +209,55 @@ export interface ApiImportPreviewResponse {
     truncated: boolean;
   };
   matchedService: { id: string; slug: string; name: string; baseUrl: string | null } | null;
-  maxCommitOperations: number;
+  maxCommitOperations: number | null;
 }
 
 export interface ApiImportCommitResponse {
   service: RestServiceRef | null;
   createdCount: number;
   endpoints: { id: string; slug: string; name: string; method: HttpMethod; enabled: boolean }[];
+}
+
+export type ApiImportJobStatus =
+  | 'queued'
+  | 'validating'
+  | 'creating_service'
+  | 'importing'
+  | 'refreshing'
+  | 'completed'
+  | 'failed';
+
+export interface ApiImportJobStartResponse {
+  jobId: string;
+  status: ApiImportJobStatus;
+  total: number;
+}
+
+export interface ApiImportJobFailedItem {
+  slug: string;
+  name: string;
+  method: HttpMethod;
+  path: string;
+  reason: string;
+}
+
+export interface ApiImportJobProgress {
+  jobId: string;
+  status: ApiImportJobStatus;
+  phaseLabel: string;
+  total: number;
+  processed: number;
+  created: number;
+  failedCount?: number;
+  percent: number;
+  currentSlug?: string;
+  currentName?: string;
+  service?: RestServiceRef | null;
+  error?: string;
+  conflicts?: string[];
+  failedItems?: ApiImportJobFailedItem[];
+  startedAt: string;
+  finishedAt?: string;
 }
 
 export interface RestEndpointTestResult {
@@ -166,6 +274,7 @@ export interface RestEndpointTestResult {
   truncated?: boolean;
   code?: string;
   outcomeUnknown?: boolean;
+  trace?: EndpointExecutionTraceStep[];
 }
 
 export interface ConfigField {
@@ -184,6 +293,7 @@ export interface Template {
   name: string;
   slug: string;
   description: string;
+  logoUrl: string | null;
   transport: Transport;
   runtime: 'node' | 'python' | null;
   command: string | null;
@@ -242,12 +352,14 @@ export interface InstallationSummary {
   id: string;
   slug: string;
   name: string;
+  logoUrl: string | null;
+  customLogoUrl?: string | null;
   transport: Transport;
   url: string | null;
   upstreamAuth: UpstreamAuth;
   status: InstallationStatus;
   lastError: string | null;
-  template: Pick<Template, 'id' | 'name' | 'slug' | 'transport' | 'runtime' | 'packageRef' | 'status'> | null;
+  template: Pick<Template, 'id' | 'name' | 'slug' | 'logoUrl' | 'transport' | 'runtime' | 'packageRef' | 'status'> | null;
   toolCount: number;
   tools?: ToolSummary[];
   endpoints?: EndpointScopeSummary[];
@@ -257,11 +369,12 @@ export interface InstallationSummary {
 }
 
 export interface InstallationDetail extends Omit<InstallationSummary, 'template' | 'tools'> {
-  template: Pick<Template, 'id' | 'name' | 'slug' | 'transport' | 'runtime' | 'packageRef' | 'configSchema' | 'upstreamAuth'> | null;
+  template: Pick<Template, 'id' | 'name' | 'slug' | 'logoUrl' | 'transport' | 'runtime' | 'packageRef' | 'configSchema' | 'upstreamAuth'> | null;
   config: { values: Record<string, string | null>; secretKeysSet: string[]; headers: { name: string; valueSet: boolean }[] };
   endpointIds?: string[];
   oauth: {
     callbackUrl: string;
+    clientMetadataUrl?: string | null;
     clientId: string | null;
     hasClientSecret: boolean;
     scopes: string | null;
@@ -274,8 +387,27 @@ export interface InstallationDetail extends Omit<InstallationSummary, 'template'
   newerVersion: { id: string; packageRef: string | null; url: string | null; createdAt: string } | null;
 }
 
+export interface OAuthProviderGuide {
+  id: string;
+  name: string;
+  consoleUrl: string;
+  steps: string[];
+  requiresSecret: boolean;
+}
+
+/** Resultado de GET /installations/:id/oauth/registration e POST /installations/oauth/probe. */
+export interface OAuthRegistrationInfo {
+  mode: 'cimd' | 'dcr' | 'manual' | 'unknown';
+  issuer: string | null;
+  authorizationServerUrl: string | null;
+  scopesSupported: string[];
+  guide: OAuthProviderGuide | null;
+  hasClient: boolean;
+  needsClient: boolean;
+  callbackUrl: string;
+}
+
 export interface Grant {
-  manageCategories: boolean;
   id: string;
   type: 'token' | 'oauth';
   name: string;
@@ -284,7 +416,9 @@ export interface Grant {
   lastUsedAt: string | null;
   expiresAt: string | null;
   revokedAt: string | null;
+  allowAdminTools?: boolean;
   createdAt: string;
+  calls30d?: number;
   installations: {
     id: string;
     slug: string;

@@ -122,6 +122,8 @@ model Template {
   name              String
   slug              String
   description       String         @default("")
+  /// Logo em data URI validado (jpg, png, svg, webp, avif).
+  logoUrl           String?
   transport         Transport
   runtime           Runtime?
   /// Executável dentro do pacote (uvx --from <packageRef> <command>). Opcional para node.
@@ -172,6 +174,8 @@ model Installation {
   template     Template?          @relation(fields: [templateId], references: [id], onDelete: Restrict)
   slug         String
   name         String
+  /// Logo personalizado da instalação em data URI validado (sobrescreve o logo do template).
+  logoUrl      String?
   transport    Transport
   url          String?
   upstreamAuth UpstreamAuth       @default(none)
@@ -217,7 +221,6 @@ enum GrantType {
 }
 
 model AccessGrant {
-  manageCategories Boolean   @default(false)
   id               String    @id @default(uuid())
   userId           String
   user             User      @relation(fields: [userId], references: [id], onDelete: Cascade)
@@ -235,6 +238,8 @@ model AccessGrant {
   lastUsedAt       DateTime?
   expiresAt        DateTime?
   revokedAt        DateTime?
+  /// Quando true (e o dono for admin), libera o MCP administrativo "plugway-admin" via list_mcp_tools/call_mcp_tool.
+  allowAdminTools  Boolean   @default(false)
   createdAt        DateTime  @default(now())
 
   installations AccessGrantInstallation[]
@@ -305,24 +310,48 @@ enum RestResponsePolicy {
   redacted_body
 }
 
+/// Modo de autenticação gerenciada por serviço REST (OAuth 2.0 / endpoint de token customizado).
+enum RestServiceAuthType {
+  none
+  oauth2_client_credentials
+  oauth2_authorization_code
+  custom_token
+}
+
 /// Serviço / App que agrupa endpoints REST do usuário (manual ou importado via OpenAPI/Swagger/Scribe/Postman).
 model RestService {
-  id           String         @id @default(uuid())
-  userId       String
-  user         User           @relation(fields: [userId], references: [id], onDelete: Cascade)
-  slug         String
-  name         String
-  description  String         @default("")
+  id                 String              @id @default(uuid())
+  userId             String
+  user               User                @relation(fields: [userId], references: [id], onDelete: Cascade)
+  slug               String
+  name               String
+  description        String              @default("")
   /// URL base opcional da API (ex.: https://api.exemplo.com/v1).
-  baseUrl      String?
+  baseUrl            String?
   /// URL de documentação usada na importação (ex.: https://api.exemplo.com/docs).
-  docsUrl      String?
+  docsUrl            String?
   /// Formato de origem: manual, openapi3, swagger2, postman, scribe.
-  sourceFormat String?
-  createdAt    DateTime       @default(now())
-  updatedAt    DateTime       @updatedAt
+  sourceFormat       String?
+  /// Autenticação gerenciada do serviço (herdada automaticamente pelos endpoints do serviço).
+  authType           RestServiceAuthType @default(none)
+  /// JSON cifrado (AES-256-GCM) com credenciais/configurações do fluxo de autenticação.
+  authConfig         String?
+  /// JSON cifrado (AES-256-GCM) com o token atual ({ accessToken, refreshToken?, tokenType?, obtainedAt, expiresAt? }).
+  authToken          String?
+  /// Data de expiração do accessToken em cache (metadado legível para status na UI).
+  authTokenExpiresAt DateTime?
+  /// Estado do token gerenciado: idle | active | needs_auth | error.
+  authStatus         String              @default("idle")
+  /// Último erro sanitizado na renovação/conexão do token (nunca contém credenciais).
+  authLastError      String?
+  /// Última obtenção ou renovação bem-sucedida de token.
+  authUpdatedAt      DateTime?
+  /// JSON cifrado (AES-256-GCM) com { verifier, nonce } do fluxo OAuth2 Authorization Code em andamento.
+  authCodeVerifier   String?
+  createdAt          DateTime            @default(now())
+  updatedAt          DateTime            @updatedAt
 
-  endpoints    RestEndpoint[]
+  endpoints          RestEndpoint[]
 
   @@unique([userId, slug])
   @@unique([userId, id])
@@ -335,6 +364,8 @@ model RestEndpoint {
   user         User       @relation(fields: [userId], references: [id], onDelete: Cascade)
   serviceId    String?
   service      RestService? @relation(fields: [serviceId], references: [id], onDelete: SetNull)
+  /// Quando true (padrão), herda automaticamente o token gerenciado do RestService pai.
+  useServiceAuth Boolean  @default(true)
   slug         String
   name         String
   description  String     @default("")
@@ -352,6 +383,8 @@ model RestEndpoint {
   /// Timeout da chamada HTTP em ms (1000–60000).
   timeoutMs    Int        @default(30000)
   responsePolicy RestResponsePolicy @default(metadata_only)
+  /// Chamadas prévias e posteriores opcionais: { pre: [...], post: [...] }.
+  hooks        Json       @default("{\"pre\":[],\"post\":[]}")
   enabled      Boolean    @default(true)
   createdAt    DateTime   @default(now())
   updatedAt    DateTime   @updatedAt

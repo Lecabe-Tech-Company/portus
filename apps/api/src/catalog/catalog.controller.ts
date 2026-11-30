@@ -4,6 +4,7 @@ import {
   SLUG_RE,
   assertPublicUrl,
   configSchemaSchema,
+  connectorLogoSchema,
   ensureBuiltinTemplates,
   isBarePackageRef,
   prisma,
@@ -20,6 +21,7 @@ const submitSchema = z
     name: z.string().trim().min(2).max(80),
     slug: z.string().trim().toLowerCase().regex(SLUG_RE, 'Use 2–40 letras minúsculas, números ou hífen'),
     description: z.string().trim().max(2000).default(''),
+    logoUrl: connectorLogoSchema.nullable().optional(),
     transport: z.enum(['stdio', 'http', 'sse']),
     runtime: z.enum(['node', 'python']).optional(),
     command: z.string().trim().max(120).regex(/^[\w.-]*$/, 'Comando inválido').optional(),
@@ -52,6 +54,7 @@ export const templateSelect = {
   slug: true,
   category: true,
   description: true,
+  logoUrl: true,
   transport: true,
   runtime: true,
   command: true,
@@ -95,6 +98,7 @@ export class CatalogController implements OnModuleInit {
       },
       select: templateSelect,
       orderBy: [{ installations: { _count: 'desc' } }, { name: 'asc' }],
+      take: 200,
     });
     // Tools oficiais do Plugway aparecem primeiro no catálogo.
     rows.sort((a, b) => Number(b.transport === 'builtin') - Number(a.transport === 'builtin'));
@@ -148,6 +152,7 @@ export class CatalogController implements OnModuleInit {
       data: {
         ...body,
         category,
+        logoUrl: body.logoUrl ?? null,
         runtime: body.transport === 'stdio' ? body.runtime : null,
         packageRef: body.transport === 'stdio' ? body.packageRef : null,
         url: body.transport === 'stdio' ? null : body.url,

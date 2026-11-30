@@ -17,6 +17,14 @@ import {
   type CallStatus,
 } from '@plugway/core';
 import { cosine, embedder, queryText, toolText, toolVectors } from './semantic';
+import {
+  ADMIN_CACHED_TOOLS,
+  ADMIN_INSTRUCTIONS_ADDENDUM,
+  PLUGWAY_ADMIN_DESCRIPTION,
+  PLUGWAY_ADMIN_NAME,
+  PLUGWAY_ADMIN_SLUG,
+  callAdminTool,
+} from './admin-tools';
 
 export const INSTRUCTIONS = `Plugway é um hub de MCPs e APIs REST. Em vez de expor centenas de tools, ele expõe duas:
 1. list_mcp_tools: descubra tools. Passe "query" com a intenção (ex.: "criar issue no github" ou "consultar pedido na api") e receba as tools mais relevantes, já com inputSchema. Sem argumentos, lista só os MCPs liberados. Com "mcp", lista as tools daquele MCP.
@@ -57,10 +65,7 @@ export function filterAllowedTools(tools: CachedTool[], allowedTools: string[] |
   return tools.filter((t) => set.has(t.name));
 }
 
-const CATEGORY_TOOL = 'update_connector_category';
-const categoryInput = z.object({ connectorId: z.string().uuid(), category: z.string().trim().min(1).max(80) });
-
-async function scope(grantId: string, manageCategories = false): Promise<ScopeEntry[]> {
+async function scope(grantId: string, includeAdmin = false): Promise<ScopeEntry[]> {
   const rows = await prisma.accessGrantInstallation.findMany({
     where: { grantId },
     include: { installation: { include: { toolCache: true, template: { select: { description: true } } } } },
@@ -87,16 +92,17 @@ async function scope(grantId: string, manageCategories = false): Promise<ScopeEn
       };
     }),
   );
-  if (manageCategories) {
+  if (includeAdmin) {
     entries.push({
-      id: '', slug: 'plugway/admin', name: 'Plugway Admin', description: 'Administração do catálogo',
-      transport: 'admin', status: 'ok', allowedTools: [CATEGORY_TOOL], allowedEndpoints: null,
-      tools: [{
-        name: CATEGORY_TOOL, description: 'Altera a categoria de um conector pelo UUID do template do catálogo.',
-        inputSchema: { type: 'object', required: ['connectorId', 'category'], properties: {
-          connectorId: { type: 'string', format: 'uuid' }, category: { type: 'string', minLength: 1, maxLength: 80 },
-        } },
-      }],
+      id: PLUGWAY_ADMIN_SLUG,
+      slug: PLUGWAY_ADMIN_SLUG,
+      name: PLUGWAY_ADMIN_NAME,
+      transport: 'admin',
+      status: 'ok',
+      description: PLUGWAY_ADMIN_DESCRIPTION,
+      tools: ADMIN_CACHED_TOOLS,
+      allowedTools: null,
+      allowedEndpoints: null,
     });
   }
   return entries.sort((a, b) => a.slug.localeCompare(b.slug));
@@ -230,8 +236,12 @@ function withDiscoveryLog(ctx: { grantId: string; userId: string }, fn: (input: 
   };
 }
 
-export function buildHubServer(ctx: { grantId: string; userId: string; manageCategories?: boolean }) {
-  const server = new McpServer({ name: 'plugway', version: '0.1.0' }, { instructions: INSTRUCTIONS });
+export function buildHubServer(ctx: { grantId: string; userId: string; role?: 'user' | 'admin'; allowAdminTools?: boolean }) {
+  const isAdmin = ctx.role === 'admin' && ctx.allowAdminTools === true;
+  const server = new McpServer(
+    { name: 'plugway', version: '0.1.0' },
+    { instructions: isAdmin ? `${INSTRUCTIONS}${ADMIN_INSTRUCTIONS_ADDENDUM}` : INSTRUCTIONS },
+  );
 
   server.registerTool(
     'list_mcp_tools',
@@ -250,8 +260,10 @@ export function buildHubServer(ctx: { grantId: string; userId: string; manageCat
       annotations: { readOnlyHint: true },
     },
     withDiscoveryLog(ctx, async ({ mcp, tool, query, limit }) => {
-      const entries = await scope(ctx.grantId, ctx.manageCategories);
-      if (!entries.length) return fail('Nenhum MCP liberado para esta credencial. Edite o escopo em Credenciais no Plugway.');
+      const entries = await scope(ctx.grantId, isAdmin);
+      if (!entries.length) {
+        return fail('Nenhum MCP liberado para esta credencial. Edite o escopo em Credenciais no Plugway.');
+      }
 
       const pool = mcp ? entries.filter((e) => e.slug === mcp) : entries;
       if (mcp && !pool.length) return fail(`MCP "${mcp}" não está liberado. Disponíveis: ${entries.map((e) => e.slug).join(', ')}`);
@@ -322,7 +334,7 @@ export function buildHubServer(ctx: { grantId: string; userId: string; manageCat
       const inText = JSON.stringify({ mcp, tool, arguments: args });
       const requestBytes = Buffer.byteLength(inText);
       const inputTokens = countTokens(inText);
-      const entries = await scope(ctx.grantId, ctx.manageCategories);
+      const entries = await scope(ctx.grantId, isAdmin);
       const entry = entries.find((e) => e.slug === mcp);
       // Do not persist agent-supplied slug/tool as an execution identifier for REST.
       let loggedTool = entry?.transport === 'builtin'
@@ -335,7 +347,7 @@ export function buildHubServer(ctx: { grantId: string; userId: string; manageCat
             data: {
               id: traceId,
               grantId: ctx.grantId,
-              installationId: entry?.id || null,
+              installationId: entry && entry.transport !== 'admin' ? entry.id : null,
               userId: ctx.userId,
               mcp,
               tool: loggedTool,
@@ -367,24 +379,20 @@ export function buildHubServer(ctx: { grantId: string; userId: string; manageCat
         return failT(`MCP "${mcp}" precisa de autorização. Conecte em ${env.appUrl}/installations/${entry.id}`);
       }
 
+      if (entry.transport === 'admin') {
+        const result = await callAdminTool(ctx, tool, args);
+        const outText = resultText(result);
+        const isDenied = Boolean(result.isError && /^Acesso negado:/i.test(outText));
+        await log(
+          isDenied ? 'denied' : result.isError ? 'tool_error' : 'ok',
+          Buffer.byteLength(outText),
+          result.isError ? outText : undefined,
+          countTokens(outText),
+        );
+        return { ...result, _meta: { ...result._meta, 'plugway/trace_id': traceId } };
+      }
+
       try {
-        if (entry.transport === 'admin') {
-          const parsed = categoryInput.safeParse(args);
-          if (!parsed.success) {
-            await log('tool_error', 0, 'argumentos inválidos');
-            return failT('Informe connectorId (UUID) e category (1 a 80 caracteres).');
-          }
-          const { connectorId, category } = parsed.data;
-          const updated = await prisma.template.updateMany({ where: { id: connectorId }, data: { category } });
-          if (!updated.count) {
-            await log('tool_error', 0, 'conector inexistente');
-            return failT('Conector não encontrado.');
-          }
-          const result = json({ connectorId, category });
-          const output = resultText(result);
-          await log('ok', Buffer.byteLength(output), undefined, countTokens(output));
-          return result;
-        }
         const inst = await loadInstallation(entry.id);
         const builtinSignal = inst.transport === 'builtin' ? AbortSignal.timeout(CALL_TIMEOUT_MS) : undefined;
         let timer: NodeJS.Timeout | undefined;
@@ -405,10 +413,6 @@ export function buildHubServer(ctx: { grantId: string; userId: string; manageCat
         await log(restCode === 'REST_TIMEOUT' ? 'timeout' : result.isError ? 'tool_error' : 'ok', Buffer.byteLength(outText), restCode, countTokens(outText));
         return { ...result, _meta: { ...result._meta, 'plugway/trace_id': traceId } };
       } catch (err) {
-        if (entry.transport === 'admin') {
-          await log('tool_error', 0, 'falha ao atualizar categoria');
-          return failT('Falha ao atualizar categoria.');
-        }
         if (err instanceof TimeoutError) {
           await log('timeout', 0, 'timeout');
           return failT(`A tool "${tool}" não respondeu em ${CALL_TIMEOUT_MS / 1000}s.`);

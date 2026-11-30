@@ -1,13 +1,14 @@
 import { Body, Controller, Delete, Get, HttpCode, Param, ParseUUIDPipe, Patch, Post, Query, Req, Res } from '@nestjs/common';
 import type { Response } from 'express';
 import { z } from 'zod';
-import { env, type User } from '@plugway/core';
+import { connectorLogoSchema, env, upstreamClientMetadataDocument, type User } from '@plugway/core';
 import { CurrentUser, Public, readSession, type AuthedRequest } from '../common/session';
 import { ZodPipe } from '../common/zod';
 import { InstallationsService, type CreateInstallation } from './installations.service';
 
 const slug = z.string().trim().toLowerCase();
 const name = z.string().trim().min(1, 'Informe um nome').max(80);
+const logoUrl = connectorLogoSchema.nullable().optional();
 const header = z.object({
   name: z.string().trim().regex(/^[A-Za-z0-9-]{1,100}$/, 'Nome de header inválido'),
   value: z.string().max(8192),
@@ -19,12 +20,17 @@ const oauthClient = z.object({
 });
 const oauthScopes = z.string().trim().max(1000).regex(/^[\w:./ -]*$/, 'Escopos inválidos').optional();
 
+const probeSchema = z
+  .object({ templateId: z.string().uuid().optional(), url: z.string().trim().url('URL inválida').max(2000).optional() })
+  .refine((v) => Boolean(v.templateId || v.url), 'Informe templateId ou url');
+
 const createSchema = z.discriminatedUnion('source', [
   z.object({
     source: z.literal('template'),
     templateId: z.string().uuid(),
     slug,
     name,
+    logoUrl,
     values: z.record(z.string().max(8192)).default({}),
     oauthClient: oauthClient.optional(),
     oauthScopes,
@@ -36,6 +42,7 @@ const createSchema = z.discriminatedUnion('source', [
     transport: z.enum(['http', 'sse']),
     slug,
     name,
+    logoUrl,
     upstreamAuth: z.enum(['none', 'headers', 'oauth']).default('none'),
     headers: z.array(header).max(20).default([]),
     oauthClient: oauthClient.optional(),
@@ -46,7 +53,10 @@ const createSchema = z.discriminatedUnion('source', [
 const updateSchema = z.object({
   name: name.optional(),
   slug: slug.optional(),
+  logoUrl,
   url: z.string().trim().url('URL inválida').max(2000).optional(),
+  transport: z.enum(['http', 'sse']).optional(),
+  upstreamAuth: z.enum(['none', 'headers', 'oauth']).optional(),
   values: z.record(z.string().max(8192)).optional(),
   headers: z.array(header.extend({ value: z.string().max(8192).optional() })).max(20).optional(),
   oauthClient: oauthClient.nullable().optional(),
@@ -67,6 +77,13 @@ export class InstallationsController {
   @Post()
   create(@CurrentUser() user: User, @Body(new ZodPipe(createSchema)) body: CreateInstallation) {
     return this.svc.create(user, body);
+  }
+
+  /** Antes de instalar: o provedor OAuth aceita registro automático ou exige Client ID / Secret? */
+  @Post('oauth/probe')
+  @HttpCode(200)
+  probeOAuth(@CurrentUser() user: User, @Body(new ZodPipe(probeSchema)) body: z.infer<typeof probeSchema>) {
+    return this.svc.probeOAuth(user, body);
   }
 
   @Get(':id')
@@ -97,6 +114,11 @@ export class InstallationsController {
     return this.svc.upgrade(user, id);
   }
 
+  @Get(':id/oauth/registration')
+  oauthRegistration(@CurrentUser() user: User, @Param('id', ParseUUIDPipe) id: string, @Query('fresh') fresh?: string) {
+    return this.svc.oauthRegistration(user, id, fresh === '1');
+  }
+
   @Post(':id/oauth/start')
   @HttpCode(200)
   startOAuth(@CurrentUser() user: User, @Param('id', ParseUUIDPipe) id: string) {
@@ -110,10 +132,20 @@ export class InstallationsController {
   }
 }
 
-/** Callback do OAuth upstream (SPEC §9.2). Fora do guard: o state assinado identifica a instalação. */
+/** Callback e Client ID Metadata Document (CIMD) do OAuth upstream (SPEC §9.2). */
 @Controller('oauth/upstream')
 export class UpstreamOAuthController {
   constructor(private readonly svc: InstallationsService) {}
+
+  @Public()
+  @Get('client-metadata.json')
+  clientMetadata(@Res() res: Response) {
+    return res
+      .setHeader('Content-Type', 'application/json; charset=utf-8')
+      .setHeader('Cache-Control', 'public, max-age=3600')
+      .setHeader('Access-Control-Allow-Origin', '*')
+      .json(upstreamClientMetadataDocument());
+  }
 
   @Public()
   @Get('callback')

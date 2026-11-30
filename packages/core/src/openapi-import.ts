@@ -1,14 +1,12 @@
 import { parse as parseYaml } from 'yaml';
 import type { HttpMethod } from './db';
-import { HTTP_METHODS, type UrlParamMapping } from './rest';
+import { HTTP_METHODS, normalizeUrlParams, type UrlParamMapping } from './rest';
 
-export const MAX_SPEC_BYTES = 1_572_864; // 1.5 MiB
-export const MAX_PREVIEW_OPERATIONS = 200;
-export const MAX_COMMIT_OPERATIONS = 50;
+export const MAX_SPEC_BYTES = 10_485_760; // 10 MiB
 const MAX_SCHEMA_DEPTH = 16;
 const MAX_SCHEMA_BYTES = 64 * 1024;
 
-export type ApiSpecFormat = 'openapi3' | 'swagger2' | 'postman';
+export type ApiSpecFormat = 'openapi3' | 'swagger2' | 'postman' | 'docs';
 
 export interface DetectedAuthScheme {
   key: string;
@@ -106,7 +104,7 @@ function uniqueSlug(base: string, used: Set<string>): string {
     used.add(root);
     return root;
   }
-  for (let i = 2; i < 1000; i++) {
+  for (let i = 2; i < 10000; i++) {
     const suffix = `-${i}`;
     const candidate = `${root.slice(0, 40 - suffix.length).replace(/-+$/, '')}${suffix}`;
     if (!used.has(candidate)) {
@@ -125,7 +123,10 @@ export function parseRawSpecDocument(raw: string): Record<string, unknown> {
     throw new SpecImportError('SPEC_EMPTY', 'Informe o documento OpenAPI, Swagger ou Postman.');
   }
   if (Buffer.byteLength(raw, 'utf8') > MAX_SPEC_BYTES) {
-    throw new SpecImportError('SPEC_TOO_LARGE', `Especificação excede o limite máximo de ${Math.round(MAX_SPEC_BYTES / 1024)} KB.`);
+    throw new SpecImportError(
+      'SPEC_TOO_LARGE',
+      `Especificação excede o limite máximo de ${(MAX_SPEC_BYTES / 1024 / 1024).toFixed(0)} MiB.`,
+    );
   }
   const trimmed = raw.trim();
   if (trimmed.startsWith('<')) {
@@ -157,7 +158,7 @@ export function parseRawSpecDocument(raw: string): Record<string, unknown> {
 }
 
 /** Detecta se um objeto já parseado corresponde a OpenAPI 3.x, Swagger 2.0 ou Postman Collection v2.x. */
-export function detectSpecFormat(doc: Record<string, unknown>): ApiSpecFormat | null {
+export function detectSpecFormat(doc: Record<string, unknown>): 'openapi3' | 'swagger2' | 'postman' | null {
   if (typeof doc.openapi === 'string' && /^3\.\d+/.test(doc.openapi.trim())) return 'openapi3';
   if (typeof doc.swagger === 'string' && /^2\.\d+/.test(doc.swagger.trim())) return 'swagger2';
   const info = isPlainObject(doc.info) ? doc.info : null;
@@ -363,7 +364,7 @@ function safeServerUrl(raw: string, fallbackOrigin?: string): string | null {
   return null;
 }
 
-function inferSchemaFromSample(sample: unknown, depth = 0): Record<string, unknown> | null {
+export function inferSchemaFromSample(sample: unknown, depth = 0): Record<string, unknown> | null {
   if (depth > 8) return null;
   if (sample === null) return { type: 'null' };
   if (Array.isArray(sample)) {
@@ -536,10 +537,6 @@ function parseOpenApiOrSwagger(
       if (!isPlainObject(rawOp)) continue;
 
       totalFound++;
-      if (operations.length >= MAX_PREVIEW_OPERATIONS) {
-        truncated = true;
-        continue;
-      }
 
       const method = upper as HttpMethod;
       const opWarnings: string[] = [];
@@ -595,11 +592,16 @@ function parseOpenApiOrSwagger(
             opWarnings.push(`Parâmetro "${pName}" possui caracteres fora do padrão e foi ignorado.`);
             continue;
           }
+          const isArrayParam =
+            loc === 'query' &&
+            (pSchema?.type === 'array' || p.type === 'array' || pName.endsWith('[]'));
+          const itemSchema = isArrayParam && isPlainObject(pSchema?.items) ? pSchema.items : isArrayParam && isPlainObject(p.items) ? p.items : null;
           urlParams.push({
             name: pName,
             in: loc,
             sourceKey: '',
-            type: mapParamType(pSchema, p.type),
+            type: mapParamType(itemSchema ?? pSchema, itemSchema?.type ?? p.type),
+            multiple: isArrayParam,
             description: sanitizeDescription(p.description, 300),
             required: loc === 'path' ? true : Boolean(p.required),
             defaultValue:
@@ -640,12 +642,17 @@ function parseOpenApiOrSwagger(
             in: 'path',
             sourceKey: '',
             type: 'string',
+            multiple: false,
             description: '',
             required: true,
             defaultValue: '',
           });
         }
       }
+
+      const normalizedUrlParams = normalizeUrlParams(urlParams);
+      urlParams.length = 0;
+      urlParams.push(...normalizedUrlParams);
 
       // Request body (OpenAPI 3)
       if (format === 'openapi3' && rawOp.requestBody && method !== 'GET') {
@@ -728,10 +735,7 @@ function parseOpenApiOrSwagger(
     }
   }
 
-  if (truncated) {
-    warnings.push(`A especificação possui ${totalFound} operações; exibindo as primeiras ${MAX_PREVIEW_OPERATIONS}.`);
-  }
-
+  void totalFound;
   const compatibleCount = operations.filter((o) => o.compatible).length;
   return {
     detectedFormat: format,
@@ -799,6 +803,7 @@ function parsePostmanUrl(rawUrl: unknown, variables: Map<string, string>, fallba
           in: 'query',
           sourceKey: '',
           type: 'string',
+          multiple: name.endsWith('[]'),
           description: sanitizeDescription(q.description, 300),
           required: false,
           defaultValue: '',
@@ -815,6 +820,7 @@ function parsePostmanUrl(rawUrl: unknown, variables: Map<string, string>, fallba
           in: 'path',
           sourceKey: '',
           type: 'string',
+          multiple: false,
           description: sanitizeDescription(v.description, 300),
           required: true,
           defaultValue: '',
@@ -836,7 +842,7 @@ function parsePostmanUrl(rawUrl: unknown, variables: Map<string, string>, fallba
       const [k] = pair.split('=');
       const name = decodeURIComponent(k ?? '').trim();
       if (name && /^[A-Za-z0-9_.\-\[\]]+$/.test(name)) {
-        urlParams.push({ name, in: 'query', sourceKey: '', type: 'string', description: '', required: false, defaultValue: '' });
+        urlParams.push({ name, in: 'query', sourceKey: '', type: 'string', multiple: name.endsWith('[]'), description: '', required: false, defaultValue: '' });
       }
     }
   }
@@ -886,11 +892,11 @@ function parsePostmanUrl(rawUrl: unknown, variables: Map<string, string>, fallba
   for (const m of pathPart.matchAll(/\{([A-Za-z0-9_.\-]+)\}/g)) {
     const ph = m[1];
     if (!urlParams.some((u) => u.in === 'path' && u.name === ph)) {
-      urlParams.push({ name: ph, in: 'path', sourceKey: '', type: 'string', description: '', required: true, defaultValue: '' });
+      urlParams.push({ name: ph, in: 'path', sourceKey: '', type: 'string', multiple: false, description: '', required: true, defaultValue: '' });
     }
   }
 
-  return { baseUrl, path: pathPart, urlParams };
+  return { baseUrl, path: pathPart, urlParams: normalizeUrlParams(urlParams) };
 }
 
 function parsePostmanCollection(
@@ -946,10 +952,6 @@ function parsePostmanCollection(
       if (!(HTTP_METHODS as readonly string[]).includes(upper)) continue;
 
       totalFound++;
-      if (operations.length >= MAX_PREVIEW_OPERATIONS) {
-        truncated = true;
-        continue;
-      }
 
       const method = upper as HttpMethod;
       const opWarnings: string[] = [];
@@ -1034,10 +1036,7 @@ function parsePostmanCollection(
     const safe = safeServerUrl(opts.fallbackOrigin);
     if (safe) servers.push(safe);
   }
-  if (truncated) {
-    warnings.push(`A coleção possui ${totalFound} requisições; exibindo as primeiras ${MAX_PREVIEW_OPERATIONS}.`);
-  }
-
+  void totalFound;
   const compatibleCount = operations.filter((o) => o.compatible).length;
   return {
     detectedFormat: 'postman',

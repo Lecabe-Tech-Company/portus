@@ -124,6 +124,7 @@ export class PlugwayOAuthProvider implements OAuthServerProvider {
         accessExpiresAt: new Date(Date.now() + OAUTH_ACCESS_TTL_SEC * 1000),
         expiresAt: new Date(Date.now() + OAUTH_REFRESH_TTL_SEC * 1000),
         oauthClientId: client.client_id,
+        allowAdminTools: Boolean(issued.allowAdminTools),
         installations: {
           create: scopes.map((s) => ({
             installationId: s.installationId,
@@ -175,7 +176,12 @@ export class PlugwayOAuthProvider implements OAuthServerProvider {
       scopes: [],
       // Token manual sem expiração: o SDK exige expiresAt numérico; usa um horizonte longo.
       expiresAt: Math.floor((expiresAt ?? new Date(Date.now() + 365 * 86400_000)).getTime() / 1000),
-      extra: { grantId: grant.id, userId: grant.userId, manageCategories: grant.manageCategories && grant.user.role === 'admin' && Boolean(grant.user.mfaEnabledAt) },
+      extra: {
+        grantId: grant.id,
+        userId: grant.userId,
+        role: grant.user.role,
+        allowAdminTools: grant.user.role === 'admin' && grant.allowAdminTools,
+      },
     };
   }
 

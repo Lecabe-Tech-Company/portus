@@ -1,4 +1,4 @@
-import { BadRequestException, Body, Controller, Delete, ForbiddenException, Get, HttpCode, NotFoundException, Param, ParseUUIDPipe, Patch, Post } from '@nestjs/common';
+import { BadRequestException, Body, Controller, Delete, Get, HttpCode, NotFoundException, Param, ParseUUIDPipe, Patch, Post } from '@nestjs/common';
 import { z } from 'zod';
 import { configuredEndpointIds, newAccessToken, Prisma, prisma, type GrantInstallationScope, type User } from '@plugway/core';
 import { CurrentUser } from '../common/session';
@@ -13,17 +13,19 @@ export const grantScopeItemSchema = z.object({
 });
 
 const createSchema = z.object({
-  manageCategories: z.boolean().optional(),
   name: z.string().trim().min(1, 'Informe um nome').max(80),
   installationIds: z.array(z.string().uuid()).max(500).optional(),
   installations: z.array(grantScopeItemSchema).max(500).optional(),
   expiresInDays: z.number().int().min(1).max(3650).nullable().default(null),
+  allowAdminTools: z.boolean().optional().default(false),
 });
 const updateSchema = z.object({
-  manageCategories: z.boolean().optional(),
   name: z.string().trim().min(1).max(80).optional(),
   installationIds: z.array(z.string().uuid()).max(500).optional(),
   installations: z.array(grantScopeItemSchema).max(500).optional(),
+  expiresAt: z.string().datetime().nullable().optional(),
+  expiresInDays: z.number().int().min(1).max(3650).nullable().optional(),
+  allowAdminTools: z.boolean().optional(),
 });
 
 export const grantInclude = {
@@ -57,12 +59,12 @@ export function publicGrant(
     id: g.id,
     type: g.type,
     name: g.name,
-    manageCategories: g.manageCategories,
     tokenPrefix: g.tokenPrefix,
     clientName: meta?.client_name ?? null,
     lastUsedAt: g.lastUsedAt,
     expiresAt: g.expiresAt,
     revokedAt: g.revokedAt,
+    allowAdminTools: g.allowAdminTools,
     createdAt: g.createdAt,
     installations: g.installations.map((row) => {
       const cached = (row.installation.toolCache?.tools as { name: string }[] | undefined) ?? [];
@@ -149,17 +151,23 @@ export class GrantsController {
 
   @Get()
   async list(@CurrentUser() user: User) {
-    const [rows, endpoints] = await Promise.all([
+    const since30d = new Date(Date.now() - 30 * 86400_000);
+    const [rows, endpoints, callGroups] = await Promise.all([
       prisma.accessGrant.findMany({ where: { userId: user.id }, include: grantInclude, orderBy: { createdAt: 'desc' } }),
       this.userEndpoints(user.id),
+      prisma.callLog.groupBy({
+        by: ['grantId'],
+        where: { userId: user.id, grantId: { not: null }, createdAt: { gte: since30d } },
+        _count: true,
+      }),
     ]);
-    return rows.map((r) => publicGrant(r, endpoints));
+    const callsByGrant = new Map(callGroups.map((g) => [g.grantId as string, g._count]));
+    return rows.map((r) => ({ ...publicGrant(r, endpoints), calls30d: callsByGrant.get(r.id) ?? 0 }));
   }
 
   /** CU-10: o token aparece uma única vez nesta resposta. */
   @Post()
   async create(@CurrentUser() user: User, @Body(new ZodPipe(createSchema)) body: z.infer<typeof createSchema>) {
-    if (body.manageCategories && (user.role !== 'admin' || !user.mfaEnabledAt)) throw new ForbiddenException('Requer administrador com MFA.');
     const scopes = await normalizeGrantScopes(user.id, body);
     const { token, hash, display } = newAccessToken('token');
     const [g, endpoints] = await Promise.all([
@@ -168,10 +176,10 @@ export class GrantsController {
           userId: user.id,
           type: 'token',
           name: body.name,
-          manageCategories: body.manageCategories,
           tokenPrefix: display,
           tokenHash: hash,
           expiresAt: body.expiresInDays ? new Date(Date.now() + body.expiresInDays * 86400_000) : null,
+          allowAdminTools: user.role === 'admin' && Boolean(body.allowAdminTools),
           installations: {
             create: scopes.map((s) => ({
               installationId: s.installationId,
@@ -184,7 +192,7 @@ export class GrantsController {
       }),
       this.userEndpoints(user.id),
     ]);
-    return { grant: publicGrant(g, endpoints), token };
+    return { grant: { ...publicGrant(g, endpoints), calls30d: 0 }, token };
   }
 
   @Patch(':id')
@@ -195,9 +203,18 @@ export class GrantsController {
   ) {
     const g = await prisma.accessGrant.findFirst({ where: { id, userId: user.id } });
     if (!g) throw new NotFoundException('Credencial não encontrada');
-    if (body.manageCategories && (user.role !== 'admin' || !user.mfaEnabledAt)) throw new ForbiddenException('Requer administrador com MFA.');
     const hasScope = body.installations !== undefined || body.installationIds !== undefined;
     const scopes = hasScope ? await normalizeGrantScopes(user.id, body) : undefined;
+    const updateData: Prisma.AccessGrantUpdateInput = {};
+    if (body.name !== undefined) updateData.name = body.name;
+    if (body.allowAdminTools !== undefined) {
+      updateData.allowAdminTools = user.role === 'admin' && Boolean(body.allowAdminTools);
+    }
+    if (body.expiresAt !== undefined) {
+      updateData.expiresAt = body.expiresAt ? new Date(body.expiresAt) : null;
+    } else if (body.expiresInDays !== undefined) {
+      updateData.expiresAt = body.expiresInDays ? new Date(Date.now() + body.expiresInDays * 86400_000) : null;
+    }
     const [updated, endpoints] = await Promise.all([
       prisma.$transaction(async (tx) => {
         if (scopes) {
@@ -213,7 +230,7 @@ export class GrantsController {
             });
           }
         }
-        return tx.accessGrant.update({ where: { id }, data: { name: body.name, manageCategories: body.manageCategories }, include: grantInclude });
+        return tx.accessGrant.update({ where: { id }, data: updateData, include: grantInclude });
       }),
       this.userEndpoints(user.id),
     ]);
