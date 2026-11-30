@@ -66,7 +66,7 @@ const SUPPORTED_BADGES = [
 
 const METHODS: (HttpMethod | 'all')[] = ['all', 'GET', 'POST', 'PUT', 'PATCH', 'DELETE'];
 const SELECT_CLS =
-  'h-9 w-full rounded-[var(--radius-control)] border border-[var(--border)] bg-white px-2.5 text-[13px] text-[var(--title)] focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-[var(--focus-ring)]';
+  'h-9 w-full rounded-[var(--radius-control)] border border-[var(--border)] bg-[var(--surface)] px-2.5 text-[13px] text-[var(--title)] focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-[var(--focus-ring)]';
 
 export default function ImportApiPage() {
   const router = useRouter();
@@ -499,13 +499,63 @@ export default function ImportApiPage() {
     }
   }
 
+  const activeStep = importJob ? 3 : preview ? 2 : 1;
+
   return (
     <>
       <PageHeader
-        title="Importar API REST"
-        description="Cole o link da sua API ou documentação (Swagger, Knuckles Scribe, OpenAPI, Redoc, Scalar) ou envie o arquivo JSON/YAML para configurar os endpoints automaticamente."
-        back={{ label: 'Endpoints REST', href: '/endpoints' }}
+        title="Importar API"
+        description="Cole o link da documentação (OpenAPI, Swagger, Scribe, ReadMe, Mintlify, Stripe, etc.) ou envie JSON/YAML para importar os endpoints."
+        breadcrumbs={[
+          { label: 'APIs', href: '/endpoints' },
+          { label: 'Importar API' },
+        ]}
       />
+
+      {/* Stepper guiado em 3 etapas */}
+      <ol
+        aria-label="Etapas da importação"
+        className="mb-6 grid gap-2 border-b border-[var(--border)] pb-4 sm:grid-cols-3"
+      >
+        {(
+          [
+            { n: 1, label: 'Fonte da API', sub: 'URL ou arquivo (até 10 MiB)' },
+            { n: 2, label: 'Revisar & Selecionar', sub: 'API de destino e endpoints' },
+            { n: 3, label: 'Importação (SSE)', sub: 'Fila assíncrona em tempo real' },
+          ] as const
+        ).map((s) => {
+          const done = activeStep > s.n;
+          const current = activeStep === s.n;
+          return (
+            <li
+              key={s.n}
+              className={cn(
+                'flex items-center gap-3 rounded-[var(--radius-control)] px-3 py-2 transition-colors',
+                current && 'bg-[var(--surface-warm)]/70',
+              )}
+            >
+              <span
+                className={cn(
+                  'grid size-6 shrink-0 place-items-center rounded-full text-[11.5px] font-semibold',
+                  done
+                    ? 'bg-[var(--positive-soft)] text-[var(--positive)]'
+                    : current
+                      ? 'bg-[var(--accent)] text-[var(--on-accent)]'
+                      : 'border border-[var(--border-strong)] text-[var(--muted)]',
+                )}
+              >
+                {done ? '✓' : s.n}
+              </span>
+              <span className="min-w-0">
+                <span className={cn('block text-[13px] font-semibold', current ? 'text-[var(--title)]' : 'text-[var(--muted)]')}>
+                  {s.label}
+                </span>
+                <span className="block truncate text-[11.5px] text-[var(--muted)]">{s.sub}</span>
+              </span>
+            </li>
+          );
+        })}
+      </ol>
 
       {!preview ? (
         <form onSubmit={analyze} className="grid gap-5" noValidate>
@@ -526,7 +576,7 @@ export default function ImportApiPage() {
                     'inline-flex h-9 cursor-pointer items-center gap-2 rounded-[var(--radius-control)] border px-3.5 text-[13px] font-medium transition-colors',
                     sourceMode === 'url'
                       ? 'border-[var(--accent)] bg-[var(--accent-soft)] text-[var(--accent-strong)]'
-                      : 'border-[var(--border)] bg-white text-[var(--text)] hover:bg-[var(--surface-muted)]',
+                      : 'border-[var(--border)] bg-[var(--surface)] text-[var(--text)] hover:bg-[var(--surface-muted)]',
                   )}
                 >
                   <Globe className="h-4 w-4" aria-hidden="true" />
@@ -542,7 +592,7 @@ export default function ImportApiPage() {
                     'inline-flex h-9 cursor-pointer items-center gap-2 rounded-[var(--radius-control)] border px-3.5 text-[13px] font-medium transition-colors',
                     sourceMode === 'document'
                       ? 'border-[var(--accent)] bg-[var(--accent-soft)] text-[var(--accent-strong)]'
-                      : 'border-[var(--border)] bg-white text-[var(--text)] hover:bg-[var(--surface-muted)]',
+                      : 'border-[var(--border)] bg-[var(--surface)] text-[var(--text)] hover:bg-[var(--surface-muted)]',
                   )}
                 >
                   <FileUp className="h-4 w-4" aria-hidden="true" />
@@ -636,7 +686,7 @@ export default function ImportApiPage() {
                         'Selecione um arquivo .json, .yaml ou .yml (máx. 10 MiB) ou cole o conteúdo abaixo.'
                       )}
                     </span>
-                    <label className="inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-[var(--radius-control)] border border-[var(--border)] bg-white px-3 text-[12.5px] font-medium text-[var(--title)] transition-colors hover:bg-[var(--surface-muted)]">
+                    <label className="inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-[var(--radius-control)] border border-[var(--border)] bg-[var(--surface)] px-3 text-[12.5px] font-medium text-[var(--title)] transition-colors hover:bg-[var(--surface-muted)]">
                       Escolher arquivo
                       <input
                         type="file"
@@ -707,7 +757,7 @@ export default function ImportApiPage() {
           </div>
 
           {portalSpecs.length > 1 && (
-            <div className="grid gap-2.5 rounded-[var(--radius-card)] border border-[var(--border)] bg-white px-4 py-3 text-[12.5px]">
+            <div className="grid gap-2.5 rounded-[var(--radius-card)] border border-[var(--border)] bg-[var(--surface)] px-4 py-3 text-[12.5px]">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <span className="font-medium text-[var(--title)]">
                   {preview.detectedFormat === 'docs'
@@ -750,7 +800,7 @@ export default function ImportApiPage() {
                           'code-block inline-flex h-7 cursor-pointer items-center gap-1.5 rounded-full border px-3 text-[12px] font-medium transition-colors disabled:opacity-60',
                           active
                             ? 'border-[var(--accent)] bg-[var(--accent-soft)] text-[var(--accent-strong)]'
-                            : 'border-[var(--border)] bg-white text-[var(--text)] hover:bg-[var(--surface-muted)]',
+                            : 'border-[var(--border)] bg-[var(--surface)] text-[var(--text)] hover:bg-[var(--surface-muted)]',
                         )}
                       >
                         {loadingThis ? 'Carregando…' : spec.label}
@@ -798,7 +848,7 @@ export default function ImportApiPage() {
                       'inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-full border px-3 text-[12.5px] font-medium transition-colors disabled:cursor-not-allowed disabled:opacity-50',
                       serviceMode === opt.id
                         ? 'border-[var(--accent)] bg-[var(--accent-soft)] text-[var(--accent-strong)]'
-                        : 'border-[var(--border)] bg-white text-[var(--text)] hover:bg-[var(--surface-muted)]',
+                        : 'border-[var(--border)] bg-[var(--surface)] text-[var(--text)] hover:bg-[var(--surface-muted)]',
                     )}
                   >
                     <Layers className="h-3.5 w-3.5" aria-hidden="true" />
@@ -1018,7 +1068,7 @@ export default function ImportApiPage() {
                         'h-8 cursor-pointer rounded-full border px-2.5 text-[12px] font-medium transition-colors',
                         opMethod === m
                           ? 'border-[var(--accent)] bg-[var(--accent-soft)] text-[var(--accent-strong)]'
-                          : 'border-[var(--border)] bg-white text-[var(--text)] hover:bg-[var(--surface-muted)]',
+                          : 'border-[var(--border)] bg-[var(--surface)] text-[var(--text)] hover:bg-[var(--surface-muted)]',
                       )}
                     >
                       {m === 'all' ? 'Todos' : m}
@@ -1027,7 +1077,7 @@ export default function ImportApiPage() {
                 </div>
               </div>
 
-              <ul className="max-h-[480px] divide-y divide-[var(--border)] overflow-y-auto rounded-[var(--radius-control)] border border-[var(--border)] bg-white">
+              <ul className="max-h-[480px] divide-y divide-[var(--border)] overflow-y-auto rounded-[var(--radius-control)] border border-[var(--border)] bg-[var(--surface)]">
                 {filteredOps.slice(0, visibleOpsLimit).map((op) => {
                   const checked = selectedKeys.has(op.key);
                   const curSlug = effectiveSlug(op);
@@ -1132,7 +1182,7 @@ export default function ImportApiPage() {
                   ? 'border-[var(--success)]/40 bg-[var(--success)]/5'
                   : importJob.status === 'failed'
                     ? 'border-[var(--destructive)]/40 bg-[var(--destructive)]/5'
-                    : 'border-[var(--accent)]/40 bg-white',
+                    : 'border-[var(--accent)]/40 bg-[var(--surface)]',
               )}
             >
               <div className="flex flex-wrap items-center justify-between gap-2">
@@ -1198,7 +1248,7 @@ export default function ImportApiPage() {
               )}
 
               {importJob.failedItems && importJob.failedItems.length > 0 && (
-                <div className="grid gap-1.5 rounded-[var(--radius-control)] border border-[var(--warning)]/35 bg-white p-3">
+                <div className="grid gap-1.5 rounded-[var(--radius-control)] border border-[var(--warning)]/35 bg-[var(--surface)] p-3">
                   <p className="text-[12px] font-semibold text-[var(--title)]">
                     Endpoints não importados ({importJob.failedCount ?? importJob.failedItems.length}):
                   </p>
@@ -1238,8 +1288,16 @@ export default function ImportApiPage() {
                     <Button type="button" variant="outline" size="sm" onClick={() => { setImportJob(null); setPreview(null); }}>
                       Importar outra API
                     </Button>
-                    <Button type="button" size="sm" onClick={() => router.push('/endpoints')}>
-                      Ver endpoints importados
+                    <Button
+                      type="button"
+                      size="sm"
+                      onClick={() =>
+                        router.push(
+                          importJob.service?.id ? `/endpoints/services/${importJob.service.id}` : '/endpoints',
+                        )
+                      }
+                    >
+                      {importJob.service ? `Abrir ${importJob.service.name}` : 'Ver endpoints importados'}
                     </Button>
                   </div>
                 </div>
@@ -1249,7 +1307,7 @@ export default function ImportApiPage() {
 
           {commitError && <ErrorState message={commitError} />}
 
-          <div className="flex flex-wrap items-center justify-between gap-3 rounded-[var(--radius-card)] border border-[var(--border)] bg-white px-5 py-4">
+          <div className="flex flex-wrap items-center justify-between gap-3 rounded-[var(--radius-card)] border border-[var(--border)] bg-[var(--surface)] px-5 py-4">
             <p className="text-[13px] text-[var(--text)]">
               <strong className="text-[var(--title)]">{selectedOps.length}</strong> endpoint{selectedOps.length === 1 ? '' : 's'} pronto
               {selectedOps.length === 1 ? '' : 's'} para importação ({draftMode ? 'como rascunho' : 'ativos imediatamente'}).

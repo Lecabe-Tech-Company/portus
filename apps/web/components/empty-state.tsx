@@ -19,7 +19,7 @@ export function EmptyState({
   return (
     <div className={cn('grid min-h-48 place-items-center px-6 py-10 text-center', className)}>
       <div className="max-w-sm">
-        <span className="mx-auto mb-4 grid h-11 w-11 place-items-center rounded-full border border-[var(--border)] bg-white text-[var(--muted)]">
+        <span className="mx-auto mb-4 grid h-11 w-11 place-items-center rounded-full border border-[var(--border)] bg-[var(--surface-warm)] text-[var(--title)]">
           <Icon className="h-5 w-5" aria-hidden="true" strokeWidth={1.75} />
         </span>
         <p className="text-[15px] font-semibold text-[var(--title)]">{title}</p>

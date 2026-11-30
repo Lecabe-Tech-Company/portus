@@ -9,12 +9,14 @@ import {
   executeRestEndpoint,
   maskEndpointHeaders,
   normalizeUrlParams,
+  parseEndpointHooks,
   parseUrlParams,
   prisma,
   Prisma,
   refreshUserBuiltinInstallations,
   RestValidationError,
   publicRestError,
+  type EndpointHooksConfig,
   type RestResponsePolicy,
   type HttpMethod,
   type RestCallInput,
@@ -39,6 +41,7 @@ export interface CreateRestEndpointInput {
   timeoutMs: number;
   enabled: boolean;
   responsePolicy?: RestResponsePolicy;
+  hooks?: EndpointHooksConfig;
 }
 
 export interface UpdateRestEndpointInput {
@@ -56,6 +59,7 @@ export interface UpdateRestEndpointInput {
   timeoutMs?: number;
   enabled?: boolean;
   responsePolicy?: RestResponsePolicy;
+  hooks?: EndpointHooksConfig;
 }
 
 const MAX_SCHEMA_BYTES = 64 * 1024;
@@ -145,9 +149,31 @@ export class RestEndpointsService {
     return normalizeUrlParams(params);
   }
 
+  private async assertHooks(user: User, hooks: EndpointHooksConfig | undefined, selfId?: string): Promise<EndpointHooksConfig> {
+    const parsed = parseEndpointHooks(hooks ?? { pre: [], post: [] });
+    const allIds = [...new Set([...parsed.pre, ...parsed.post].map((h) => h.endpointId))];
+    if (selfId && allIds.includes(selfId)) {
+      throw new BadRequestException({
+        message: 'Um endpoint não pode chamar a si mesmo como pré ou pós-chamada.',
+        fields: { hooks: 'Auto-referência não permitida' },
+      });
+    }
+    if (allIds.length) {
+      const count = await prisma.restEndpoint.count({ where: { userId: user.id, id: { in: allIds } } });
+      if (count !== allIds.length) {
+        throw new BadRequestException({
+          message: 'Endpoint auxiliar inválido em pré/pós-chamadas.',
+          fields: { hooks: 'Um ou mais endpoints referenciados não pertencem à sua conta' },
+        });
+      }
+    }
+    return parsed;
+  }
+
   private summary(ep: RestEndpointWithService) {
     const headers = decryptEndpointHeaders(ep.headers);
     const urlParams = parseUrlParams(ep.urlParams);
+    const hooks = parseEndpointHooks((ep as { hooks?: unknown }).hooks);
     return {
       id: ep.id,
       slug: ep.slug,
@@ -160,6 +186,8 @@ export class RestEndpointsService {
       url: ep.url,
       urlParamsCount: urlParams.length,
       headerCount: headers.length,
+      preHooksCount: hooks.pre.length,
+      postHooksCount: hooks.post.length,
       hasInputSchema: Boolean(ep.inputSchema && Object.keys(ep.inputSchema as object).length > 0),
       hasOutputSchema: Boolean(ep.outputSchema && Object.keys(ep.outputSchema as object).length > 0),
       timeoutMs: ep.timeoutMs,
@@ -170,15 +198,36 @@ export class RestEndpointsService {
     };
   }
 
-  private detail(ep: RestEndpointWithService) {
+  private async detail(ep: RestEndpointWithService) {
     const headers = decryptEndpointHeaders(ep.headers);
     const urlParams = parseUrlParams(ep.urlParams);
+    const hooks = parseEndpointHooks((ep as { hooks?: unknown }).hooks);
+    const hookIds = [...new Set([...hooks.pre, ...hooks.post].map((h) => h.endpointId))];
+    const targets = hookIds.length
+      ? await prisma.restEndpoint.findMany({
+          where: { userId: ep.userId, id: { in: hookIds } },
+          select: { id: true, name: true, slug: true, method: true, enabled: true },
+        })
+      : [];
+    const byId = new Map(targets.map((t) => [t.id, t]));
+    const hydrate = (steps: EndpointHooksConfig['pre']) =>
+      steps.map((s) => {
+        const target = byId.get(s.endpointId);
+        return {
+          ...s,
+          endpointName: target?.name,
+          endpointSlug: target?.slug,
+          endpointMethod: target?.method,
+          endpointEnabled: target?.enabled,
+        };
+      });
     return {
       ...this.summary(ep),
       headers: maskEndpointHeaders(headers),
       urlParams: adminMappings(urlParams),
       inputSchema: ep.inputSchema ?? null,
       outputSchema: ep.outputSchema ?? null,
+      hooks: { pre: hydrate(hooks.pre), post: hydrate(hooks.post) },
     };
   }
 
@@ -204,6 +253,7 @@ export class RestEndpointsService {
     this.assertSchemaSize('inputSchema', input.inputSchema);
     this.assertSchemaSize('outputSchema', input.outputSchema);
     const serviceId = await this.assertOwnService(user, input.serviceId);
+    const hooks = await this.assertHooks(user, input.hooks);
 
     if (await prisma.restEndpoint.findUnique({ where: { userId_slug: { userId: user.id, slug: input.slug } } })) {
       throw new ConflictException({
@@ -235,6 +285,7 @@ export class RestEndpointsService {
             outputSchema: input.outputSchema ? (input.outputSchema as Prisma.InputJsonValue) : undefined,
             timeoutMs: input.timeoutMs,
             responsePolicy: input.responsePolicy ?? 'metadata_only',
+            hooks: hooks as unknown as Prisma.InputJsonValue,
             enabled: input.enabled,
           },
           include: serviceInclude,
@@ -259,6 +310,10 @@ export class RestEndpointsService {
       data.serviceId = await this.assertOwnService(user, input.serviceId);
     }
     if (input.useServiceAuth !== undefined) data.useServiceAuth = input.useServiceAuth;
+    if (input.hooks !== undefined) {
+      const validatedHooks = await this.assertHooks(user, input.hooks, id);
+      data.hooks = validatedHooks as unknown as Prisma.InputJsonValue;
+    }
     if (input.method !== undefined) data.method = input.method;
     if (input.timeoutMs !== undefined) data.timeoutMs = input.timeoutMs;
     if (input.enabled !== undefined) data.enabled = input.enabled;

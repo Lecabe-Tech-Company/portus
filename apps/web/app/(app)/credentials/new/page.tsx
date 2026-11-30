@@ -12,8 +12,12 @@ export default function NewCredentialPage() {
   return (
     <>
       <PageHeader
-        title="Novo token"
-        back={{ label: 'Credenciais', href: '/credentials' }}
+        title="Nova credencial"
+        breadcrumbs={[
+          { label: 'Credenciais', href: '/credentials' },
+          { label: 'Nova credencial' },
+        ]}
+        description="Defina nome, expiração e conecte apenas os conectores, ferramentas e endpoints que o agente poderá utilizar."
       />
       {installs.error && <ErrorState message={installs.error} onRetry={installs.reload} />}
       {installs.loading && <Skeleton className="h-80 w-full" />}

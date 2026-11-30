@@ -89,6 +89,33 @@ export interface RestServiceSummary extends RestServiceRef {
   updatedAt: string;
 }
 
+export interface EndpointHookStep {
+  id: string;
+  endpointId: string;
+  label: string;
+  onError: 'abort' | 'continue';
+  endpointName?: string;
+  endpointSlug?: string;
+  endpointMethod?: HttpMethod;
+  endpointEnabled?: boolean;
+}
+
+export interface EndpointHooksConfig {
+  pre: EndpointHookStep[];
+  post: EndpointHookStep[];
+}
+
+export interface EndpointExecutionTraceStep {
+  phase: 'service_auth' | 'pre' | 'main' | 'post';
+  label: string;
+  endpointId?: string;
+  method?: HttpMethod;
+  status: 'ok' | 'skipped' | 'error';
+  httpStatus?: number;
+  durationMs?: number;
+  detail?: string;
+}
+
 export interface RestEndpointSummary {
   id: string;
   slug: string;
@@ -101,6 +128,8 @@ export interface RestEndpointSummary {
   url: string;
   urlParamsCount: number;
   headerCount: number;
+  preHooksCount?: number;
+  postHooksCount?: number;
   hasInputSchema: boolean;
   hasOutputSchema: boolean;
   timeoutMs: number;
@@ -115,6 +144,7 @@ export interface RestEndpointDetail extends RestEndpointSummary {
   urlParams: UrlParamMapping[];
   inputSchema: Record<string, unknown> | null;
   outputSchema: Record<string, unknown> | null;
+  hooks?: EndpointHooksConfig;
 }
 
 export interface DetectedAuthScheme {
@@ -233,6 +263,7 @@ export interface RestEndpointTestResult {
   truncated?: boolean;
   code?: string;
   outcomeUnknown?: boolean;
+  trace?: EndpointExecutionTraceStep[];
 }
 
 export interface ConfigField {
@@ -350,6 +381,7 @@ export interface Grant {
   expiresAt: string | null;
   revokedAt: string | null;
   createdAt: string;
+  calls30d?: number;
   installations: {
     id: string;
     slug: string;

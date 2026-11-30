@@ -47,7 +47,7 @@ export function OAuthClientFields({
         </p>
         <p className="mt-2 font-medium text-[var(--title)]">URL de callback para cadastrar no provedor</p>
         <div className="mt-1 flex items-center gap-2">
-          <code className="code-block min-w-0 flex-1 truncate rounded-md border border-[var(--border)] bg-white px-2 py-1">{cb}</code>
+          <code className="code-block min-w-0 flex-1 truncate rounded-md border border-[var(--border)] bg-[var(--surface)] px-2 py-1">{cb}</code>
           <CopyButton value={cb} />
         </div>
       </div>

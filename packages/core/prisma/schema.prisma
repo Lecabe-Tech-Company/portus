@@ -376,6 +376,8 @@ model RestEndpoint {
   /// Timeout da chamada HTTP em ms (1000–60000).
   timeoutMs    Int        @default(30000)
   responsePolicy RestResponsePolicy @default(metadata_only)
+  /// Chamadas prévias e posteriores opcionais: { pre: [...], post: [...] }.
+  hooks        Json       @default("{\"pre\":[],\"post\":[]}")
   enabled      Boolean    @default(true)
   createdAt    DateTime   @default(now())
   updatedAt    DateTime   @updatedAt

@@ -29,7 +29,7 @@ import { cn } from '@/lib/utils';
 import type { HttpMethod, RestEndpointSummary, RestServiceAuthType, RestServiceSummary } from '@/lib/types';
 
 const SELECT_CLS =
-  'h-9 w-full rounded-[var(--radius-control)] border border-[var(--border)] bg-white px-2.5 text-[13px] text-[var(--title)] focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-[var(--focus-ring)]';
+  'h-9 w-full rounded-[var(--radius-control)] border border-[var(--border)] bg-[var(--surface)] px-2.5 text-[13px] text-[var(--title)] focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-[var(--focus-ring)]';
 
 const AUTH_MODES: { value: RestServiceAuthType; label: string; hint: string }[] = [
   { value: 'none', label: 'Nenhuma', hint: 'Cada endpoint usa apenas os próprios headers.' },
@@ -431,7 +431,7 @@ export function RestServiceAuthDialog({
                     'flex cursor-pointer flex-col gap-0.5 rounded-[var(--radius-control)] border p-3 text-left transition-colors',
                     authType === m.value
                       ? 'border-[var(--accent)] bg-[var(--accent-soft)]/50'
-                      : 'border-[var(--border)] bg-white hover:bg-[var(--surface-muted)]',
+                      : 'border-[var(--border)] bg-[var(--surface)] hover:bg-[var(--surface-muted)]',
                   )}
                 >
                   <span className="text-[13px] font-semibold text-[var(--title)]">{m.label}</span>
@@ -442,7 +442,7 @@ export function RestServiceAuthDialog({
 
             {/* MODO 1: OAuth 2.0 Client Credentials */}
             {authType === 'oauth2_client_credentials' && (
-              <div className="grid gap-3 rounded-[var(--radius-control)] border border-[var(--border)] bg-white p-4">
+              <div className="grid gap-3 rounded-[var(--radius-control)] border border-[var(--border)] bg-[var(--surface)] p-4">
                 <FormField id="cc-token-url" label="Token URL" required error={errors.tokenUrl}>
                   <Input
                     className="code-block"
@@ -508,7 +508,7 @@ export function RestServiceAuthDialog({
 
             {/* MODO 2: Endpoint de Token Customizado */}
             {authType === 'custom_token' && (
-              <div className="grid gap-3 rounded-[var(--radius-control)] border border-[var(--border)] bg-white p-4">
+              <div className="grid gap-3 rounded-[var(--radius-control)] border border-[var(--border)] bg-[var(--surface)] p-4">
                 <div className="flex flex-wrap gap-2">
                   <button
                     type="button"
@@ -517,7 +517,7 @@ export function RestServiceAuthDialog({
                       'cursor-pointer rounded-full border px-3 py-1.5 text-[12.5px] font-medium transition-colors',
                       customSource === 'endpoint'
                         ? 'border-[var(--accent)] bg-[var(--accent-soft)] text-[var(--accent-strong)]'
-                        : 'border-[var(--border)] bg-white text-[var(--text)]',
+                        : 'border-[var(--border)] bg-[var(--surface)] text-[var(--text)]',
                     )}
                   >
                     Usar endpoint já cadastrado
@@ -529,7 +529,7 @@ export function RestServiceAuthDialog({
                       'cursor-pointer rounded-full border px-3 py-1.5 text-[12.5px] font-medium transition-colors',
                       customSource === 'direct'
                         ? 'border-[var(--accent)] bg-[var(--accent-soft)] text-[var(--accent-strong)]'
-                        : 'border-[var(--border)] bg-white text-[var(--text)]',
+                        : 'border-[var(--border)] bg-[var(--surface)] text-[var(--text)]',
                     )}
                   >
                     Configurar URL de login diretamente
@@ -700,7 +700,7 @@ export function RestServiceAuthDialog({
 
             {/* MODO 3: OAuth 2.0 Authorization Code */}
             {authType === 'oauth2_authorization_code' && (
-              <div className="grid gap-3 rounded-[var(--radius-control)] border border-[var(--border)] bg-white p-4">
+              <div className="grid gap-3 rounded-[var(--radius-control)] border border-[var(--border)] bg-[var(--surface)] p-4">
                 {auth?.callbackUrl && (
                   <div className="flex flex-wrap items-center justify-between gap-2 rounded-[var(--radius-control)] border border-[var(--border)] bg-[var(--surface-footer)] px-3 py-2 text-[12px]">
                     <div className="min-w-0 flex-1">

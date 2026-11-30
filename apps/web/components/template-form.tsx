@@ -13,7 +13,7 @@ import { api, errorMessage, fieldErrors } from '@/lib/api';
 import { slugify } from '@/lib/hooks';
 import type { ConfigField, Template, Transport, UpstreamAuth } from '@/lib/types';
 
-const select = 'h-8 w-full rounded-[var(--radius-control)] border border-[var(--border)] bg-white px-2 text-[13px]';
+const select = 'h-8 w-full rounded-[var(--radius-control)] border border-[var(--border)] bg-[var(--surface)] px-2 text-[13px] text-[var(--title)]';
 
 const EMPTY_FIELD: ConfigField = { key: '', label: '', description: '', required: true, secret: true, target: 'env', name: '' };
 

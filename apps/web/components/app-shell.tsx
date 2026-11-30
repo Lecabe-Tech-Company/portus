@@ -5,22 +5,23 @@ import { useCallback, useEffect, useState } from 'react';
 import { usePathname, useRouter } from 'next/navigation';
 import {
   Activity,
-  BookOpen,
   ChevronsUpDown,
+  Coins,
   KeyRound,
-  LockKeyhole,
   LayoutDashboard,
+  LockKeyhole,
   LogOut,
   Menu,
+  Moon,
   PanelLeftClose,
   PanelLeftOpen,
   Plug,
   ScrollText,
   Settings,
   ShieldCheck,
+  Sun,
   Webhook,
   type LucideIcon,
-  Coins,
 } from 'lucide-react';
 import { Logo } from '@/components/brand';
 import { ConfirmDialogHost } from '@/components/ui/confirm-dialog';
@@ -35,29 +36,34 @@ import {
 } from '@/components/ui/dropdown-menu';
 import { Skeleton } from '@/components/ui/skeleton';
 import { AuthProvider, useAuth } from '@/lib/auth';
+import { useTheme } from '@/lib/theme';
 import type { Me } from '@/lib/types';
 import { cn } from '@/lib/utils';
 
 const STORAGE_KEY = 'plugway-sidebar-collapsed';
 
-type NavItem = { href: string; label: string; icon: LucideIcon };
+type NavItem = { href: string; label: string; icon: LucideIcon; match?: string[] };
 type NavGroup = { label?: string; items: NavItem[] };
 
 function navGroups(user: Me): NavGroup[] {
   const groups: NavGroup[] = [
     { items: [{ href: '/dashboard', label: 'Visão geral', icon: LayoutDashboard }] },
     {
-      label: 'Hub',
+      label: 'Conectar',
       items: [
-        { href: '/installations', label: 'Meus MCPs', icon: Plug },
-        { href: '/endpoints', label: 'Endpoints REST', icon: Webhook },
-        { href: '/stored-values', label: 'Secrets & Variables', icon: LockKeyhole },
-        { href: '/credentials', label: 'Credenciais', icon: KeyRound },
-        { href: '/catalog', label: 'Catálogo', icon: BookOpen },
+        { href: '/installations', label: 'Conectores', icon: Plug, match: ['/installations', '/catalog'] },
+        { href: '/endpoints', label: 'APIs', icon: Webhook },
       ],
     },
     {
-      label: 'Observabilidade',
+      label: 'Segurança & Acesso',
+      items: [
+        { href: '/stored-values', label: 'Secrets & Variables', icon: LockKeyhole },
+        { href: '/credentials', label: 'Credenciais', icon: KeyRound },
+      ],
+    },
+    {
+      label: 'Monitorar',
       items: [
         { href: '/logs', label: 'Chamadas', icon: ScrollText },
         { href: '/usage', label: 'Uso', icon: Activity },
@@ -65,7 +71,9 @@ function navGroups(user: Me): NavGroup[] {
       ],
     },
   ];
-  if (user.role === 'admin') groups.push({ label: 'Plataforma', items: [{ href: '/admin', label: 'Admin', icon: ShieldCheck }] });
+  if (user.role === 'admin') {
+    groups.push({ label: 'Plataforma', items: [{ href: '/admin', label: 'Admin', icon: ShieldCheck }] });
+  }
   return groups;
 }
 
@@ -81,21 +89,24 @@ function AccountMenu({ user, collapsed, onLogout }: { user: Me; collapsed: boole
     <DropdownMenu>
       <DropdownMenuTrigger
         className={cn(
-          'flex w-full items-center rounded-[var(--radius-control)] text-left transition-colors hover:bg-[var(--surface-muted)] focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-[var(--focus-ring)]',
-          collapsed ? 'justify-center p-1.5' : 'gap-3 px-2 py-2',
+          'flex w-full cursor-pointer items-center rounded-[var(--radius-control)] text-left transition-colors hover:bg-[var(--sidebar-hover)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#F4B13B]',
+          collapsed ? 'justify-center p-1.5' : 'gap-2.5 px-2 py-2',
         )}
         aria-label={`Conta: ${user.name}`}
       >
-        <span aria-hidden="true" className="grid size-8 shrink-0 place-items-center rounded-lg bg-primary text-[11px] font-semibold text-primary-foreground">
+        <span
+          aria-hidden="true"
+          className="grid size-8 shrink-0 place-items-center rounded-lg bg-[#F4B13B] text-[11px] font-bold text-[#0F3D3A]"
+        >
           {initials(user.name)}
         </span>
         {!collapsed && (
           <>
             <span className="min-w-0 flex-1">
-              <span className="block truncate text-[13px] font-semibold leading-5 text-foreground">{user.name}</span>
-              <span className="block truncate text-[12px] leading-4 text-[var(--muted)]">{user.email}</span>
+              <span className="block truncate text-[13px] font-semibold leading-5 text-[#FAF7F2]">{user.name}</span>
+              <span className="block truncate text-[11.5px] leading-4 text-[var(--sidebar-muted)]">{user.email}</span>
             </span>
-            <ChevronsUpDown className="h-4 w-4 shrink-0 text-[var(--muted)]" aria-hidden="true" />
+            <ChevronsUpDown className="h-4 w-4 shrink-0 text-[var(--sidebar-muted)]" aria-hidden="true" />
           </>
         )}
       </DropdownMenuTrigger>
@@ -133,34 +144,52 @@ function Sidebar({
   collapsed: boolean;
   onToggleCollapse?: () => void;
 }) {
-  const isActive = (href: string) => pathname === href || pathname.startsWith(href + '/');
+  const { theme, toggleTheme } = useTheme();
+  const isActive = (item: NavItem) => {
+    const prefixes = item.match ?? [item.href];
+    return prefixes.some((p) => pathname === p || pathname.startsWith(p + '/'));
+  };
+
   const linkClass = (active: boolean) =>
     cn(
-      'relative flex h-8 items-center rounded-md text-[13px] transition-colors focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-[var(--focus-ring)]',
-      collapsed ? 'justify-center px-0' : 'gap-2 px-2',
-      active ? 'bg-[var(--sidebar-active)] font-medium text-foreground' : 'text-[var(--text)] hover:bg-[var(--sidebar-active)] hover:text-foreground',
+      'relative flex h-8.5 items-center rounded-[var(--radius-control)] text-[13px] transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#F4B13B]',
+      collapsed ? 'justify-center px-0' : 'gap-2.5 px-2.5',
+      active
+        ? 'bg-[var(--sidebar-active)] font-medium text-[var(--sidebar-active-text)]'
+        : 'text-[var(--sidebar-text)] hover:bg-[var(--sidebar-hover)] hover:text-[#FAF7F2]',
     );
 
   return (
-    <div className="flex h-full flex-col bg-[var(--sidebar)] text-[var(--text)]">
-      <div className={cn('flex h-12 items-center px-4 pt-2', collapsed && 'justify-center px-2')}>
-        {collapsed ? <Logo href="/dashboard" className="[&>span:last-child]:hidden" /> : <Logo href="/dashboard" />}
+    <div className="flex h-full flex-col bg-[var(--sidebar)] text-[var(--sidebar-text)]">
+      <div className={cn('flex h-13 items-center px-4 pt-2', collapsed && 'justify-center px-2')}>
+        {collapsed ? (
+          <Logo tone="light" href="/dashboard" className="[&>span:last-child]:hidden" />
+        ) : (
+          <Logo tone="light" href="/dashboard" />
+        )}
       </div>
-      <div className={cn('px-3 pt-2', collapsed && 'px-2')}>
+
+      <div className={cn('px-3 pt-1.5', collapsed && 'px-2')}>
         <AccountMenu user={user} collapsed={collapsed} onLogout={onLogout} />
       </div>
-      <nav aria-label="Navegação principal" className={cn('mt-4 flex-1 space-y-5 overflow-y-auto overflow-x-hidden pb-4', collapsed ? 'px-2' : 'px-3')}>
+
+      <nav
+        aria-label="Navegação principal"
+        className={cn('mt-4 flex-1 space-y-5 overflow-y-auto overflow-x-hidden pb-4', collapsed ? 'px-2' : 'px-3')}
+      >
         {navGroups(user).map((group, index) => (
           <section key={group.label ?? index} aria-label={group.label}>
             {group.label &&
               (collapsed ? (
-                <div className="mx-auto mb-2 h-px w-6 bg-[var(--border)]" aria-hidden="true" />
+                <div className="mx-auto mb-2 h-px w-6 bg-[var(--sidebar-border)]" aria-hidden="true" />
               ) : (
-                <p className="eyebrow mb-1 px-2">{group.label}</p>
+                <p className="mb-1.5 px-2.5 text-[10.5px] font-semibold uppercase tracking-[0.08em] text-[var(--sidebar-muted)]">
+                  {group.label}
+                </p>
               ))}
             <div className="space-y-0.5">
               {group.items.map((item) => {
-                const active = isActive(item.href);
+                const active = isActive(item);
                 const Icon = item.icon;
                 return (
                   <Link
@@ -171,7 +200,19 @@ function Sidebar({
                     title={collapsed ? item.label : undefined}
                     className={linkClass(active)}
                   >
-                    <Icon className={cn('size-4 shrink-0', active ? 'text-primary' : 'text-muted-foreground')} strokeWidth={1.75} />
+                    {active && !collapsed && (
+                      <span
+                        aria-hidden="true"
+                        className="absolute left-0 top-1.5 bottom-1.5 w-[3px] rounded-r-full bg-[#F4B13B]"
+                      />
+                    )}
+                    <Icon
+                      className={cn(
+                        'size-4 shrink-0',
+                        active ? 'text-[var(--sidebar-active-icon)]' : 'text-[var(--sidebar-muted)]',
+                      )}
+                      strokeWidth={1.8}
+                    />
                     {!collapsed && <span className="flex-1 truncate">{item.label}</span>}
                   </Link>
                 );
@@ -180,24 +221,49 @@ function Sidebar({
           </section>
         ))}
       </nav>
-      <div className={cn('border-t border-[var(--border)] py-3', collapsed ? 'px-2' : 'px-3')}>
+
+      <div className={cn('border-t border-[var(--sidebar-border)] py-3', collapsed ? 'px-2' : 'px-3')}>
         <Link
           href="/settings"
           onClick={onNavigate}
-          aria-current={isActive('/settings') ? 'page' : undefined}
+          aria-current={pathname === '/settings' ? 'page' : undefined}
           title={collapsed ? 'Configurações' : undefined}
-          className={linkClass(isActive('/settings'))}
+          className={linkClass(pathname === '/settings')}
         >
-          <Settings className={cn('size-4 shrink-0', isActive('/settings') ? 'text-primary' : 'text-muted-foreground')} strokeWidth={1.75} />
+          <Settings
+            className={cn(
+              'size-4 shrink-0',
+              pathname === '/settings' ? 'text-[var(--sidebar-active-icon)]' : 'text-[var(--sidebar-muted)]',
+            )}
+            strokeWidth={1.8}
+          />
           {!collapsed && <span className="flex-1 truncate">Configurações</span>}
         </Link>
+
+        <button
+          type="button"
+          onClick={toggleTheme}
+          title={theme === 'dark' ? 'Alternar para modo claro' : 'Alternar para modo escuro'}
+          className={cn(
+            'mt-0.5 flex h-8.5 w-full cursor-pointer items-center rounded-[var(--radius-control)] text-[13px] text-[var(--sidebar-text)] transition-colors hover:bg-[var(--sidebar-hover)] hover:text-[#FAF7F2] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#F4B13B]',
+            collapsed ? 'justify-center px-0' : 'gap-2.5 px-2.5',
+          )}
+        >
+          {theme === 'dark' ? (
+            <Sun className="size-4 shrink-0 text-[#F4B13B]" aria-hidden="true" />
+          ) : (
+            <Moon className="size-4 shrink-0 text-[var(--sidebar-muted)]" aria-hidden="true" />
+          )}
+          {!collapsed && <span className="flex-1 truncate text-left">{theme === 'dark' ? 'Modo claro' : 'Modo escuro'}</span>}
+        </button>
+
         <div className={cn('mt-1 flex items-center', collapsed ? 'flex-col gap-1' : 'justify-between')}>
           <button
             type="button"
             onClick={onLogout}
             title={collapsed ? 'Sair' : undefined}
             className={cn(
-              'flex h-8 items-center gap-2 rounded-md px-2 text-[13px] text-muted-foreground transition-colors hover:bg-[var(--surface-muted)] hover:text-[var(--title)] focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-[var(--focus-ring)]',
+              'flex h-8 cursor-pointer items-center gap-2 rounded-[var(--radius-control)] px-2.5 text-[13px] text-[var(--sidebar-muted)] transition-colors hover:bg-[var(--sidebar-hover)] hover:text-[#FAF7F2] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#F4B13B]',
               collapsed && 'w-9 justify-center px-0',
             )}
           >
@@ -210,7 +276,7 @@ function Sidebar({
               onClick={onToggleCollapse}
               aria-label={collapsed ? 'Expandir menu' : 'Recolher menu'}
               title={`${collapsed ? 'Expandir' : 'Recolher'} menu  [`}
-              className="grid h-8 w-8 place-items-center rounded-[var(--radius-control)] text-[var(--muted)] transition-colors hover:bg-[var(--surface-muted)] hover:text-[var(--title)] focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-[var(--focus-ring)]"
+              className="grid h-8 w-8 cursor-pointer place-items-center rounded-[var(--radius-control)] text-[var(--sidebar-muted)] transition-colors hover:bg-[var(--sidebar-hover)] hover:text-[#FAF7F2] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#F4B13B]"
             >
               {collapsed ? <PanelLeftOpen className="h-4 w-4" /> : <PanelLeftClose className="h-4 w-4" />}
             </button>
@@ -224,20 +290,21 @@ function Sidebar({
 function ShellSkeleton() {
   return (
     <div className="flex min-h-screen bg-[var(--background)]" role="status" aria-label="Carregando">
-      <div className="hidden w-[var(--sidebar-width)] shrink-0 border-r border-[var(--border)] bg-white p-3 lg:block">
-        <Skeleton className="h-12 w-full" />
+      <div className="hidden w-[var(--sidebar-width)] shrink-0 bg-[var(--sidebar)] p-3 lg:block">
+        <Skeleton className="h-10 w-full bg-white/10" />
         <div className="mt-6 space-y-2">
           {Array.from({ length: 7 }, (_, i) => (
-            <Skeleton key={i} className="h-8 w-full" />
+            <Skeleton key={i} className="h-8 w-full bg-white/10" />
           ))}
         </div>
       </div>
       <div className="flex-1 p-6 lg:p-8">
         <Skeleton className="h-8 w-48" />
-        <div className="mt-8 grid gap-4 md:grid-cols-3">
-          <Skeleton className="h-36" />
-          <Skeleton className="h-36" />
-          <Skeleton className="h-36" />
+        <div className="mt-8 grid gap-4 md:grid-cols-4">
+          <Skeleton className="h-24" />
+          <Skeleton className="h-24" />
+          <Skeleton className="h-24" />
+          <Skeleton className="h-24" />
         </div>
       </div>
     </div>
@@ -255,7 +322,7 @@ function Shell({ children }: { children: React.ReactNode }) {
     try {
       setCollapsed(localStorage.getItem(STORAGE_KEY) === '1');
     } catch {
-      /* armazenamento indisponível: mantém o menu aberto */
+      /* armazenamento indisponível */
     }
   }, []);
 
@@ -293,42 +360,62 @@ function Shell({ children }: { children: React.ReactNode }) {
 
   return (
     <div className="min-h-screen bg-[var(--background)]">
-      <a href="#main" className="sr-only focus:not-sr-only focus:fixed focus:left-3 focus:top-3 focus:z-[80] focus:rounded-md focus:bg-white focus:px-3 focus:py-2">
+      <a
+        href="#main"
+        className="sr-only focus:not-sr-only focus:fixed focus:left-3 focus:top-3 focus:z-[80] focus:rounded-md focus:bg-[var(--surface)] focus:px-3 focus:py-2 focus:text-[var(--title)]"
+      >
         Pular para o conteúdo
       </a>
+
       <aside
         className={cn(
-          'fixed inset-y-0 left-0 z-30 hidden border-r border-[var(--border)] transition-[width] duration-200 lg:block',
+          'fixed inset-y-0 left-0 z-30 hidden transition-[width] duration-200 lg:block',
           collapsed ? 'w-[var(--sidebar-width-collapsed)]' : 'w-[var(--sidebar-width)]',
         )}
       >
-        <Sidebar pathname={pathname} onNavigate={() => undefined} user={user} onLogout={logout} collapsed={collapsed} onToggleCollapse={toggleCollapsed} />
+        <Sidebar
+          pathname={pathname}
+          onNavigate={() => undefined}
+          user={user}
+          onLogout={logout}
+          collapsed={collapsed}
+          onToggleCollapse={toggleCollapsed}
+        />
       </aside>
 
-      <header className="sticky top-0 z-20 flex h-14 items-center justify-between border-b border-[var(--border)] bg-white px-4 lg:hidden">
-        <Logo href="/dashboard" />
+      <header className="sticky top-0 z-20 flex h-14 items-center justify-between bg-[var(--sidebar)] px-4 text-[#FAF7F2] lg:hidden">
+        <Logo tone="light" href="/dashboard" />
         <button
           type="button"
           onClick={() => setOpen(true)}
           aria-label="Abrir menu"
-          className="grid h-10 w-10 place-items-center rounded-[var(--radius-control)] text-[var(--title)] hover:bg-[var(--surface-muted)] focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-[var(--focus-ring)]"
+          className="grid h-10 w-10 cursor-pointer place-items-center rounded-[var(--radius-control)] text-[#FAF7F2] hover:bg-[var(--sidebar-hover)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#F4B13B]"
         >
           <Menu className="h-5 w-5" />
         </button>
       </header>
 
       <Dialog open={open} onOpenChange={setOpen}>
-        <SheetContent side="left" className="w-[280px] p-0">
+        <SheetContent side="left" className="w-[264px] border-0 bg-[var(--sidebar)] p-0">
           <DialogTitle className="sr-only">Menu</DialogTitle>
-          <Sidebar pathname={pathname} onNavigate={() => setOpen(false)} user={user} onLogout={logout} collapsed={false} />
+          <Sidebar
+            pathname={pathname}
+            onNavigate={() => setOpen(false)}
+            user={user}
+            onLogout={logout}
+            collapsed={false}
+          />
         </SheetContent>
       </Dialog>
 
       <main
         id="main"
-        className={cn('min-w-0 transition-[padding] duration-200', collapsed ? 'lg:pl-[var(--sidebar-width-collapsed)]' : 'lg:pl-[var(--sidebar-width)]')}
+        className={cn(
+          'min-w-0 transition-[padding] duration-200',
+          collapsed ? 'lg:pl-[var(--sidebar-width-collapsed)]' : 'lg:pl-[var(--sidebar-width)]',
+        )}
       >
-        <div className="mx-auto w-full max-w-[1200px] px-4 py-6 sm:px-6 lg:px-8 lg:py-8">{children}</div>
+        <div className="mx-auto w-full max-w-[1360px] px-4 py-6 sm:px-6 lg:px-8 lg:py-7">{children}</div>
       </main>
       <ConfirmDialogHost />
     </div>

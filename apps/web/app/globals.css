@@ -4,8 +4,7 @@
   --font-sans: var(--font-geist-sans), ui-sans-serif, system-ui, -apple-system, 'Segoe UI', sans-serif;
   --font-mono: var(--font-geist-mono), ui-monospace, 'SFMono-Regular', monospace;
 
-  /* Nomes shadcn/ui (bg-primary, text-muted-foreground…). Vivem no namespace --color-*,
-     então não colidem com as variáveis legadas abaixo (ex.: var(--muted) continua sendo cor de texto). */
+  /* Nomes shadcn/ui (bg-primary, text-muted-foreground…). */
   --color-background: var(--background);
   --color-foreground: var(--title);
   --color-card: var(--surface);
@@ -13,7 +12,7 @@
   --color-popover: var(--surface);
   --color-popover-foreground: var(--title);
   --color-primary: var(--accent);
-  --color-primary-foreground: #ffffff;
+  --color-primary-foreground: var(--on-accent);
   --color-secondary: var(--surface-muted);
   --color-secondary-foreground: var(--title);
   --color-muted: var(--surface-muted);
@@ -24,94 +23,180 @@
   --color-border: var(--border);
   --color-input: var(--border);
   --color-ring: var(--accent);
-  --color-highlight: var(--highlight);
+  --color-highlight: var(--golden);
 }
 
 /*
- * Tokens globais. Paleta Plugway: violeta #6D5EF5 (ação), ciano #22D3EE (destaque em fundo escuro),
- * vermelho #C2410C/#B42318 (perigo/atenção). Mesma geometria do Time Tracking.
- * A interface é neutra; a cor aparece só em ação, estado ativo e dado.
+ * Design System Plugway (ver design-system/plugway/MASTER.md)
+ * Paleta oficial:
+ *   Deep Forest     #0F3D3A
+ *   Golden Hour     #F4B13B
+ *   Terracotta Clay #E0745E
+ *   Warm Sand       #F2E6D6
+ *
+ * Light-first quente (#FAF7F2 + superfícies brancas + sidebar Deep Forest),
+ * com Dark Mode Deep Forest opcional via [data-theme="dark"].
  */
 :root {
   color-scheme: light;
 
+  /* Paleta da marca */
+  --deep-forest: #0F3D3A;
+  --golden: #F4B13B;
+  --terracotta: #E0745E;
+  --warm-sand: #F2E6D6;
+
   /* Superfícies */
-  --background: #ffffff;
-  --surface: #ffffff;
-  --surface-muted: #f4f4f5;
-  --surface-footer: #fafafa;
-  --surface-identity: #f4f4f5;
-  --selection: #f4f4f5;
-  --sidebar: #fafafa;
-  --sidebar-active: #f0f0f1;
-  --border: #e4e4e7;
-  --border-strong: #d4d4d8;
-  --overlay: rgba(9, 9, 11, 0.5);
+  --background: #FAF7F2;
+  --surface: #FFFFFF;
+  --surface-warm: #F2E6D6;
+  --surface-muted: #F3ECE2;
+  --surface-footer: #F6F1E9;
+  --surface-identity: #F2E6D6;
+  --selection: #F2E6D6;
+  --sidebar: #0F3D3A;
+  --sidebar-text: #D7E5E3;
+  --sidebar-muted: #93B5B1;
+  --sidebar-border: rgba(242, 230, 214, 0.14);
+  --sidebar-hover: rgba(242, 230, 214, 0.08);
+  --sidebar-active: rgba(244, 177, 59, 0.18);
+  --sidebar-active-text: #FAF7F2;
+  --sidebar-active-icon: #F4B13B;
+  --border: #E6DDD0;
+  --border-strong: #D2C3AE;
+  --overlay: rgba(7, 28, 26, 0.52);
 
   /* Texto */
-  --title: #09090b;
-  --text: #27272a;
-  --muted: #71717a;
-  --muted-light: #71717a;
-  --placeholder: #a1a1aa;
+  --title: #0D2624;
+  --text: #273D3B;
+  --muted: #60726F;
+  --muted-light: #60726F;
+  --placeholder: #8C9996;
 
-  /* Ação */
-  --accent: #6D5EF5;
-  --accent-hover: #5B4BE8;
-  --accent-light: #8B7FF8;
-  --accent-mid: #5B4BE8;
-  --accent-strong: #4A3BD1;
-  --accent-soft: #F3F1FF;
-  --accent-sky: #E4E0FE;
-  --focus-ring: rgba(109, 94, 245, 0.22);
-  --highlight: #22D3EE;
+  /* Ação primária (Deep Forest no claro) */
+  --accent: #0F3D3A;
+  --on-accent: #FAF7F2;
+  --accent-hover: #0B2E2C;
+  --accent-light: #195954;
+  --accent-mid: #0F3D3A;
+  --accent-strong: #0B2E2C;
+  --accent-soft: #E6F0EE;
+  --accent-sky: #F2E6D6;
+  --focus-ring: rgba(15, 61, 58, 0.28);
+  --highlight: #F4B13B;
 
-  /* Semântica — sempre com texto ou ícone; a cor só reforça */
-  --positive: #15803D;
-  --positive-soft: #EFFAF3;
-  --positive-border: #CDEBD8;
-  --warning: #B45309;
-  --warning-soft: #fdf3ec;
-  --warning-border: #f3d6c2;
-  --danger: #B42318;
-  --danger-hover: #912018;
-  --danger-soft: #fbefef;
-  --danger-border: #edcaca;
-  --info: #52525b;
-  --info-soft: #f4f4f5;
-  --info-border: #e4e4e7;
-  --success: #15803D;
+  /* Semântica — contraste WCAG AA >= 4.5:1 validado */
+  --positive: #166534;
+  --positive-soft: #E9F6EE;
+  --positive-border: #C3E6CF;
+  --warning: #8A5A00;
+  --warning-soft: #FDF3DC;
+  --warning-border: #F2D694;
+  --danger: #A93E29;
+  --danger-hover: #8C3120;
+  --danger-soft: #FCECE8;
+  --danger-border: #F1C5BA;
+  --info: #0F3D3A;
+  --info-soft: #E6F0EE;
+  --info-border: #C4DCD8;
+  --success: #166534;
 
-  /* Marcadores (legado) */
-  --marker-peach: #B45309;
-  --marker-mint: #15803D;
-  --marker-pink: #6D5EF5;
-  --marker-sky: #22D3EE;
+  /* Marcadores */
+  --marker-peach: #E0745E;
+  --marker-mint: #166534;
+  --marker-pink: #0F3D3A;
+  --marker-sky: #F4B13B;
 
   /* Gráficos */
-  --chart-1: #6D5EF5;
-  --chart-2: #22D3EE;
-  --chart-3: #B42318;
-  --chart-4: #F59E0B;
-  --chart-5: #71717a;
-  --chart-6: #15803D;
-  --chart-grid: #f0f0f1;
+  --chart-1: #0F3D3A;
+  --chart-2: #F4B13B;
+  --chart-3: #E0745E;
+  --chart-4: #2A7B74;
+  --chart-5: #8A5A00;
+  --chart-6: #166534;
+  --chart-grid: #EAE1D5;
 
-  /* Geometria: sem sombra em nenhum lugar. */
+  /* Geometria plana */
   --shadow-soft: none;
   --shadow-card: none;
   --shadow-control: none;
   --shadow-pop: none;
-  --shadow-modal: none;
-  --radius-card: 12px;
-  --radius-modal: 16px;
+  --shadow-modal: 0 20px 50px -24px rgba(7, 28, 26, 0.35);
+  --radius-card: 10px;
+  --radius-modal: 14px;
   --radius-control: 8px;
   --radius-field: 8px;
-  --control-height: 32px;
-  --sidebar-width: 256px;
+  --control-height: 34px;
+  --sidebar-width: 248px;
   --sidebar-width-collapsed: 64px;
-  --auth-input-bg: #ffffff;
+  --auth-input-bg: #FFFFFF;
   --font-heading: var(--font-sans);
+}
+
+[data-theme="dark"] {
+  color-scheme: dark;
+
+  --background: #071C1A;
+  --surface: #0C2826;
+  --surface-warm: #133834;
+  --surface-muted: #10312E;
+  --surface-footer: #0A2220;
+  --surface-identity: #133834;
+  --selection: rgba(244, 177, 59, 0.22);
+  --sidebar: #051413;
+  --sidebar-text: #D7E5E3;
+  --sidebar-muted: #86A7A3;
+  --sidebar-border: rgba(242, 230, 214, 0.12);
+  --sidebar-hover: rgba(242, 230, 214, 0.08);
+  --sidebar-active: rgba(244, 177, 59, 0.2);
+  --sidebar-active-text: #FAF7F2;
+  --sidebar-active-icon: #F4B13B;
+  --border: #1A4541;
+  --border-strong: #28615B;
+  --overlay: rgba(2, 10, 9, 0.72);
+
+  --title: #F5EFE6;
+  --text: #D6E2E0;
+  --muted: #93AEAA;
+  --muted-light: #93AEAA;
+  --placeholder: #668380;
+
+  /* Ação primária (Golden Hour no escuro com texto Deep Forest) */
+  --accent: #F4B13B;
+  --on-accent: #071C1A;
+  --accent-hover: #E5A02A;
+  --accent-light: #F7C568;
+  --accent-mid: #F4B13B;
+  --accent-strong: #F7C568;
+  --accent-soft: rgba(244, 177, 59, 0.14);
+  --accent-sky: rgba(244, 177, 59, 0.22);
+  --focus-ring: rgba(244, 177, 59, 0.36);
+  --highlight: #F4B13B;
+
+  --positive: #5EEAD4;
+  --positive-soft: rgba(94, 234, 212, 0.12);
+  --positive-border: rgba(94, 234, 212, 0.28);
+  --warning: #F4B13B;
+  --warning-soft: rgba(244, 177, 59, 0.14);
+  --warning-border: rgba(244, 177, 59, 0.32);
+  --danger: #F08A75;
+  --danger-hover: #E0745E;
+  --danger-soft: rgba(224, 116, 94, 0.16);
+  --danger-border: rgba(224, 116, 94, 0.34);
+  --info: #F2E6D6;
+  --info-soft: rgba(242, 230, 214, 0.1);
+  --info-border: rgba(242, 230, 214, 0.2);
+  --success: #5EEAD4;
+
+  --chart-1: #F4B13B;
+  --chart-2: #5EEAD4;
+  --chart-3: #E0745E;
+  --chart-4: #F2E6D6;
+  --chart-5: #93AEAA;
+  --chart-6: #34D399;
+  --chart-grid: #153936;
+
+  --auth-input-bg: #0C2826;
 }
 
 html { scroll-padding-top: 4rem; }
@@ -124,17 +209,17 @@ body {
   color: var(--text);
   font-family: var(--font-sans);
   font-size: 14px;
-  line-height: 1.45;
+  line-height: 1.48;
   -webkit-font-smoothing: antialiased;
 }
 
 button, input, select, textarea { font: inherit; }
 
-::selection { background: var(--accent-sky); }
+::selection { background: var(--accent-sky); color: var(--title); }
 
 .tabular { font-variant-numeric: tabular-nums; }
 
-/* Seção plana (não é cartão): só uma linha fina no topo separa blocos. Cartão fica para modais. */
+/* Seção plana (anti-card): só uma linha fina no topo separa blocos. */
 .surface-card {
   background: transparent;
   border: 0;
@@ -142,25 +227,25 @@ button, input, select, textarea { font: inherit; }
   border-radius: 0;
 }
 
-/* Cabeçalho de bloco: título + descrição, hairline embaixo. */
+/* Cabeçalho de seção plano */
 .card-head {
   display: flex;
   align-items: center;
   gap: 12px;
-  min-height: 56px;
-  padding: 12px 20px;
+  min-height: 52px;
+  padding: 12px 0;
   border-bottom: 1px solid var(--border);
 }
 
-.card-body { padding: 20px; }
+.card-body { padding: 16px 0; }
 
-/* Lista agrupada: linhas separadas por hairline (perfil de cliente / configurações). */
+/* Lista agrupada: linhas separadas por hairline */
 .settings-row {
   display: flex;
   width: 100%;
   align-items: center;
   gap: 12px;
-  padding: 14px 20px;
+  padding: 14px 4px;
   text-align: left;
   transition: background-color 120ms ease;
 }
@@ -168,16 +253,15 @@ button, input, select, textarea { font: inherit; }
 .settings-row + .settings-row { border-top: 1px solid var(--border); }
 .settings-row:hover { background: var(--surface-muted); }
 
-/* Rótulo de grupo curto em caixa alta (WORKFLOW, FIRST NAME…). */
+/* Rótulo de grupo curto em caixa alta */
 .eyebrow {
-  font-size: 11px;
-  font-weight: 500;
+  font-size: 10.5px;
+  font-weight: 600;
   letter-spacing: 0.08em;
   text-transform: uppercase;
   color: var(--muted);
 }
 
-/* Descrição de tracking: HTML simples, com margens contidas para caber numa linha de lista. */
 .rich-text > :first-child { margin-top: 0; }
 .rich-text > :last-child { margin-bottom: 0; }
 .rich-text p { margin: 0 0 4px; }
@@ -188,20 +272,15 @@ button, input, select, textarea { font: inherit; }
 .rich-text a { color: var(--accent); text-decoration: underline; }
 .rich-text strong, .rich-text b { font-weight: 600; }
 
-.nav-active {
-  background: var(--sidebar-active);
-  color: var(--accent);
-  border-color: var(--border);
-}
-
-/* Toasts: mesmo cartão branco, borda e tipografia do produto. */
+/* Toasts adaptados ao tema */
 .Toastify__toast {
+  background: var(--surface);
   border: 1px solid var(--border);
   border-radius: var(--radius-card);
   color: var(--text);
   font-family: var(--font-sans);
-  font-size: 14px;
-  min-height: 52px;
+  font-size: 13.5px;
+  min-height: 50px;
 }
 .Toastify__progress-bar--success { background: var(--positive); }
 .Toastify__progress-bar--error { background: var(--danger); }
@@ -232,33 +311,31 @@ button, input, select, textarea { font: inherit; }
   50% { transform: translateY(-8px); }
 }
 
-/* ---------- Plugway: superfícies escuras (hero da landing, painel do login) ---------- */
+/* ---------- Superfícies escuras Deep Forest (Auth lateral / Landing preservada) ---------- */
 .ink {
-  --ink: #0B0A1A;
+  --ink: #0B2523;
   background: var(--ink);
-  color: #E9E7F5;
+  color: #F2E6D6;
 }
 
-/* Grade de pontos com brilho violeta: o "dither" da marca. */
 .dot-grid {
   background-image:
-    radial-gradient(circle at 1px 1px, rgba(167, 159, 255, 0.22) 1px, transparent 0);
+    radial-gradient(circle at 1px 1px, rgba(244, 177, 59, 0.2) 1px, transparent 0);
   background-size: 22px 22px;
 }
 .glow-violet {
   background:
-    radial-gradient(60% 50% at 50% 0%, rgba(109, 94, 245, 0.45), transparent 70%),
-    radial-gradient(40% 40% at 85% 30%, rgba(34, 211, 238, 0.16), transparent 70%);
+    radial-gradient(60% 50% at 50% 0%, rgba(244, 177, 59, 0.24), transparent 70%),
+    radial-gradient(40% 40% at 85% 30%, rgba(224, 116, 94, 0.18), transparent 70%);
 }
 .fade-bottom { mask-image: linear-gradient(to bottom, black 55%, transparent); }
 
 .code-block {
   font-family: var(--font-mono);
   font-size: 12.5px;
-  line-height: 1.65;
+  line-height: 1.6;
 }
 
-/* Bloco de seção da landing: eyebrow + H2 terminado em ponto. */
 .section-title {
   font-size: clamp(26px, 3.4vw, 38px);
   line-height: 1.12;

@@ -3,15 +3,16 @@ import { cn } from '@/lib/utils';
 
 /** Badge discreta: texto pequeno, fundo suave, sem borda. A cor só reforça o rótulo. */
 export const badgeVariants = cva(
-  'inline-flex h-5 items-center gap-1 whitespace-nowrap rounded-full px-2 text-[11px] font-medium leading-none',
+  'inline-flex h-5 items-center gap-1 whitespace-nowrap rounded-md px-2 text-[11px] font-medium leading-none',
   {
     variants: {
       variant: {
-        default: 'bg-muted text-[var(--text)]',
-        info: 'bg-muted text-[var(--text)]',
-        secondary: 'bg-muted text-muted-foreground',
-        neutral: 'bg-muted text-muted-foreground',
-        outline: 'border border-border text-[var(--text)]',
+        default: 'bg-[var(--surface-warm)] text-[var(--title)]',
+        info: 'bg-[var(--info-soft)] text-[var(--info)]',
+        golden: 'bg-[#F4B13B] text-[#0F3D3A]',
+        secondary: 'bg-[var(--surface-muted)] text-[var(--muted)]',
+        neutral: 'bg-[var(--surface-muted)] text-[var(--muted)]',
+        outline: 'border border-[var(--border)] text-[var(--text)]',
         positive: 'bg-[var(--positive-soft)] text-[var(--positive)]',
         warning: 'bg-[var(--warning-soft)] text-[var(--warning)]',
         destructive: 'bg-[var(--danger-soft)] text-[var(--danger)]',

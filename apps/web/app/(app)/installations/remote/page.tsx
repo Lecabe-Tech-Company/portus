@@ -1,0 +1,199 @@
+'use client';
+
+import Link from 'next/link';
+import { useState } from 'react';
+import { useRouter } from 'next/navigation';
+import { Globe, ShieldCheck } from 'lucide-react';
+import { toast } from 'react-toastify';
+import { HeaderFields, type HeaderRow } from '@/components/config-fields';
+import { OAuthClientFields, oauthPayload, type OAuthClientValue } from '@/components/oauth-client-fields';
+import { PageHeader } from '@/components/page-header';
+import { Button } from '@/components/ui/button';
+import { FormField } from '@/components/ui/form-field';
+import { Input } from '@/components/ui/input';
+import { api, errorMessage, fieldErrors } from '@/lib/api';
+import { slugify } from '@/lib/hooks';
+import type { UpstreamAuth } from '@/lib/types';
+import { cn } from '@/lib/utils';
+
+const EMPTY_OAUTH: OAuthClientValue = { clientId: '', clientSecret: '', scopes: '' };
+
+export default function CustomRemoteConnectorPage() {
+  const router = useRouter();
+  const [name, setName] = useState('');
+  const [slug, setSlug] = useState('');
+  const [slugTouched, setSlugTouched] = useState(false);
+  const [url, setUrl] = useState('');
+  const [transport, setTransport] = useState<'http' | 'sse'>('http');
+  const [auth, setAuth] = useState<UpstreamAuth>('none');
+  const [headers, setHeaders] = useState<HeaderRow[]>([{ name: 'Authorization', value: '' }]);
+  const [oauth, setOauth] = useState<OAuthClientValue>(EMPTY_OAUTH);
+  const [errors, setErrors] = useState<Record<string, string>>({});
+  const [error, setError] = useState<string | null>(null);
+  const [saving, setSaving] = useState(false);
+
+  function onName(v: string) {
+    setName(v);
+    if (!slugTouched) setSlug(slugify(v));
+  }
+
+  async function submit(e: React.FormEvent) {
+    e.preventDefault();
+    setSaving(true);
+    setErrors({});
+    setError(null);
+    try {
+      const created = await api.post<{ id: string }>('/installations', {
+        source: 'remote',
+        name,
+        slug,
+        url,
+        transport,
+        upstreamAuth: auth,
+        ...(auth === 'headers'
+          ? { headers: headers.filter((h) => h.name.trim()).map(({ name, value }) => ({ name, value })) }
+          : {}),
+        ...(auth === 'oauth' ? oauthPayload(oauth) : {}),
+      });
+      toast.success('Conector personalizado adicionado.');
+      router.push(`/installations/${created.id}`);
+    } catch (err) {
+      setErrors(fieldErrors(err));
+      setError(errorMessage(err));
+    }
+    setSaving(false);
+  }
+
+  return (
+    <>
+      <PageHeader
+        title="Conector Personalizado"
+        breadcrumbs={[
+          { label: 'Conectores', href: '/installations' },
+          { label: 'Conector Personalizado' },
+        ]}
+        description="Conecte qualquer servidor MCP remoto por URL usando Streamable HTTP ou SSE."
+      />
+
+      <form onSubmit={submit} className="grid max-w-3xl gap-6" noValidate>
+        {error && (
+          <div
+            role="alert"
+            className="rounded-[var(--radius-control)] border border-[var(--danger-border)] bg-[var(--danger-soft)] px-4 py-3 text-[13px] text-[var(--danger)]"
+          >
+            {error}
+          </div>
+        )}
+
+        <section className="grid gap-4 sm:grid-cols-2">
+          <FormField id="remote-name" label="Nome" required error={errors.name} hint="Ex.: Linear da Equipe">
+            <Input value={name} onChange={(e) => onName(e.target.value)} autoFocus />
+          </FormField>
+          <FormField
+            id="remote-slug"
+            label="Slug"
+            required
+            error={errors.slug}
+            hint="Usado pelos agentes para identificar este conector."
+          >
+            <Input
+              className="code-block"
+              value={slug}
+              onChange={(e) => {
+                setSlugTouched(true);
+                setSlug(e.target.value.toLowerCase());
+              }}
+            />
+          </FormField>
+        </section>
+
+        <section className="grid gap-4 border-t border-[var(--border)] pt-5 sm:grid-cols-[1fr_180px]">
+          <FormField
+            id="remote-url"
+            label="URL do servidor MCP"
+            required
+            error={errors.url}
+            hint="Precisa ser HTTPS público (ex.: https://mcp.provedor.com/mcp)."
+          >
+            <Input
+              className="code-block"
+              type="url"
+              placeholder="https://mcp.exemplo.com/mcp"
+              value={url}
+              onChange={(e) => setUrl(e.target.value)}
+            />
+          </FormField>
+
+          <FormField id="remote-transport" label="Transporte">
+            <div className="flex h-8 rounded-[var(--radius-control)] border border-[var(--border)] bg-[var(--surface-muted)] p-0.5">
+              {(['http', 'sse'] as const).map((t) => (
+                <button
+                  key={t}
+                  type="button"
+                  onClick={() => setTransport(t)}
+                  className={cn(
+                    'flex-1 cursor-pointer rounded-[6px] text-[12px] font-medium uppercase transition-colors',
+                    transport === t ? 'bg-[var(--surface)] text-[var(--title)]' : 'text-[var(--muted)] hover:text-[var(--title)]',
+                  )}
+                >
+                  {t}
+                </button>
+              ))}
+            </div>
+          </FormField>
+        </section>
+
+        <section className="grid gap-4 border-t border-[var(--border)] pt-5">
+          <div>
+            <h2 className="text-[14px] font-semibold text-[var(--title)]">Autenticação</h2>
+            <p className="mt-0.5 text-[12.5px] text-[var(--muted)]">
+              Como o Plugway deve se autenticar ao chamar este servidor remoto.
+            </p>
+          </div>
+
+          <div className="grid gap-2 sm:grid-cols-3" role="radiogroup" aria-label="Tipo de autenticação">
+            {(
+              [
+                ['none', 'Sem autenticação', 'Servidor público ou aberto'],
+                ['headers', 'Headers fixos', 'Bearer token ou API key'],
+                ['oauth', 'OAuth 2.0', 'Autorização via navegador'],
+              ] as const
+            ).map(([val, title, desc]) => (
+              <button
+                key={val}
+                type="button"
+                role="radio"
+                aria-checked={auth === val}
+                onClick={() => setAuth(val)}
+                className={cn(
+                  'flex cursor-pointer flex-col items-start rounded-[var(--radius-control)] border p-3 text-left transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--focus-ring)]',
+                  auth === val
+                    ? 'border-[var(--accent)] bg-[var(--accent-soft)]'
+                    : 'border-[var(--border)] bg-[var(--surface)] hover:bg-[var(--surface-muted)]',
+                )}
+              >
+                <span className="flex items-center gap-1.5 text-[13px] font-semibold text-[var(--title)]">
+                  {val === 'oauth' ? <ShieldCheck className="h-3.5 w-3.5" /> : <Globe className="h-3.5 w-3.5" />}
+                  {title}
+                </span>
+                <span className="mt-0.5 text-[12px] text-[var(--muted)]">{desc}</span>
+              </button>
+            ))}
+          </div>
+
+          {auth === 'headers' && <HeaderFields rows={headers} onChange={setHeaders} />}
+          {auth === 'oauth' && <OAuthClientFields value={oauth} onChange={setOauth} errors={errors} />}
+        </section>
+
+        <div className="flex items-center justify-end gap-2 border-t border-[var(--border)] pt-4">
+          <Button type="button" variant="outline" asChild>
+            <Link href="/installations">Cancelar</Link>
+          </Button>
+          <Button type="submit" loading={saving}>
+            Conectar servidor
+          </Button>
+        </div>
+      </form>
+    </>
+  );
+}

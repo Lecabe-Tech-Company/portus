@@ -14,10 +14,19 @@ import { Textarea } from '@/components/ui/textarea';
 import { api, errorMessage, fieldErrors } from '@/lib/api';
 import { slugify, useApi } from '@/lib/hooks';
 import { RestServiceDialog } from '@/components/rest-service-dialog';
-import type { HttpMethod, RestEndpointDetail, RestServiceSummary, StoredValueMetadata, UrlParamMapping } from '@/lib/types';
+import type {
+  EndpointHookStep,
+  HttpMethod,
+  RestEndpointDetail,
+  RestEndpointSummary,
+  RestServiceSummary,
+  StoredValueMetadata,
+  UrlParamMapping,
+} from '@/lib/types';
 
 const METHODS: HttpMethod[] = ['GET', 'POST', 'PUT', 'PATCH', 'DELETE'];
-const SELECT_CLS = 'h-8 w-full rounded-[var(--radius-control)] border border-[var(--border)] bg-white px-2 text-[13px]';
+const SELECT_CLS =
+  'h-8 w-full rounded-[var(--radius-control)] border border-[var(--border)] bg-[var(--surface)] px-2 text-[13px] text-[var(--title)] outline-none focus-visible:border-[var(--accent)] focus-visible:ring-[3px] focus-visible:ring-[var(--focus-ring)]';
 
 interface HeaderEditRow {
   name: string;
@@ -205,6 +214,9 @@ export function RestEndpointForm({
 
   const [urlParams, setUrlParams] = useState<UrlParamMapping[]>(initial?.urlParams ?? []);
   const storedValues = useApi<StoredValueMetadata[]>('/stored-values');
+  const allEndpoints = useApi<RestEndpointSummary[]>('/rest-endpoints');
+  const [preHooks, setPreHooks] = useState<EndpointHookStep[]>(initial?.hooks?.pre ?? []);
+  const [postHooks, setPostHooks] = useState<EndpointHookStep[]>(initial?.hooks?.post ?? []);
   const [headers, setHeaders] = useState<HeaderEditRow[]>(
     initial?.headers.length
       ? initial.headers.map((h) => ({ name: h.name, value: h.value ?? '', secret: h.secret, valueSet: h.valueSet, template: h.template }))
@@ -306,6 +318,14 @@ export function RestEndpointForm({
         .map((h) => ({ name: h.name.trim(), value: h.template ? '' : h.value, secret: h.template ? true : h.secret, template:h.template || null })),
       inputSchema,
       outputSchema,
+      hooks: {
+        pre: preHooks
+          .filter((h) => h.endpointId)
+          .map((h) => ({ id: h.id, endpointId: h.endpointId, label: h.label?.trim() ?? '', onError: h.onError })),
+        post: postHooks
+          .filter((h) => h.endpointId)
+          .map((h) => ({ id: h.id, endpointId: h.endpointId, label: h.label?.trim() ?? '', onError: h.onError })),
+      },
     };
 
     try {
@@ -657,7 +677,7 @@ export function RestEndpointForm({
                   <Lock className="h-3 w-3 text-[var(--muted)]" aria-hidden="true" />
                   Segredo
                 </label>
-                <select aria-label="Inserir Secret ou Variable" className="h-8 max-w-56 rounded border border-[var(--border)] bg-white px-2 text-[12px]" value="" onChange={e=>{const v=storedValues.data?.find(v=>v.id===e.target.value);if(v)setHeaders(rows=>rows.map((r,j)=>j===i?{...r,value:'',secret:true,template:(r.template??(r.name.toLowerCase()==='authorization'?'Bearer ':''))+'{{'+(v.kind==='secret'?'secrets':'variables')+'.'+v.name+'}}'}:r));}}>
+                <select aria-label="Inserir Secret ou Variable" className="h-8 max-w-56 rounded-[var(--radius-control)] border border-[var(--border)] bg-[var(--surface)] px-2 text-[12px] text-[var(--title)]" value="" onChange={e=>{const v=storedValues.data?.find(v=>v.id===e.target.value);if(v)setHeaders(rows=>rows.map((r,j)=>j===i?{...r,value:'',secret:true,template:(r.template??(r.name.toLowerCase()==='authorization'?'Bearer ':''))+'{{'+(v.kind==='secret'?'secrets':'variables')+'.'+v.name+'}}'}:r));}}>
                   <option value="">Inserir referência…</option>
                   {(storedValues.data??[]).map(v=><option key={v.id} value={v.id}>{v.kind === 'secret' ? 'Secret' : 'Variable'} · {v.name}</option>)}
                 </select>
@@ -671,6 +691,142 @@ export function RestEndpointForm({
         </div>
       </Panel>
 
+      <Panel>
+        <PanelHead
+          title="Chamadas prévias e posteriores"
+          description="Veja o fluxo automático de autenticação da API e adicione ou remova requisições extras executadas antes ou depois deste endpoint."
+        />
+        <div className="grid gap-5 py-4">
+          {serviceId && (
+            <div className="flex flex-wrap items-center justify-between gap-3 rounded-[var(--radius-control)] border border-[var(--border)] bg-[var(--surface-warm)]/50 px-3.5 py-2.5 text-[12.5px]">
+              <div>
+                <p className="font-medium text-[var(--title)]">
+                  Pré-chamada automática da API (Autenticação OAuth / Token)
+                </p>
+                <p className="text-[var(--muted)]">
+                  {useServiceAuth
+                    ? 'Ativa: antes da requisição, o Plugway verifica/renova automaticamente o token configurado na API.'
+                    : 'Desativada para este endpoint.'}
+                </p>
+              </div>
+              <label className="flex cursor-pointer items-center gap-2 text-[12.5px] font-medium text-[var(--title)]">
+                <Checkbox checked={useServiceAuth} onCheckedChange={(v) => setUseServiceAuth(Boolean(v))} />
+                Usar autenticação da API
+              </label>
+            </div>
+          )}
+
+          {(
+            [
+              {
+                key: 'pre' as const,
+                title: 'Pré-chamadas extras (antes deste endpoint)',
+                empty: 'Nenhuma pré-chamada extra configurada.',
+                rows: preHooks,
+                setRows: setPreHooks,
+              },
+              {
+                key: 'post' as const,
+                title: 'Pós-chamadas extras (após sucesso deste endpoint)',
+                empty: 'Nenhuma pós-chamada extra configurada.',
+                rows: postHooks,
+                setRows: setPostHooks,
+              },
+            ] as const
+          ).map((group) => {
+            const candidates = (allEndpoints.data ?? []).filter((ep) => ep.id !== initial?.id);
+            return (
+              <div key={group.key} className="grid gap-2.5">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <h3 className="text-[13px] font-semibold text-[var(--title)]">{group.title}</h3>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    disabled={group.rows.length >= 5 || candidates.length === 0}
+                    onClick={() =>
+                      group.setRows((prev) => [
+                        ...prev,
+                        {
+                          id: `${group.key}-${Date.now()}-${prev.length}`,
+                          endpointId: candidates[0]?.id ?? '',
+                          label: '',
+                          onError: group.key === 'pre' ? 'abort' : 'continue',
+                        },
+                      ])
+                    }
+                  >
+                    <Plus /> Adicionar {group.key === 'pre' ? 'pré-chamada' : 'pós-chamada'}
+                  </Button>
+                </div>
+
+                {group.rows.length === 0 ? (
+                  <p className="text-[12.5px] text-[var(--muted)]">{group.empty}</p>
+                ) : (
+                  <div className="grid gap-2">
+                    {group.rows.map((step, idx) => (
+                      <div
+                        key={step.id}
+                        className="grid items-center gap-2 border-b border-[var(--border)] pb-2.5 sm:grid-cols-[1fr_200px_150px_auto]"
+                      >
+                        <select
+                          aria-label="Endpoint auxiliar"
+                          className={SELECT_CLS}
+                          value={step.endpointId}
+                          onChange={(e) =>
+                            group.setRows((prev) =>
+                              prev.map((r, j) => (j === idx ? { ...r, endpointId: e.target.value } : r)),
+                            )
+                          }
+                        >
+                          <option value="">Selecione um endpoint…</option>
+                          {candidates.map((ep) => (
+                            <option key={ep.id} value={ep.id}>
+                              [{ep.method}] {ep.name} ({ep.slug})
+                            </option>
+                          ))}
+                        </select>
+                        <Input
+                          aria-label="Rótulo da etapa"
+                          placeholder="Rótulo opcional (ex.: Validar sessão)"
+                          value={step.label ?? ''}
+                          onChange={(e) =>
+                            group.setRows((prev) =>
+                              prev.map((r, j) => (j === idx ? { ...r, label: e.target.value } : r)),
+                            )
+                          }
+                        />
+                        <select
+                          aria-label="Comportamento em erro"
+                          className={SELECT_CLS}
+                          value={step.onError}
+                          onChange={(e) =>
+                            group.setRows((prev) =>
+                              prev.map((r, j) =>
+                                j === idx ? { ...r, onError: e.target.value as 'abort' | 'continue' } : r,
+                              ),
+                            )
+                          }
+                        >
+                          <option value="abort">Se falhar: abortar</option>
+                          <option value="continue">Se falhar: continuar</option>
+                        </select>
+                        <IconButton
+                          aria-label="Remover chamada extra"
+                          onClick={() => group.setRows((prev) => prev.filter((_, j) => j !== idx))}
+                        >
+                          <Trash2 />
+                        </IconButton>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+            );
+          })}
+        </div>
+      </Panel>
+
       <div className="grid gap-5 lg:grid-cols-2">
         <SchemaEditor
           id="ep-input-schema"
@@ -678,7 +834,7 @@ export function RestEndpointForm({
           description={
             method === 'GET'
               ? 'Chamadas GET não enviam corpo HTTP (use Parâmetros de URL acima). Deixe vazio para GET.'
-              : 'O corpo enviado na chamada MCP é validado contra este JSON Schema antes da requisição.'
+              : 'O corpo enviado na chamada é validado contra este JSON Schema antes da requisição.'
           }
           value={inputSchemaText}
           onChange={setInputSchemaText}
@@ -688,7 +844,7 @@ export function RestEndpointForm({
         <SchemaEditor
           id="ep-output-schema"
           title="Schema de Output (Corpo da Resposta)"
-          description="Documenta o formato esperado da resposta da API para o agente na descoberta (list_api_endpoints / get_api_endpoint)."
+          description="Documenta o formato esperado da resposta da API para os agentes."
           value={outputSchemaText}
           onChange={setOutputSchemaText}
           error={errors.outputSchema}
@@ -697,12 +853,12 @@ export function RestEndpointForm({
       </div>
 
       {error && <ErrorState message={error} />}
-      <div className="flex items-center justify-between gap-3">
+      <div className="flex flex-wrap items-center justify-between gap-3 border-t border-[var(--border)] pt-4">
         <p className="flex items-center gap-1.5 text-[12.5px] text-[var(--muted)]">
           <ShieldCheck className="h-3.5 w-3.5" aria-hidden="true" /> Cabeçalhos ficam cifrados (AES-256-GCM) e URLs internas são bloqueadas.
         </p>
         <Button type="submit" size="lg" loading={saving}>
-          {editing ? 'Salvar alterações' : 'Criar endpoint REST'}
+          {editing ? 'Salvar alterações' : 'Criar endpoint'}
         </Button>
       </div>
     </form>
