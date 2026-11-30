@@ -162,9 +162,15 @@ export async function listUpstreamTools(inst: LoadedInstallation): Promise<Cache
   return tools;
 }
 
-export async function callUpstreamTool(inst: LoadedInstallation, name: string, args: Record<string, unknown>, signal?: AbortSignal): Promise<CallToolResult> {
+export async function callUpstreamTool(
+  inst: LoadedInstallation,
+  name: string,
+  args: Record<string, unknown>,
+  signal?: AbortSignal,
+  grantAllowedEndpoints?: string[] | null,
+): Promise<CallToolResult> {
   if (inst.transport === 'builtin') {
-    return callBuiltinTool(inst, name, args, signal);
+    return callBuiltinTool(inst, name, args, signal, grantAllowedEndpoints);
   }
   if (inst.transport === 'stdio') {
     return runnerRpc<CallToolResult>(inst, 'tools/call', { name, arguments: args });

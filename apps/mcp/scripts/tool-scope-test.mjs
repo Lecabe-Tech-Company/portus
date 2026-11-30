@@ -10,6 +10,7 @@ process.env.ENCRYPTION_KEY ??= '0'.repeat(64);
 process.env.RUNNER_SHARED_SECRET ??= 'x';
 
 const { parseAllowedTools, isToolAllowed, filterAllowedTools } = require('../dist/hub.js');
+const { intersectEndpointIds } = require('@plugway/core');
 
 const tools = [
   { name: 'list_issues', description: 'Lista issues', inputSchema: { type: 'object' }, annotations: { readOnlyHint: true } },
@@ -42,4 +43,12 @@ assert.deepEqual(none, []);
 assert.equal(isToolAllowed(none, 'list_issues'), false);
 assert.deepEqual(filterAllowedTools(tools, none), []);
 
-console.log('TODOS OS TESTES DE ESCOPO POR TOOL PASSARAM');
+// 4. Interseção de endpoints REST entre instalação e credencial
+assert.equal(intersectEndpointIds(null, null), null);
+assert.deepEqual(intersectEndpointIds(['a', 'b'], null), ['a', 'b']);
+assert.deepEqual(intersectEndpointIds(null, ['b', 'c']), ['b', 'c']);
+assert.deepEqual(intersectEndpointIds(['a', 'b'], ['b', 'c']), ['b']);
+assert.deepEqual(intersectEndpointIds(['a', 'b'], []), []);
+assert.deepEqual(intersectEndpointIds(null, []), []);
+
+console.log('TODOS OS TESTES DE ESCOPO POR TOOL E ENDPOINT REST PASSARAM');

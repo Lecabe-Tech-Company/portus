@@ -725,14 +725,29 @@ export async function executeRestEndpoint(endpoint: RestEndpoint, input: RestCal
 
 // ------------------------------------------------------------------ MCP nativo Plugway REST
 
-function configuredEndpointIds(inst: LoadedInstallation): string[] | null {
+export function configuredEndpointIds(inst: { config: string }): string[] | null {
   const cfg = decryptJson<InstallationConfig>(inst.config, { values: {} });
   if (Array.isArray(cfg.endpointIds) && cfg.endpointIds.length > 0) return cfg.endpointIds;
   return null;
 }
 
-async function scopedEndpoints(inst: LoadedInstallation): Promise<RestEndpoint[]> {
-  const allowedIds = configuredEndpointIds(inst);
+/** Interseção entre escopo da instalação (endpointIds) e escopo da credencial (allowedEndpoints). */
+export function intersectEndpointIds(
+  installationIds: string[] | null,
+  grantAllowedEndpoints?: string[] | null,
+): string[] | null {
+  if (grantAllowedEndpoints == null) return installationIds;
+  if (installationIds == null) return [...new Set(grantAllowedEndpoints)];
+  const grantSet = new Set(grantAllowedEndpoints);
+  return installationIds.filter((id) => grantSet.has(id));
+}
+
+async function scopedEndpoints(
+  inst: { userId: string; config: string },
+  grantAllowedEndpoints?: string[] | null,
+): Promise<RestEndpoint[]> {
+  const allowedIds = intersectEndpointIds(configuredEndpointIds(inst), grantAllowedEndpoints);
+  if (allowedIds !== null && allowedIds.length === 0) return [];
   return prisma.restEndpoint.findMany({
     where: {
       userId: inst.userId,
@@ -763,9 +778,12 @@ function summarizeEndpoint(ep: RestEndpoint) {
   };
 }
 
-/** Gera as tools do MCP nativo Plugway REST, refletindo os endpoints ativos do usuário para busca no hub. */
-export async function builtinToolsFor(inst: LoadedInstallation): Promise<CachedTool[]> {
-  const endpoints = await scopedEndpoints(inst);
+/** Gera as tools do MCP nativo Plugway REST, refletindo os endpoints ativos visíveis para a instalação/credencial. */
+export async function builtinToolsFor(
+  inst: { userId: string; config: string },
+  grantAllowedEndpoints?: string[] | null,
+): Promise<CachedTool[]> {
+  const endpoints = await scopedEndpoints(inst, grantAllowedEndpoints);
   const shortList = endpoints
     .slice(0, 15)
     .map((e) => `${e.slug} (${e.method}${e.description ? `: ${e.description.slice(0, 60)}` : e.name ? `: ${e.name}` : ''})`)
@@ -866,8 +884,9 @@ export async function callBuiltinTool(
   toolName: string,
   args: Record<string, unknown>,
   signal?: AbortSignal,
+  grantAllowedEndpoints?: string[] | null,
 ): Promise<CallToolResult> {
-  const endpoints = await scopedEndpoints(inst);
+  const endpoints = await scopedEndpoints(inst, grantAllowedEndpoints);
 
   if (toolName === 'list_api_endpoints') {
     const q = typeof args.query === 'string' ? args.query.trim().toLowerCase() : '';
@@ -922,7 +941,7 @@ export async function callBuiltinTool(
 
   const directEp = endpoints.find((e) => e.slug === toolName.trim().toLowerCase());
   if (directEp) {
-    return callBuiltinTool(inst, 'call_api_endpoint', { ...args, slug: directEp.slug }, signal);
+    return callBuiltinTool(inst, 'call_api_endpoint', { ...args, slug: directEp.slug }, signal, grantAllowedEndpoints);
   }
 
   return mcpFail('Tool não existe no Plugway REST. Use list_api_endpoints, get_api_endpoint ou call_api_endpoint.');

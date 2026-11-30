@@ -108,7 +108,11 @@ export class PlugwayOAuthProvider implements OAuthServerProvider {
     const refresh = newAccessToken('refresh');
     const scopes =
       issued.installationScopes ??
-      issued.installationIds.map((installationId) => ({ installationId, allowedTools: null as string[] | null }));
+      issued.installationIds.map((installationId) => ({
+        installationId,
+        allowedTools: null as string[] | null,
+        allowedEndpoints: null as string[] | null,
+      }));
     await prisma.accessGrant.create({
       data: {
         userId: issued.userId,
@@ -124,6 +128,7 @@ export class PlugwayOAuthProvider implements OAuthServerProvider {
           create: scopes.map((s) => ({
             installationId: s.installationId,
             allowedTools: s.allowedTools == null ? Prisma.DbNull : s.allowedTools,
+            allowedEndpoints: s.allowedEndpoints == null ? Prisma.DbNull : s.allowedEndpoints,
           })),
         },
       },
