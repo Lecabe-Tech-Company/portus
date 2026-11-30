@@ -10,6 +10,7 @@ import {
   assertPublicUrl,
   discoverApiSpecFromUrl,
   encryptEndpointHeaders,
+  normalizeUrlParams,
   parseApiSpec,
   parsePublicUrl,
   prisma,
@@ -26,6 +27,7 @@ const SENSITIVE_HEADER_RE = /^(authorization|proxy-authorization|cookie|cookie2|
 const PLACEHOLDER_RE = /\{[A-Za-z0-9_.\-]+\}/g;
 const JOB_TTL_MS = 15 * 60_000;
 const MAX_CONCURRENT_JOBS_PER_USER = 2;
+const MAX_REPORTED_FAILED_ITEMS = 200;
 
 export type ImportPreviewInput =
   | { mode: 'url'; url: string; headers?: Record<string, string> }
@@ -72,6 +74,14 @@ export type ImportJobStatus =
   | 'completed'
   | 'failed';
 
+export interface ImportJobFailedItem {
+  slug: string;
+  name: string;
+  method: HttpMethod;
+  path: string;
+  reason: string;
+}
+
 export interface ImportJobProgress {
   jobId: string;
   status: ImportJobStatus;
@@ -79,12 +89,14 @@ export interface ImportJobProgress {
   total: number;
   processed: number;
   created: number;
+  failedCount: number;
   percent: number;
   currentSlug?: string;
   currentName?: string;
   service?: { id: string; slug: string; name: string } | null;
   error?: string;
   conflicts?: string[];
+  failedItems?: ImportJobFailedItem[];
   startedAt: string;
   finishedAt?: string;
 }
@@ -102,13 +114,16 @@ interface PreparedEndpoint {
   description: string;
   method: HttpMethod;
   url: string;
+  path: string;
   urlParams: UrlParamMapping[];
   inputSchema: Record<string, unknown> | null;
   outputSchema: Record<string, unknown> | null;
   timeoutMs: number;
 }
 
-interface ValidatedImportPlan {
+interface ValidatedGlobalPlan {
+  normalizedBaseUrl: string;
+  verifiedOrigins: Set<string>;
   existingService: { id: string; slug: string; name: string } | null;
   createServiceData: {
     slug: string;
@@ -119,7 +134,6 @@ interface ValidatedImportPlan {
     sourceFormat: string | null;
   } | null;
   encryptedHeaders: string;
-  prepared: PreparedEndpoint[];
 }
 
 function joinBaseAndPath(baseUrl: string, rawPath: string): string {
@@ -206,12 +220,8 @@ export class RestImportService {
     };
   }
 
-  /** Valida todo o lote antes de persistir (SSRF, slugs, schemas e colisões no banco). */
-  private async validateAndPrepareImport(
-    user: User,
-    input: ImportCommitInput,
-    onValidationProgress?: (checked: number, total: number, currentSlug?: string) => void,
-  ): Promise<ValidatedImportPlan> {
+  /** Valida as pré-condições globais do lote (baseUrl, serviço e cabeçalhos compartilhados). */
+  private async validateGlobalConfig(user: User, input: ImportCommitInput): Promise<ValidatedGlobalPlan> {
     if (!input.operations.length) {
       throw new BadRequestException({ message: 'Selecione ao menos um endpoint para importar.' });
     }
@@ -232,7 +242,7 @@ export class RestImportService {
 
     // 2. Validar configuração de serviço (App)
     let existingService: { id: string; slug: string; name: string } | null = null;
-    let createServiceData: ValidatedImportPlan['createServiceData'] = null;
+    let createServiceData: ValidatedGlobalPlan['createServiceData'] = null;
 
     if (input.service.mode === 'existing') {
       if (!input.service.existingId) {
@@ -301,117 +311,149 @@ export class RestImportService {
     }
     const encryptedHeaders = encryptEndpointHeaders(cleanHeaders);
 
-    // 4. Validar todas as operações (slugs, URLs com cache de DNS por origem, urlParams, schemas)
+    return {
+      normalizedBaseUrl,
+      verifiedOrigins,
+      existingService,
+      createServiceData,
+      encryptedHeaders,
+    };
+  }
+
+  /**
+   * Valida cada operação individualmente (normalizando query params repetidos em `multiple: true`).
+   * Em modo resiliente (fila assíncrona), erros de 1 endpoint são coletados em `failedItems` sem derrubar os demais.
+   */
+  private async prepareOperations(
+    user: User,
+    globalPlan: ValidatedGlobalPlan,
+    operations: ImportCommitOperationInput[],
+    options: { resilient: boolean; onProgress?: (checked: number, total: number, currentSlug?: string) => void },
+  ): Promise<{ prepared: PreparedEndpoint[]; failedItems: ImportJobFailedItem[]; conflicts: string[] }> {
+    // Pré-carregar slugs existentes no banco em lotes de 500 (RN-EVO-071: NUNCA sobrescrever)
+    const candidateSlugs = [...new Set(operations.map((o) => o.slug.trim().toLowerCase()).filter(Boolean))];
+    const existingDbSlugs = new Set<string>();
+    for (let i = 0; i < candidateSlugs.length; i += 500) {
+      const found = await prisma.restEndpoint.findMany({
+        where: { userId: user.id, slug: { in: candidateSlugs.slice(i, i + 500) } },
+        select: { slug: true },
+      });
+      for (const row of found) existingDbSlugs.add(row.slug);
+    }
+
     const batchSlugs = new Set<string>();
     const prepared: PreparedEndpoint[] = [];
-    const total = input.operations.length;
+    const failedItems: ImportJobFailedItem[] = [];
+    const conflicts: string[] = [];
+    const total = operations.length;
     const progressStep = Math.max(25, Math.ceil(total / 8));
 
+    const recordFailure = (op: ImportCommitOperationInput, slug: string, reason: string, isConflict = false) => {
+      if (!options.resilient) {
+        if (isConflict) {
+          throw new ConflictException({ message: reason, conflicts: [slug] });
+        }
+        throw new BadRequestException({ message: reason });
+      }
+      if (isConflict) conflicts.push(slug);
+      failedItems.push({
+        slug: slug || op.slug,
+        name: op.name.trim() || op.path,
+        method: op.method,
+        path: op.path,
+        reason,
+      });
+    };
+
     for (let i = 0; i < total; i++) {
-      const op = input.operations[i];
+      const op = operations[i];
       const slug = op.slug.trim().toLowerCase();
+
       if (!SLUG_RE.test(slug)) {
-        throw new BadRequestException({
-          message: `Slug inválido: "${slug}"`,
-          fields: { slug: 'Use 2–40 letras minúsculas, números ou hífen' },
-        });
+        recordFailure(op, slug, `Slug inválido ("${slug}"). Use 2–40 letras minúsculas, números ou hífen.`);
+        continue;
       }
       if (batchSlugs.has(slug)) {
-        throw new BadRequestException({ message: `Slug duplicado no lote de importação: "${slug}"` });
+        recordFailure(op, slug, `Slug duplicado no lote de importação ("${slug}").`);
+        continue;
       }
-      batchSlugs.add(slug);
+      if (existingDbSlugs.has(slug)) {
+        recordFailure(op, slug, `Slug "${slug}" já existe na sua conta (não sobrescrito).`, true);
+        continue;
+      }
 
-      const finalUrl = joinBaseAndPath(normalizedBaseUrl, op.path);
+      const finalUrl = joinBaseAndPath(globalPlan.normalizedBaseUrl, op.path);
+      let urlError: string | null = null;
       try {
         const probe = assertNoHostPlaceholders(finalUrl);
         const parsed = parsePublicUrl(probe);
-        if (!verifiedOrigins.has(parsed.origin)) {
+        if (!globalPlan.verifiedOrigins.has(parsed.origin)) {
           await assertPublicEndpointUrl(finalUrl);
-          verifiedOrigins.add(parsed.origin);
+          globalPlan.verifiedOrigins.add(parsed.origin);
         }
       } catch (err) {
-        throw new BadRequestException({
-          message: `URL inválida no endpoint "${slug}": ${(err as Error).message}`,
-        });
+        urlError = `URL inválida: ${(err as Error).message}`;
+      }
+      if (urlError) {
+        recordFailure(op, slug, urlError);
+        continue;
       }
 
-      const seenParams = new Set<string>();
-      for (const p of op.urlParams) {
-        const key = `${p.in}:${p.name}`;
-        if (seenParams.has(key)) {
-          throw new BadRequestException({ message: `Parâmetro "${p.name}" (${p.in}) duplicado no endpoint "${slug}".` });
-        }
-        seenParams.add(key);
+      // Deduplica automaticamente query params repetidos (ex.: id[]=1&id[]=2 -> multiple: true, sourceKey: "id")
+      const normalizedParams = normalizeUrlParams(op.urlParams);
+      if (normalizedParams.length > 50) {
+        recordFailure(op, slug, 'Endpoint excede o limite de 50 parâmetros de URL.');
+        continue;
       }
 
       if (op.inputSchema && Buffer.byteLength(JSON.stringify(op.inputSchema)) > MAX_SCHEMA_BYTES) {
-        throw new BadRequestException({ message: `inputSchema do endpoint "${slug}" excede 64 KB.` });
+        recordFailure(op, slug, 'inputSchema excede o limite de 64 KB.');
+        continue;
       }
       if (op.outputSchema && Buffer.byteLength(JSON.stringify(op.outputSchema)) > MAX_SCHEMA_BYTES) {
-        throw new BadRequestException({ message: `outputSchema do endpoint "${slug}" excede 64 KB.` });
+        recordFailure(op, slug, 'outputSchema excede o limite de 64 KB.');
+        continue;
       }
 
+      batchSlugs.add(slug);
       prepared.push({
         slug,
         name: op.name.trim(),
         description: op.description.trim(),
         method: op.method,
         url: finalUrl,
-        urlParams: op.urlParams,
+        path: op.path,
+        urlParams: normalizedParams,
         inputSchema: op.inputSchema ?? null,
         outputSchema: op.outputSchema ?? null,
         timeoutMs: op.timeoutMs,
       });
 
-      if (onValidationProgress && ((i + 1) % progressStep === 0 || i + 1 === total)) {
-        onValidationProgress(i + 1, total, slug);
+      if (options.onProgress && ((i + 1) % progressStep === 0 || i + 1 === total)) {
+        options.onProgress(i + 1, total, slug);
       }
     }
 
-    // 5. Checar colisões de slug contra endpoints existentes em lotes (RN-EVO-071: NUNCA sobrescrever)
-    const slugList = [...batchSlugs];
-    const collisions: string[] = [];
-    for (let i = 0; i < slugList.length; i += 500) {
-      const slice = slugList.slice(i, i + 500);
-      const found = await prisma.restEndpoint.findMany({
-        where: { userId: user.id, slug: { in: slice } },
-        select: { slug: true },
-      });
-      for (const c of found) collisions.push(c.slug);
-    }
-    if (collisions.length) {
-      const previewList = collisions.slice(0, 10).join(', ');
-      const extra = collisions.length > 10 ? ` e mais ${collisions.length - 10}` : '';
-      throw new ConflictException({
-        message: `Os seguintes slugs já existem e não podem ser sobrescritos: ${previewList}${extra}`,
-        conflicts: collisions,
-      });
-    }
-
-    return {
-      existingService,
-      createServiceData,
-      encryptedHeaders,
-      prepared,
-    };
+    return { prepared, failedItems, conflicts };
   }
 
-  /** Commit síncrono (mantido para compatibilidade da API; agora sem limite fixo de 50 operações). */
+  /** Commit síncrono (mantido para compatibilidade da API). */
   async commit(user: User, input: ImportCommitInput) {
-    const plan = await this.validateAndPrepareImport(user, input);
+    const globalPlan = await this.validateGlobalConfig(user, input);
+    const { prepared } = await this.prepareOperations(user, globalPlan, input.operations, { resilient: false });
 
     const result = await prisma.$transaction(
       async (tx) => {
-        let serviceRecord = plan.existingService;
-        if (plan.createServiceData) {
+        let serviceRecord = globalPlan.existingService;
+        if (globalPlan.createServiceData) {
           serviceRecord = await tx.restService.create({
-            data: { userId: user.id, ...plan.createServiceData },
+            data: { userId: user.id, ...globalPlan.createServiceData },
             select: { id: true, slug: true, name: true },
           });
         }
 
         const createdEndpoints: { id: string; slug: string; name: string; method: HttpMethod; enabled: boolean }[] = [];
-        for (const op of plan.prepared) {
+        for (const op of prepared) {
           const ep = await tx.restEndpoint.create({
             data: {
               userId: user.id,
@@ -421,7 +463,7 @@ export class RestImportService {
               description: op.description,
               method: op.method,
               url: op.url,
-              headers: plan.encryptedHeaders,
+              headers: globalPlan.encryptedHeaders,
               urlParams: op.urlParams as unknown as Prisma.InputJsonValue,
               inputSchema: op.inputSchema ? (op.inputSchema as Prisma.InputJsonValue) : undefined,
               outputSchema: op.outputSchema ? (op.outputSchema as Prisma.InputJsonValue) : undefined,
@@ -447,7 +489,7 @@ export class RestImportService {
     };
   }
 
-  /** Inicia uma importação assíncrona em background com progresso em tempo real via SSE. */
+  /** Inicia uma importação assíncrona resiliente em background com progresso em tempo real via SSE. */
   startImportJob(user: User, input: ImportCommitInput): { jobId: string; status: ImportJobStatus; total: number } {
     this.pruneExpiredJobs();
 
@@ -483,6 +525,7 @@ export class RestImportService {
         total,
         processed: 0,
         created: 0,
+        failedCount: 0,
         percent: 0,
         startedAt: new Date().toISOString(),
       },
@@ -530,7 +573,8 @@ export class RestImportService {
 
   private async runImportJob(job: InternalImportJob, user: User, input: ImportCommitInput) {
     let createdServiceId: string | null = null;
-    const createdSlugs: string[] = [];
+    const failedItems: ImportJobFailedItem[] = [];
+    const conflicts: string[] = [];
 
     try {
       const total = input.operations.length;
@@ -540,67 +584,117 @@ export class RestImportService {
         percent: 2,
       });
 
-      const plan = await this.validateAndPrepareImport(user, input, (checked, totalOps, slug) => {
-        const pct = Math.min(20, Math.max(3, Math.round((checked / totalOps) * 20)));
-        this.emitJobUpdate(job, {
-          status: 'validating',
-          phaseLabel: `Validando endpoints (${checked}/${totalOps})...`,
-          percent: pct,
-          currentSlug: slug,
-        });
+      const globalPlan = await this.validateGlobalConfig(user, input);
+      const prep = await this.prepareOperations(user, globalPlan, input.operations, {
+        resilient: true,
+        onProgress: (checked, totalOps, slug) => {
+          const pct = Math.min(20, Math.max(3, Math.round((checked / totalOps) * 20)));
+          this.emitJobUpdate(job, {
+            status: 'validating',
+            phaseLabel: `Validando endpoints (${checked}/${totalOps})...`,
+            percent: pct,
+            currentSlug: slug,
+          });
+        },
       });
 
-      let serviceRecord = plan.existingService;
-      if (plan.createServiceData) {
+      failedItems.push(...prep.failedItems);
+      conflicts.push(...prep.conflicts);
+
+      if (prep.prepared.length === 0) {
+        const firstReason = failedItems[0]?.reason ?? 'Nenhum endpoint válido para importar.';
+        this.emitJobUpdate(job, {
+          status: 'failed',
+          phaseLabel: 'Nenhum endpoint pôde ser importado',
+          processed: total,
+          created: 0,
+          failedCount: failedItems.length,
+          percent: 100,
+          error: failedItems.length === 1 ? firstReason : `${failedItems.length} endpoints falharam na validação. Primeiro erro: ${firstReason}`,
+          ...(conflicts.length ? { conflicts } : {}),
+          failedItems: failedItems.slice(0, MAX_REPORTED_FAILED_ITEMS),
+          finishedAt: new Date().toISOString(),
+        });
+        return;
+      }
+
+      let serviceRecord = globalPlan.existingService;
+      if (globalPlan.createServiceData) {
         this.emitJobUpdate(job, {
           status: 'creating_service',
-          phaseLabel: `Criando serviço "${plan.createServiceData.name}"...`,
+          phaseLabel: `Criando serviço "${globalPlan.createServiceData.name}"...`,
+          failedCount: failedItems.length,
           percent: 22,
         });
         const createdSvc = await prisma.restService.create({
-          data: { userId: user.id, ...plan.createServiceData },
+          data: { userId: user.id, ...globalPlan.createServiceData },
           select: { id: true, slug: true, name: true },
         });
         serviceRecord = createdSvc;
         createdServiceId = createdSvc.id;
       }
 
-      // Inserir em lotes para manter performance alta (centenas/milhares de endpoints) e feedback fluido via SSE
-      const chunkSize = Math.max(1, Math.min(20, Math.ceil(plan.prepared.length / 15)));
+      // Inserir em lotes com fallback por item caso um lote específico falhe (um endpoint com erro nunca derruba a fila!)
+      const chunkSize = Math.max(1, Math.min(20, Math.ceil(prep.prepared.length / 15)));
       let importedCount = 0;
 
-      for (let i = 0; i < plan.prepared.length; i += chunkSize) {
-        const chunk = plan.prepared.slice(i, i + chunkSize);
+      const toRowData = (op: PreparedEndpoint) => ({
+        userId: user.id,
+        serviceId: serviceRecord?.id ?? null,
+        slug: op.slug,
+        name: op.name,
+        description: op.description,
+        method: op.method,
+        url: op.url,
+        headers: globalPlan.encryptedHeaders,
+        urlParams: op.urlParams as unknown as Prisma.InputJsonValue,
+        inputSchema: op.inputSchema ? (op.inputSchema as Prisma.InputJsonValue) : undefined,
+        outputSchema: op.outputSchema ? (op.outputSchema as Prisma.InputJsonValue) : undefined,
+        timeoutMs: op.timeoutMs,
+        responsePolicy: input.responsePolicy ?? 'metadata_only',
+        enabled: input.enabled,
+      });
+
+      for (let i = 0; i < prep.prepared.length; i += chunkSize) {
+        const chunk = prep.prepared.slice(i, i + chunkSize);
         const lastOp = chunk[chunk.length - 1];
 
-        await prisma.restEndpoint.createMany({
-          data: chunk.map((op) => ({
-            userId: user.id,
-            serviceId: serviceRecord?.id ?? null,
-            slug: op.slug,
-            name: op.name,
-            description: op.description,
-            method: op.method,
-            url: op.url,
-            headers: plan.encryptedHeaders,
-            urlParams: op.urlParams as unknown as Prisma.InputJsonValue,
-            inputSchema: op.inputSchema ? (op.inputSchema as Prisma.InputJsonValue) : undefined,
-            outputSchema: op.outputSchema ? (op.outputSchema as Prisma.InputJsonValue) : undefined,
-            timeoutMs: op.timeoutMs,
-            responsePolicy: input.responsePolicy ?? 'metadata_only',
-            enabled: input.enabled,
-          })),
-        });
+        try {
+          await prisma.restEndpoint.createMany({
+            data: chunk.map(toRowData),
+          });
+          importedCount += chunk.length;
+        } catch {
+          // Fallback isolado por endpoint: salva todos os válidos do lote e registra apenas os que falharam
+          for (const op of chunk) {
+            try {
+              await prisma.restEndpoint.create({ data: toRowData(op) });
+              importedCount++;
+            } catch (epErr) {
+              const isUnique = epErr instanceof Prisma.PrismaClientKnownRequestError && epErr.code === 'P2002';
+              if (isUnique) conflicts.push(op.slug);
+              failedItems.push({
+                slug: op.slug,
+                name: op.name,
+                method: op.method,
+                path: op.path,
+                reason: isUnique
+                  ? `Slug "${op.slug}" já existe na sua conta (não sobrescrito).`
+                  : 'Não foi possível salvar este endpoint no banco de dados.',
+              });
+            }
+          }
+        }
 
-        for (const op of chunk) createdSlugs.push(op.slug);
-        importedCount += chunk.length;
-        const pct = 25 + Math.round((importedCount / plan.prepared.length) * 70);
+        const processed = importedCount + failedItems.length;
+        const pct = 25 + Math.round((Math.min(processed, total) / total) * 70);
 
         this.emitJobUpdate(job, {
           status: 'importing',
-          phaseLabel: `Importando endpoints (${importedCount} de ${plan.prepared.length})...`,
-          processed: importedCount,
+          phaseLabel: `Importando endpoints (${importedCount} criados${failedItems.length ? `, ${failedItems.length} com erro` : ''} de ${total})...`,
+          processed,
           created: importedCount,
+          failedCount: failedItems.length,
           percent: Math.min(95, pct),
           currentSlug: lastOp?.slug,
           currentName: lastOp?.name,
@@ -608,9 +702,30 @@ export class RestImportService {
         });
       }
 
+      if (importedCount === 0 && createdServiceId) {
+        await prisma.restService.deleteMany({ where: { id: createdServiceId, userId: user.id } }).catch(() => undefined);
+        const firstReason = failedItems[0]?.reason ?? 'Nenhum endpoint pôde ser salvo.';
+        this.emitJobUpdate(job, {
+          status: 'failed',
+          phaseLabel: 'Falha na importação',
+          processed: total,
+          created: 0,
+          failedCount: failedItems.length,
+          percent: 100,
+          error: firstReason,
+          ...(conflicts.length ? { conflicts } : {}),
+          failedItems: failedItems.slice(0, MAX_REPORTED_FAILED_ITEMS),
+          finishedAt: new Date().toISOString(),
+        });
+        return;
+      }
+
       this.emitJobUpdate(job, {
         status: 'refreshing',
         phaseLabel: 'Atualizando integrações MCP...',
+        processed: total,
+        created: importedCount,
+        failedCount: failedItems.length,
         percent: 97,
         service: serviceRecord,
       });
@@ -619,22 +734,20 @@ export class RestImportService {
 
       this.emitJobUpdate(job, {
         status: 'completed',
-        phaseLabel: 'Importação concluída!',
-        processed: plan.prepared.length,
+        phaseLabel:
+          failedItems.length > 0
+            ? `Importação concluída (${importedCount} importados, ${failedItems.length} ignorado${failedItems.length === 1 ? '' : 's'})`
+            : 'Importação concluída!',
+        processed: total,
         created: importedCount,
+        failedCount: failedItems.length,
         percent: 100,
         service: serviceRecord,
+        ...(conflicts.length ? { conflicts } : {}),
+        ...(failedItems.length ? { failedItems: failedItems.slice(0, MAX_REPORTED_FAILED_ITEMS) } : {}),
         finishedAt: new Date().toISOString(),
       });
     } catch (err) {
-      // Rollback best-effort caso ocorra erro no meio do lote (evita deixar importação parcial)
-      if (createdSlugs.length) {
-        for (let i = 0; i < createdSlugs.length; i += 500) {
-          await prisma.restEndpoint
-            .deleteMany({ where: { userId: user.id, slug: { in: createdSlugs.slice(i, i + 500) } } })
-            .catch(() => undefined);
-        }
-      }
       if (createdServiceId) {
         await prisma.restService.deleteMany({ where: { id: createdServiceId, userId: user.id } }).catch(() => undefined);
       }
@@ -651,15 +764,17 @@ export class RestImportService {
             : err instanceof Error
               ? err.message
               : 'Erro inesperado durante a importação.';
-      const conflicts = Array.isArray(responseObj && typeof responseObj === 'object' ? responseObj.conflicts : null)
+      const errConflicts = Array.isArray(responseObj && typeof responseObj === 'object' ? responseObj.conflicts : null)
         ? ((responseObj as Record<string, unknown>).conflicts as string[])
-        : undefined;
+        : conflicts;
 
       this.emitJobUpdate(job, {
         status: 'failed',
         phaseLabel: 'Falha na importação',
+        failedCount: failedItems.length,
         error: message,
-        ...(conflicts?.length ? { conflicts } : {}),
+        ...(errConflicts?.length ? { conflicts: errConflicts } : {}),
+        ...(failedItems.length ? { failedItems: failedItems.slice(0, MAX_REPORTED_FAILED_ITEMS) } : {}),
         finishedAt: new Date().toISOString(),
       });
     }

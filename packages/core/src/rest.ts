@@ -39,6 +39,8 @@ export const urlParamMappingSchema = z.object({
     .optional()
     .default(''),
   type: z.enum(['string', 'number', 'integer', 'boolean']).default('string'),
+  /** Quando true (apenas query), aceita array de valores na chamada MCP e repete a chave na query string (ex.: ?id[]=1&id[]=2). */
+  multiple: z.boolean().optional().default(false),
   description: z.string().trim().max(500).optional().default(''),
   required: z.boolean().default(false),
   defaultValue: z.string().max(1000).optional().default(''),
@@ -48,6 +50,59 @@ export const urlParamMappingSchema = z.object({
 export type UrlParamMapping = z.infer<typeof urlParamMappingSchema>;
 export const urlParamsSchema = z.array(urlParamMappingSchema).max(50);
 export const adminUrlParamsSchema = z.array(urlParamMappingSchema.omit({variableRef:true}).strict()).max(50);
+
+/**
+ * Deduplica parâmetros de query repetidos (ex.: `id[]=1&id[]=2`), marcando-os como `multiple: true`
+ * e sugerindo um `sourceKey` limpo sem colchetes (ex.: `id`) para a camada MCP quando não houver conflito.
+ */
+export function normalizeUrlParams(rawParams: UrlParamMapping[]): UrlParamMapping[] {
+  const result: UrlParamMapping[] = [];
+  const byKey = new Map<string, UrlParamMapping>();
+
+  for (const raw of rawParams) {
+    const name = raw.name.trim();
+    if (!name) continue;
+    const key = `${raw.in}:${name}`;
+    const existing = byKey.get(key);
+    const endsWithBrackets = raw.in === 'query' && name.endsWith('[]');
+
+    if (existing) {
+      if (raw.in === 'query') {
+        existing.multiple = true;
+        if (!existing.description && raw.description) existing.description = raw.description;
+        if (!existing.sourceKey && raw.sourceKey) existing.sourceKey = raw.sourceKey;
+        if (raw.required) existing.required = true;
+      }
+      continue;
+    }
+
+    const entry: UrlParamMapping = {
+      ...raw,
+      name,
+      multiple: raw.in === 'query' ? Boolean(raw.multiple || endsWithBrackets) : false,
+    };
+    byKey.set(key, entry);
+    result.push(entry);
+  }
+
+  // Sugere sourceKey limpo sem `[]` para parâmetros query múltiplos (ex.: `id[]` -> `id`) na camada MCP
+  const usedKeys = new Set<string>();
+  for (const p of result) {
+    usedKeys.add(p.name.toLowerCase());
+    if (p.sourceKey?.trim()) usedKeys.add(p.sourceKey.trim().toLowerCase());
+  }
+  for (const p of result) {
+    if (p.in === 'query' && p.multiple && !p.sourceKey?.trim() && p.name.endsWith('[]')) {
+      const clean = p.name.slice(0, -2);
+      if (clean && /^[A-Za-z0-9_.\-]+$/.test(clean) && !usedKeys.has(clean.toLowerCase())) {
+        p.sourceKey = clean;
+        usedKeys.add(clean.toLowerCase());
+      }
+    }
+  }
+
+  return result;
+}
 
 export const restHeaderInputSchema = z.object({
   name: z
@@ -889,12 +944,18 @@ export async function builtinToolsFor(
         ...endpoints.slice(0, 60).map((e) => {
           const params = parseUrlParams(e.urlParams);
           const pInfo = params.length
-            ? ` [urlParams: ${params.map((p) => `${p.in}:${p.variableRef ? p.name + ' (protegido)' : p.sourceKey || p.name}${p.required ? '*' : ''}`).join(', ')}]`
+            ? ` [urlParams: ${params
+                .map((p) => {
+                  const key = p.variableRef ? `${p.name} (protegido)` : p.sourceKey || p.name;
+                  const multi = p.in === 'query' && p.multiple ? '[]' : '';
+                  return `${p.in}:${key}${multi}${p.required ? '*' : ''}`;
+                })
+                .join(', ')}]`
             : '';
           const sInfo = e.service ? ` [serviço: ${e.service.slug}]` : '';
           return `- ${e.slug} (${e.method} ${e.url})${sInfo}${pInfo}${e.description ? ` — ${e.description}` : ''}`;
         }),
-        'Use get_api_endpoint({ slug }) para ver inputSchema, outputSchema e mapeamento completo antes de chamar call_api_endpoint.',
+        'Use get_api_endpoint({ slug }) para ver inputSchema, outputSchema e mapeamento completo antes de chamar call_api_endpoint. Parâmetros marcados com [] ou multiple:true aceitam array de valores (ex.: { "id": ["1", "2"] }).',
       ]
         .join('\n')
         .slice(0, 4000)
@@ -919,7 +980,7 @@ export async function builtinToolsFor(
     {
       name: 'get_api_endpoint',
       description:
-        'Retorna o contrato completo de um endpoint REST pelo slug: serviço (app), método HTTP, URL, mapeamento de parâmetros de URL (path e query), inputSchema (corpo da requisição), outputSchema (corpo da resposta) e cabeçalhos pré-configurados.',
+        'Retorna o contrato completo de um endpoint REST pelo slug: serviço (app), método HTTP, URL, mapeamento de parâmetros de URL (path e query, incluindo parâmetros múltiplos/array), inputSchema (corpo da requisição), outputSchema (corpo da resposta) e cabeçalhos pré-configurados.',
       inputSchema: {
         type: 'object',
         required: ['slug'],
@@ -942,7 +1003,8 @@ export async function builtinToolsFor(
           slug: { type: 'string', description: 'Slug do endpoint REST configurado no Plugway.' },
           params: {
             type: 'object',
-            description: 'Parâmetros de URL (path e query) usando a chave MCP configurada (sourceKey) ou o nome do parâmetro.',
+            description:
+              'Parâmetros de URL (path e query) usando a chave MCP configurada (sourceKey) ou o nome do parâmetro. Para parâmetros com multiple:true (ex.: id[]), envie um array de valores (ex.: ["1", "2"]) que será expandido na query string.',
           },
           pathParams: {
             type: 'object',
@@ -950,7 +1012,8 @@ export async function builtinToolsFor(
           },
           query: {
             type: 'object',
-            description: 'Parâmetros de query string (?chave=valor) enviados na URL (especialmente em chamadas GET).',
+            description:
+              'Parâmetros de query string (?chave=valor) enviados na URL (especialmente em chamadas GET). Aceita arrays para parâmetros repetíveis (ex.: { "id": ["1", "2"] } -> ?id[]=1&id[]=2).',
           },
           body: {
             description: 'Corpo JSON da requisição (POST, PUT, PATCH, DELETE), validado contra o inputSchema do endpoint.',

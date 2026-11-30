@@ -23,6 +23,7 @@ export interface UrlParamMapping {
   description: string;
   required: boolean;
   defaultValue: string;
+  multiple?: boolean;
   variableName?: string;
 }
 
@@ -191,6 +192,14 @@ export interface ApiImportJobStartResponse {
   total: number;
 }
 
+export interface ApiImportJobFailedItem {
+  slug: string;
+  name: string;
+  method: HttpMethod;
+  path: string;
+  reason: string;
+}
+
 export interface ApiImportJobProgress {
   jobId: string;
   status: ApiImportJobStatus;
@@ -198,12 +207,14 @@ export interface ApiImportJobProgress {
   total: number;
   processed: number;
   created: number;
+  failedCount?: number;
   percent: number;
   currentSlug?: string;
   currentName?: string;
   service?: RestServiceRef | null;
   error?: string;
   conflicts?: string[];
+  failedItems?: ApiImportJobFailedItem[];
   startedAt: string;
   finishedAt?: string;
 }

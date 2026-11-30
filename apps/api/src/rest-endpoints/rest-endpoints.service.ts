@@ -8,6 +8,7 @@ import {
   encryptEndpointHeaders,
   executeRestEndpoint,
   maskEndpointHeaders,
+  normalizeUrlParams,
   parseUrlParams,
   prisma,
   Prisma,
@@ -128,18 +129,20 @@ export class RestEndpointsService {
     }
   }
 
-  private assertUrlParamsUnique(params: UrlParamMapping[]) {
-    const seen = new Set<string>();
+  private assertUrlParamsUnique(params: UrlParamMapping[]): UrlParamMapping[] {
+    const seenPath = new Set<string>();
     for (const p of params) {
-      const key = `${p.in}:${p.name}`;
-      if (seen.has(key)) {
-        throw new BadRequestException({
-          message: 'Parâmetro de URL duplicado',
-          fields: { urlParams: `Parâmetro "${p.name}" (${p.in}) duplicado` },
-        });
+      if (p.in === 'path') {
+        if (seenPath.has(p.name)) {
+          throw new BadRequestException({
+            message: 'Parâmetro de path duplicado',
+            fields: { urlParams: `Parâmetro "${p.name}" (path) duplicado` },
+          });
+        }
+        seenPath.add(p.name);
       }
-      seen.add(key);
     }
+    return normalizeUrlParams(params);
   }
 
   private summary(ep: RestEndpointWithService) {
@@ -196,7 +199,7 @@ export class RestEndpointsService {
   async create(user: User, input: CreateRestEndpointInput) {
     this.assertSlug(input.slug);
     await this.assertUrl(input.url);
-    this.assertUrlParamsUnique(input.urlParams);
+    const normalizedUrlParams = this.assertUrlParamsUnique(input.urlParams);
     this.assertHeaderNamesUnique(input.headers);
     this.assertSchemaSize('inputSchema', input.inputSchema);
     this.assertSchemaSize('outputSchema', input.outputSchema);
@@ -215,7 +218,7 @@ export class RestEndpointsService {
 
     const ep = await prisma.$transaction(
       async (tx) => {
-        const compiled = await compileRestReferences(tx, user.id, input.url, cleanHeaders, input.urlParams);
+        const compiled = await compileRestReferences(tx, user.id, input.url, cleanHeaders, normalizedUrlParams);
         const created = await tx.restEndpoint.create({
           data: {
             userId: user.id,
@@ -276,9 +279,10 @@ export class RestEndpointsService {
       data.url = input.url;
     }
 
+    let normalizedInputUrlParams: UrlParamMapping[] | undefined;
     if (input.urlParams !== undefined) {
-      this.assertUrlParamsUnique(input.urlParams);
-      data.urlParams = input.urlParams as unknown as Prisma.InputJsonValue;
+      normalizedInputUrlParams = this.assertUrlParamsUnique(input.urlParams);
+      data.urlParams = normalizedInputUrlParams as unknown as Prisma.InputJsonValue;
     }
 
     if (input.inputSchema !== undefined) {
@@ -312,7 +316,7 @@ export class RestEndpointsService {
 
     const updated = await prisma.$transaction(
       async (tx) => {
-        const compiled = await compileRestReferences(tx, user.id, input.url ?? ep.url, nextHeaders, input.urlParams ?? parseUrlParams(ep.urlParams));
+        const compiled = await compileRestReferences(tx, user.id, input.url ?? ep.url, nextHeaders, normalizedInputUrlParams ?? parseUrlParams(ep.urlParams));
         const saved = await tx.restEndpoint.update({
           where: { id, userId: user.id, updatedAt: ep.updatedAt },
           data: {

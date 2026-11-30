@@ -1,6 +1,6 @@
 import { parse as parseYaml } from 'yaml';
 import type { HttpMethod } from './db';
-import { HTTP_METHODS, type UrlParamMapping } from './rest';
+import { HTTP_METHODS, normalizeUrlParams, type UrlParamMapping } from './rest';
 
 export const MAX_SPEC_BYTES = 10_485_760; // 10 MiB
 const MAX_SCHEMA_DEPTH = 16;
@@ -592,11 +592,16 @@ function parseOpenApiOrSwagger(
             opWarnings.push(`Parâmetro "${pName}" possui caracteres fora do padrão e foi ignorado.`);
             continue;
           }
+          const isArrayParam =
+            loc === 'query' &&
+            (pSchema?.type === 'array' || p.type === 'array' || pName.endsWith('[]'));
+          const itemSchema = isArrayParam && isPlainObject(pSchema?.items) ? pSchema.items : isArrayParam && isPlainObject(p.items) ? p.items : null;
           urlParams.push({
             name: pName,
             in: loc,
             sourceKey: '',
-            type: mapParamType(pSchema, p.type),
+            type: mapParamType(itemSchema ?? pSchema, itemSchema?.type ?? p.type),
+            multiple: isArrayParam,
             description: sanitizeDescription(p.description, 300),
             required: loc === 'path' ? true : Boolean(p.required),
             defaultValue:
@@ -637,12 +642,17 @@ function parseOpenApiOrSwagger(
             in: 'path',
             sourceKey: '',
             type: 'string',
+            multiple: false,
             description: '',
             required: true,
             defaultValue: '',
           });
         }
       }
+
+      const normalizedUrlParams = normalizeUrlParams(urlParams);
+      urlParams.length = 0;
+      urlParams.push(...normalizedUrlParams);
 
       // Request body (OpenAPI 3)
       if (format === 'openapi3' && rawOp.requestBody && method !== 'GET') {
@@ -793,6 +803,7 @@ function parsePostmanUrl(rawUrl: unknown, variables: Map<string, string>, fallba
           in: 'query',
           sourceKey: '',
           type: 'string',
+          multiple: name.endsWith('[]'),
           description: sanitizeDescription(q.description, 300),
           required: false,
           defaultValue: '',
@@ -809,6 +820,7 @@ function parsePostmanUrl(rawUrl: unknown, variables: Map<string, string>, fallba
           in: 'path',
           sourceKey: '',
           type: 'string',
+          multiple: false,
           description: sanitizeDescription(v.description, 300),
           required: true,
           defaultValue: '',
@@ -830,7 +842,7 @@ function parsePostmanUrl(rawUrl: unknown, variables: Map<string, string>, fallba
       const [k] = pair.split('=');
       const name = decodeURIComponent(k ?? '').trim();
       if (name && /^[A-Za-z0-9_.\-\[\]]+$/.test(name)) {
-        urlParams.push({ name, in: 'query', sourceKey: '', type: 'string', description: '', required: false, defaultValue: '' });
+        urlParams.push({ name, in: 'query', sourceKey: '', type: 'string', multiple: name.endsWith('[]'), description: '', required: false, defaultValue: '' });
       }
     }
   }
@@ -880,11 +892,11 @@ function parsePostmanUrl(rawUrl: unknown, variables: Map<string, string>, fallba
   for (const m of pathPart.matchAll(/\{([A-Za-z0-9_.\-]+)\}/g)) {
     const ph = m[1];
     if (!urlParams.some((u) => u.in === 'path' && u.name === ph)) {
-      urlParams.push({ name: ph, in: 'path', sourceKey: '', type: 'string', description: '', required: true, defaultValue: '' });
+      urlParams.push({ name: ph, in: 'path', sourceKey: '', type: 'string', multiple: false, description: '', required: true, defaultValue: '' });
     }
   }
 
-  return { baseUrl, path: pathPart, urlParams };
+  return { baseUrl, path: pathPart, urlParams: normalizeUrlParams(urlParams) };
 }
 
 function parsePostmanCollection(
