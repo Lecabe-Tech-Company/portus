@@ -5,7 +5,9 @@ import { useSearchParams } from 'next/navigation';
 import { ShieldCheck } from 'lucide-react';
 import { Logo } from '@/components/brand';
 import { McpPicker } from '@/components/mcp-picker';
+import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
+import { Checkbox } from '@/components/ui/checkbox';
 import { FormField } from '@/components/ui/form-field';
 import { Input } from '@/components/ui/input';
 import { Skeleton } from '@/components/ui/skeleton';
@@ -17,6 +19,7 @@ type Request = {
   clientName: string;
   redirectHost: string;
   scopes: string[];
+  canGrantAdminTools?: boolean;
   installations: {
     id: string;
     slug: string;
@@ -34,6 +37,7 @@ function Consent() {
   const [error, setError] = useState<string | null>(null);
   const [scope, setScope] = useState<GrantScopeMap>({});
   const [name, setName] = useState('');
+  const [allowAdminTools, setAllowAdminTools] = useState(false);
   const [busy, setBusy] = useState<'approve' | 'deny' | null>(null);
 
   useEffect(() => {
@@ -67,7 +71,7 @@ function Consent() {
       }));
       const res = await api.post<{ redirectUrl: string }>(
         `/oauth/requests/${encodeURIComponent(id)}/${kind}`,
-        kind === 'approve' ? { installations, name } : {},
+        kind === 'approve' ? { installations, name, ...(req?.canGrantAdminTools ? { allowAdminTools } : {}) } : {},
       );
       window.location.href = res.redirectUrl;
     } catch (err) {
@@ -89,6 +93,30 @@ function Consent() {
           Depois de autorizar, você volta para <strong className="code-block text-[var(--title)]">{req.redirectHost}</strong>. O cliente só vê os conectores, ferramentas e endpoints liberados abaixo.
         </p>
       </div>
+
+      {req.canGrantAdminTools && (
+        <label className="flex cursor-pointer items-start gap-3 rounded-[var(--radius-control)] border border-[var(--border)] bg-[var(--surface-warm)]/40 px-4 py-3.5 transition-colors hover:border-[var(--accent)]">
+          <Checkbox
+            checked={allowAdminTools}
+            onCheckedChange={(v) => setAllowAdminTools(Boolean(v))}
+            className="mt-0.5"
+          />
+          <div className="min-w-0 flex-1">
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="text-[13.5px] font-semibold text-[var(--title)]">
+                Administração do Plugway via MCP
+              </span>
+              <Badge variant="golden">Somente admins</Badge>
+            </div>
+            <p className="mt-1 text-[12.5px] leading-5 text-[var(--muted)]">
+              Libera o MCP <code className="code-block text-[var(--title)]">plugway-admin</code> (via{' '}
+              <code className="code-block text-[var(--title)]">list_mcp_tools</code> /{' '}
+              <code className="code-block text-[var(--title)]">call_mcp_tool</code>) para publicar MCPs no catálogo,
+              cadastrar conectores e importar APIs por URL.
+            </p>
+          </div>
+        </label>
+      )}
 
       <McpPicker items={req.installations} value={scope} onChange={setScope} />
 

@@ -7,8 +7,14 @@ process.env.SEMANTIC_SEARCH = 'off';
 
 const { Client } = require('@modelcontextprotocol/sdk/client/index.js');
 const { InMemoryTransport } = require('@modelcontextprotocol/sdk/inMemory.js');
-const { buildHubServer } = require('../apps/mcp/dist/hub');
-const { ADMIN_TOOL_NAMES } = require('../apps/mcp/dist/admin-tools');
+const { buildHubServer, rankTools } = require('../apps/mcp/dist/hub');
+const {
+  ADMIN_CACHED_TOOLS,
+  ADMIN_TOOL_NAMES,
+  PLUGWAY_ADMIN_DESCRIPTION,
+  PLUGWAY_ADMIN_NAME,
+  PLUGWAY_ADMIN_SLUG,
+} = require('../apps/mcp/dist/admin-tools');
 
 async function listToolsFor(ctx) {
   const [ct, st] = InMemoryTransport.createLinkedPair();
@@ -25,25 +31,53 @@ async function listToolsFor(ctx) {
   }
 }
 
-test('non-admin MCP sessions only expose list_mcp_tools and call_mcp_tool', async () => {
-  const defaultTools = await listToolsFor({ grantId: 'g-1', userId: 'u-1' });
-  assert.deepEqual(defaultTools, ['call_mcp_tool', 'list_mcp_tools']);
-
-  const userTools = await listToolsFor({ grantId: 'g-1', userId: 'u-1', role: 'user' });
-  assert.deepEqual(userTools, ['call_mcp_tool', 'list_mcp_tools']);
+test('hub ALWAYS exposes strictly list_mcp_tools and call_mcp_tool at top level (including for admin with allowAdminTools=true)', async () => {
+  for (const ctx of [
+    { grantId: 'g-1', userId: 'u-1' },
+    { grantId: 'g-1', userId: 'u-1', role: 'user', allowAdminTools: true },
+    { grantId: 'g-1', userId: 'u-1', role: 'admin', allowAdminTools: false },
+    { grantId: 'g-1', userId: 'u-1', role: 'admin', allowAdminTools: true },
+  ]) {
+    const tools = await listToolsFor(ctx);
+    assert.deepEqual(tools, ['call_mcp_tool', 'list_mcp_tools']);
+  }
 });
 
-test('admin MCP sessions expose all plugway_admin_* tools alongside hub tools', async () => {
-  const adminTools = await listToolsFor({ grantId: 'g-1', userId: 'u-1', role: 'admin' });
-  const expected = ['call_mcp_tool', 'list_mcp_tools', ...ADMIN_TOOL_NAMES].sort();
-  assert.deepEqual(adminTools, expected);
+test('plugway-admin virtual MCP defines all 8 admin tools and ranks properly in list_mcp_tools semantic/keyword search', async () => {
+  assert.deepEqual(
+    ADMIN_CACHED_TOOLS.map((t) => t.name),
+    [...ADMIN_TOOL_NAMES],
+  );
+  for (const t of ADMIN_CACHED_TOOLS) {
+    assert.equal(t.inputSchema.type, 'object');
+    assert.ok(t.description && t.description.length > 10);
+  }
+
+  const adminEntry = {
+    id: PLUGWAY_ADMIN_SLUG,
+    slug: PLUGWAY_ADMIN_SLUG,
+    name: PLUGWAY_ADMIN_NAME,
+    transport: 'admin',
+    status: 'ok',
+    description: PLUGWAY_ADMIN_DESCRIPTION,
+    tools: ADMIN_CACHED_TOOLS,
+    allowedTools: null,
+    allowedEndpoints: null,
+  };
+
+  const apiRanked = await rankTools([adminEntry], 'importar api openapi url', 3);
+  assert.ok(apiRanked.length > 0);
+  assert.equal(apiRanked[0].t.name, 'import_api');
+
+  const catalogRanked = await rankTools([adminEntry], 'publicar mcp no catalogo', 3);
+  assert.ok(catalogRanked.map((r) => r.t.name).includes('publish_catalog_mcp'));
 });
 
 const hasDisposableDb =
   process.env.PLUGWAY_TEST_DISPOSABLE === '1' &&
   process.env.DATABASE_URL === 'postgresql://plugway_test:plugway_test@127.0.0.1:55432/plugway_test';
 
-test('admin MCP tools enforce DB role re-check and execute catalog, MCP and API import workflows', { skip: !hasDisposableDb }, async () => {
+test('plugway-admin behind list_mcp_tools/call_mcp_tool enforces role + grant.allowAdminTools and executes catalog, MCP and API workflows', { skip: !hasDisposableDb }, async () => {
   process.env.ALLOW_PRIVATE_UPSTREAMS = '1';
   const http = require('node:http');
   const core = require('../packages/core/dist');
@@ -92,12 +126,36 @@ test('admin MCP tools enforce DB role re-check and execute catalog, MCP and API 
     }),
   ]);
 
-  const [adminGrant, regularGrant] = await Promise.all([
+  const [adminGrant, adminGrantNoFlag, regularGrant] = await Promise.all([
     prisma.accessGrant.create({
-      data: { userId: adminUser.id, type: 'token', name: 'admin-grant', tokenPrefix: 'plw_adm', tokenHash: core.sha256(`adm-${run}`) },
+      data: {
+        userId: adminUser.id,
+        type: 'token',
+        name: 'admin-grant',
+        tokenPrefix: 'plw_adm',
+        tokenHash: core.sha256(`adm-${run}`),
+        allowAdminTools: true,
+      },
     }),
     prisma.accessGrant.create({
-      data: { userId: regularUser.id, type: 'token', name: 'user-grant', tokenPrefix: 'plw_usr', tokenHash: core.sha256(`usr-${run}`) },
+      data: {
+        userId: adminUser.id,
+        type: 'token',
+        name: 'admin-grant-no-flag',
+        tokenPrefix: 'plw_adn',
+        tokenHash: core.sha256(`adn-${run}`),
+        allowAdminTools: false,
+      },
+    }),
+    prisma.accessGrant.create({
+      data: {
+        userId: regularUser.id,
+        type: 'token',
+        name: 'user-grant',
+        tokenPrefix: 'plw_usr',
+        tokenHash: core.sha256(`usr-${run}`),
+        allowAdminTools: true,
+      },
     }),
   ]);
 
@@ -118,25 +176,73 @@ test('admin MCP tools enforce DB role re-check and execute catalog, MCP and API 
   }
 
   try {
-    // 1. Defense-in-depth: regular user pretending role='admin' in ctx is blocked by DB role check.
-    await withClient({ grantId: regularGrant.id, userId: regularUser.id, role: 'admin' }, async (client) => {
-      const denied = await client.callTool({ name: 'plugway_admin_list_catalog', arguments: {} });
+    // 1. Admin without allowAdminTools cannot see or call plugway-admin.
+    await withClient({ grantId: adminGrantNoFlag.id, userId: adminUser.id, role: 'admin', allowAdminTools: false }, async (client) => {
+      const listRes = await client.callTool({ name: 'list_mcp_tools', arguments: { mcp: PLUGWAY_ADMIN_SLUG } });
+      assert.equal(listRes.isError, true);
+
+      const callRes = await client.callTool({
+        name: 'call_mcp_tool',
+        arguments: { mcp: PLUGWAY_ADMIN_SLUG, tool: 'list_catalog', arguments: {} },
+      });
+      assert.equal(callRes.isError, true);
+      assert.match(callRes.content[0].text, /não está liberado/);
+    });
+
+    // 2. Defense-in-depth: regular user pretending role='admin' in ctx is blocked by DB role check.
+    await withClient({ grantId: regularGrant.id, userId: regularUser.id, role: 'admin', allowAdminTools: true }, async (client) => {
+      const denied = await client.callTool({
+        name: 'call_mcp_tool',
+        arguments: { mcp: PLUGWAY_ADMIN_SLUG, tool: 'list_catalog', arguments: {} },
+      });
       assert.equal(denied.isError, true);
       assert.match(denied.content[0].text, /Acesso negado/);
     });
 
-    // 2. Admin publishes a remote MCP to catalog and imports an OpenAPI spec by URL.
-    await withClient({ grantId: adminGrant.id, userId: adminUser.id, role: 'admin' }, async (client) => {
+    // 3. Defense-in-depth: admin with a grant where allowAdminTools=false in DB is also blocked.
+    await withClient({ grantId: adminGrantNoFlag.id, userId: adminUser.id, role: 'admin', allowAdminTools: true }, async (client) => {
+      const denied = await client.callTool({
+        name: 'call_mcp_tool',
+        arguments: { mcp: PLUGWAY_ADMIN_SLUG, tool: 'list_catalog', arguments: {} },
+      });
+      assert.equal(denied.isError, true);
+      assert.match(denied.content[0].text, /permissão de administração MCP/);
+    });
+
+    // 4. Admin with allowAdminTools=true discovers plugway-admin via list_mcp_tools and runs workflows via call_mcp_tool.
+    await withClient({ grantId: adminGrant.id, userId: adminUser.id, role: 'admin', allowAdminTools: true }, async (client) => {
+      const overview = await client.callTool({ name: 'list_mcp_tools', arguments: {} });
+      assert.ok(!overview.isError, overview.content[0].text);
+      const overviewData = JSON.parse(overview.content[0].text);
+      const adminMcp = overviewData.mcps.find((m) => m.mcp === PLUGWAY_ADMIN_SLUG);
+      assert.ok(adminMcp, 'plugway-admin should appear in list_mcp_tools() overview');
+      assert.equal(adminMcp.tool_count, ADMIN_TOOL_NAMES.length);
+      assert.deepEqual(adminMcp.tools, [...ADMIN_TOOL_NAMES]);
+
+      const schemaRes = await client.callTool({
+        name: 'list_mcp_tools',
+        arguments: { mcp: PLUGWAY_ADMIN_SLUG, tool: 'import_api' },
+      });
+      assert.ok(!schemaRes.isError, schemaRes.content[0].text);
+      const schemaData = JSON.parse(schemaRes.content[0].text);
+      assert.equal(schemaData.tools.length, 1);
+      assert.equal(schemaData.tools[0].tool, 'import_api');
+      assert.equal(schemaData.tools[0].inputSchema.type, 'object');
+
       const pubRes = await client.callTool({
-        name: 'plugway_admin_publish_catalog_mcp',
+        name: 'call_mcp_tool',
         arguments: {
-          name: `Test Remote ${run}`,
-          slug: `test-remote-${run}`,
-          description: 'Published via admin MCP tool',
-          transport: 'http',
-          url: `${localOrigin}/mcp`,
-          upstreamAuth: 'none',
-          visibility: 'private',
+          mcp: PLUGWAY_ADMIN_SLUG,
+          tool: 'publish_catalog_mcp',
+          arguments: {
+            name: `Test Remote ${run}`,
+            slug: `test-remote-${run}`,
+            description: 'Published via admin MCP tool',
+            transport: 'http',
+            url: `${localOrigin}/mcp`,
+            upstreamAuth: 'none',
+            visibility: 'private',
+          },
         },
       });
       assert.ok(!pubRes.isError, pubRes.content[0].text);
@@ -147,8 +253,12 @@ test('admin MCP tools enforce DB role re-check and execute catalog, MCP and API 
 
       // Import OpenAPI 3.0 spec via URL: dryRun preview first, then real import
       const dryRes = await client.callTool({
-        name: 'plugway_admin_import_api',
-        arguments: { url: `${localOrigin}/openapi.json`, dryRun: true },
+        name: 'call_mcp_tool',
+        arguments: {
+          mcp: PLUGWAY_ADMIN_SLUG,
+          tool: 'import_api',
+          arguments: { url: `${localOrigin}/openapi.json`, dryRun: true },
+        },
       });
       assert.ok(!dryRes.isError, dryRes.content[0].text);
       const dryData = JSON.parse(dryRes.content[0].text);
@@ -156,8 +266,12 @@ test('admin MCP tools enforce DB role re-check and execute catalog, MCP and API 
       assert.equal(dryData.operationsTotal, 2);
 
       const impRes = await client.callTool({
-        name: 'plugway_admin_import_api',
-        arguments: { url: `${localOrigin}/openapi.json`, serviceSlug: `demo-api-${run}`, dryRun: false },
+        name: 'call_mcp_tool',
+        arguments: {
+          mcp: PLUGWAY_ADMIN_SLUG,
+          tool: 'import_api',
+          arguments: { url: `${localOrigin}/openapi.json`, serviceSlug: `demo-api-${run}`, dryRun: false },
+        },
       });
       assert.ok(!impRes.isError, impRes.content[0].text);
       const impData = JSON.parse(impRes.content[0].text);
@@ -165,20 +279,28 @@ test('admin MCP tools enforce DB role re-check and execute catalog, MCP and API 
       assert.equal(impData.createdCount, 2);
       assert.equal(impData.service.slug, `demo-api-${run}`);
 
-      // List APIs via plugway_admin_manage_api
+      // List APIs via manage_api
       const apisRes = await client.callTool({
-        name: 'plugway_admin_manage_api',
-        arguments: { action: 'list_apis', query: `demo-api-${run}` },
+        name: 'call_mcp_tool',
+        arguments: {
+          mcp: PLUGWAY_ADMIN_SLUG,
+          tool: 'manage_api',
+          arguments: { action: 'list_apis', query: `demo-api-${run}` },
+        },
       });
       assert.ok(!apisRes.isError, apisRes.content[0].text);
       const apisData = JSON.parse(apisRes.content[0].text);
       assert.equal(apisData.total, 1);
       assert.equal(apisData.apis[0].endpointCount, 2);
 
-      // Delete the published template cleanly via plugway_admin_manage_catalog_mcp
+      // Delete the published template cleanly via manage_catalog_mcp
       const delTplRes = await client.callTool({
-        name: 'plugway_admin_manage_catalog_mcp',
-        arguments: { templateId: pubData.template.id, action: 'delete' },
+        name: 'call_mcp_tool',
+        arguments: {
+          mcp: PLUGWAY_ADMIN_SLUG,
+          tool: 'manage_catalog_mcp',
+          arguments: { templateId: pubData.template.id, action: 'delete' },
+        },
       });
       assert.ok(!delTplRes.isError, delTplRes.content[0].text);
     });

@@ -17,6 +17,7 @@ const createSchema = z.object({
   installationIds: z.array(z.string().uuid()).max(500).optional(),
   installations: z.array(grantScopeItemSchema).max(500).optional(),
   expiresInDays: z.number().int().min(1).max(3650).nullable().default(null),
+  allowAdminTools: z.boolean().optional().default(false),
 });
 const updateSchema = z.object({
   name: z.string().trim().min(1).max(80).optional(),
@@ -24,6 +25,7 @@ const updateSchema = z.object({
   installations: z.array(grantScopeItemSchema).max(500).optional(),
   expiresAt: z.string().datetime().nullable().optional(),
   expiresInDays: z.number().int().min(1).max(3650).nullable().optional(),
+  allowAdminTools: z.boolean().optional(),
 });
 
 export const grantInclude = {
@@ -62,6 +64,7 @@ export function publicGrant(
     lastUsedAt: g.lastUsedAt,
     expiresAt: g.expiresAt,
     revokedAt: g.revokedAt,
+    allowAdminTools: g.allowAdminTools,
     createdAt: g.createdAt,
     installations: g.installations.map((row) => {
       const cached = (row.installation.toolCache?.tools as { name: string }[] | undefined) ?? [];
@@ -176,6 +179,7 @@ export class GrantsController {
           tokenPrefix: display,
           tokenHash: hash,
           expiresAt: body.expiresInDays ? new Date(Date.now() + body.expiresInDays * 86400_000) : null,
+          allowAdminTools: user.role === 'admin' && Boolean(body.allowAdminTools),
           installations: {
             create: scopes.map((s) => ({
               installationId: s.installationId,
@@ -203,6 +207,9 @@ export class GrantsController {
     const scopes = hasScope ? await normalizeGrantScopes(user.id, body) : undefined;
     const updateData: Prisma.AccessGrantUpdateInput = {};
     if (body.name !== undefined) updateData.name = body.name;
+    if (body.allowAdminTools !== undefined) {
+      updateData.allowAdminTools = user.role === 'admin' && Boolean(body.allowAdminTools);
+    }
     if (body.expiresAt !== undefined) {
       updateData.expiresAt = body.expiresAt ? new Date(body.expiresAt) : null;
     } else if (body.expiresInDays !== undefined) {

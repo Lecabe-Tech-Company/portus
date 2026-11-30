@@ -394,6 +394,7 @@ export interface Grant {
   lastUsedAt: string | null;
   expiresAt: string | null;
   revokedAt: string | null;
+  allowAdminTools?: boolean;
   createdAt: string;
   calls30d?: number;
   installations: {

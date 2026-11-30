@@ -21,6 +21,7 @@ const restServicesMigration = '20261130060000_rest_services';
 const restServiceAuthMigration = '20261130070000_rest_service_auth';
 const restEndpointHooksMigration = '20261130080000_rest_endpoint_hooks';
 const connectorLogosMigration = '20261130090000_connector_logos';
+const grantAdminToolsMigration = '20261130100000_grant_admin_tools';
 const previous = ['20261127041227_init', '20261127210000_call_tokens', '20261130000000_rest_endpoints'];
 
 test('B17/T59 migration of populated legacy schema and repeat deploy', { timeout: 120000 }, async () => {
@@ -83,6 +84,8 @@ test('B17/T59 migration of populated legacy schema and repeat deploy', { timeout
     copy(restEndpointHooksMigration);
     deploy();
     copy(connectorLogosMigration);
+    deploy();
+    copy(grantAdminToolsMigration);
     deploy();
     deploy();
     const epAfter = await db.restEndpoint.findUniqueOrThrow({ where: { id: legacy.id } });
