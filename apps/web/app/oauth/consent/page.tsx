@@ -11,20 +11,20 @@ import { Input } from '@/components/ui/input';
 import { Skeleton } from '@/components/ui/skeleton';
 import { ApiError, api, errorMessage } from '@/lib/api';
 import { fetchMe } from '@/lib/auth';
-import type { InstallationStatus } from '@/lib/types';
+import type { GrantScopeMap, InstallationStatus, ToolSummary } from '@/lib/types';
 
 type Request = {
   clientName: string;
   redirectHost: string;
   scopes: string[];
-  installations: { id: string; slug: string; name: string; status: InstallationStatus }[];
+  installations: { id: string; slug: string; name: string; status: InstallationStatus; tools?: ToolSummary[] }[];
 };
 
 function Consent() {
   const id = useSearchParams().get('req') ?? '';
   const [req, setReq] = useState<Request | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [ids, setIds] = useState<string[]>([]);
+  const [scope, setScope] = useState<GrantScopeMap>({});
   const [name, setName] = useState('');
   const [busy, setBusy] = useState<'approve' | 'deny' | null>(null);
 
@@ -38,7 +38,9 @@ function Consent() {
         const r = await api.get<Request>(`/oauth/requests/${encodeURIComponent(id)}`);
         setReq(r);
         setName(r.clientName);
-        setIds(r.installations.filter((i) => i.status !== 'disabled').map((i) => i.id));
+        const initial: GrantScopeMap = {};
+        for (const i of r.installations) if (i.status !== 'disabled') initial[i.id] = null;
+        setScope(initial);
       } catch (err) {
         setError(err instanceof ApiError && err.status === 404 ? 'Este pedido de autorização expirou. Volte ao seu cliente e conecte de novo.' : errorMessage(err));
       }
@@ -48,7 +50,11 @@ function Consent() {
   async function decide(kind: 'approve' | 'deny') {
     setBusy(kind);
     try {
-      const res = await api.post<{ redirectUrl: string }>(`/oauth/requests/${encodeURIComponent(id)}/${kind}`, kind === 'approve' ? { installationIds: ids, name } : {});
+      const installations = Object.entries(scope).map(([installationId, allowedTools]) => ({ installationId, allowedTools }));
+      const res = await api.post<{ redirectUrl: string }>(
+        `/oauth/requests/${encodeURIComponent(id)}/${kind}`,
+        kind === 'approve' ? { installations, name } : {},
+      );
       window.location.href = res.redirectUrl;
     } catch (err) {
       setError(errorMessage(err));
@@ -66,12 +72,12 @@ function Consent() {
           <span className="text-[var(--accent)]">{req.clientName}</span> quer acessar seus MCPs
         </h1>
         <p className="mt-1.5 text-[13.5px] text-[var(--muted)]">
-          Depois de autorizar, você volta para <strong className="code-block text-[var(--title)]">{req.redirectHost}</strong>. O cliente só vê os MCPs marcados abaixo.
+          Depois de autorizar, você volta para <strong className="code-block text-[var(--title)]">{req.redirectHost}</strong>. O cliente só vê os MCPs e tools marcados abaixo.
         </p>
       </div>
       <div className="grid gap-2">
-        <p className="text-[13px] font-medium text-[var(--title)]">MCPs liberados</p>
-        <McpPicker items={req.installations} selected={ids} onChange={setIds} />
+        <p className="text-[13px] font-medium text-[var(--title)]">MCPs e tools liberados</p>
+        <McpPicker items={req.installations} value={scope} onChange={setScope} />
       </div>
       <FormField id="cname" label="Nome desta conexão" hint="Aparece em Credenciais. Você pode revogar quando quiser.">
         <Input value={name} onChange={(e) => setName(e.target.value)} />

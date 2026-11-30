@@ -14,12 +14,22 @@ import {
 import { CurrentUser } from '../common/session';
 import { RedisService } from '../common/redis.service';
 import { ZodPipe } from '../common/zod';
-import { assertOwnInstallations } from '../grants/grants.controller';
+import { grantScopeItemSchema, normalizeGrantScopes } from '../grants/grants.controller';
 
 const approveSchema = z.object({
-  installationIds: z.array(z.string().uuid()).max(500),
+  installationIds: z.array(z.string().uuid()).max(500).optional(),
+  installations: z.array(grantScopeItemSchema).max(500).optional(),
   name: z.string().trim().min(1).max(80).optional(),
 });
+
+function summarizeTools(raw: unknown) {
+  const list = (raw as { name: string; description?: string; annotations?: { readOnlyHint?: boolean } }[] | undefined) ?? [];
+  return list.map((t) => ({
+    name: t.name,
+    description: t.description ? t.description.split(/\n\s*\n/)[0].replace(/\s+/g, ' ').trim().slice(0, 140) : '',
+    readOnly: t.annotations?.readOnlyHint === true,
+  }));
+}
 
 /** Tela de consentimento do OAuth do Plugway (SPEC §8.2). O AS em apps/mcp cria o pedido e troca o code. */
 @Controller('oauth/requests')
@@ -37,14 +47,17 @@ export class ConsentController {
     const req = await this.pending(id);
     const installations = await prisma.installation.findMany({
       where: { userId: user.id },
-      select: { id: true, slug: true, name: true, status: true, transport: true },
+      select: { id: true, slug: true, name: true, status: true, transport: true, toolCache: { select: { tools: true } } },
       orderBy: { name: 'asc' },
     });
     return {
       clientName: req.clientName ?? 'Cliente MCP',
       redirectHost: new URL(req.redirectUri).host,
       scopes: req.scopes,
-      installations,
+      installations: installations.map(({ toolCache, ...i }) => ({
+        ...i,
+        tools: summarizeTools(toolCache?.tools),
+      })),
     };
   }
 
@@ -52,12 +65,13 @@ export class ConsentController {
   @HttpCode(200)
   async approve(@CurrentUser() user: User, @Param('id') id: string, @Body(new ZodPipe(approveSchema)) body: z.infer<typeof approveSchema>) {
     const req = await this.pending(id);
-    const installationIds = await assertOwnInstallations(user.id, body.installationIds);
+    const installationScopes = await normalizeGrantScopes(user.id, body);
     const code = randomToken(32);
     const issued: IssuedCode = {
       ...req,
       userId: user.id,
-      installationIds,
+      installationIds: installationScopes.map((s) => s.installationId),
+      installationScopes,
       grantName: body.name || req.clientName || 'Cliente OAuth',
     };
     await this.redis.client.multi().set(oauthCodeKey(code), JSON.stringify(issued), 'EX', OAUTH_CODE_TTL_SEC).del(oauthRequestKey(id)).exec();

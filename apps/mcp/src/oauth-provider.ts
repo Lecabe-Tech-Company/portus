@@ -9,6 +9,7 @@ import {
   OAUTH_ACCESS_TTL_SEC,
   OAUTH_REFRESH_TTL_SEC,
   OAUTH_REQUEST_TTL_SEC,
+  Prisma,
   env,
   newAccessToken,
   oauthCodeKey,
@@ -18,7 +19,6 @@ import {
   sha256,
   type IssuedCode,
   type PendingAuthorization,
-  type Prisma,
 } from '@plugway/core';
 
 /** client_id usado no AuthInfo de tokens manuais (plw_...). */
@@ -106,6 +106,9 @@ export class PlugwayOAuthProvider implements OAuthServerProvider {
 
     const access = newAccessToken('oauth');
     const refresh = newAccessToken('refresh');
+    const scopes =
+      issued.installationScopes ??
+      issued.installationIds.map((installationId) => ({ installationId, allowedTools: null as string[] | null }));
     await prisma.accessGrant.create({
       data: {
         userId: issued.userId,
@@ -117,7 +120,12 @@ export class PlugwayOAuthProvider implements OAuthServerProvider {
         accessExpiresAt: new Date(Date.now() + OAUTH_ACCESS_TTL_SEC * 1000),
         expiresAt: new Date(Date.now() + OAUTH_REFRESH_TTL_SEC * 1000),
         oauthClientId: client.client_id,
-        installations: { create: issued.installationIds.map((installationId) => ({ installationId })) },
+        installations: {
+          create: scopes.map((s) => ({
+            installationId: s.installationId,
+            allowedTools: s.allowedTools == null ? Prisma.DbNull : s.allowedTools,
+          })),
+        },
       },
     });
     return this.tokens(access.token, refresh.token, issued.scopes);

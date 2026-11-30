@@ -20,9 +20,17 @@ export interface PendingAuthorization {
   resource?: string;
 }
 
+export interface GrantInstallationScope {
+  installationId: string;
+  /** null = todas as tools; array = apenas as tools listadas. */
+  allowedTools: string[] | null;
+}
+
 export interface IssuedCode extends PendingAuthorization {
   userId: string;
   installationIds: string[];
+  /** Quando presente, define allowedTools por instalação (substitui installationIds). */
+  installationScopes?: GrantInstallationScope[];
   grantName: string;
 }
 

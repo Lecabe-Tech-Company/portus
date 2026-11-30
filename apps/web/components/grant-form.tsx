@@ -12,7 +12,7 @@ import { Button } from '@/components/ui/button';
 import { FormField } from '@/components/ui/form-field';
 import { Input } from '@/components/ui/input';
 import { api, errorMessage, fieldErrors } from '@/lib/api';
-import type { Grant, InstallationSummary } from '@/lib/types';
+import type { Grant, GrantScopeMap, InstallationSummary } from '@/lib/types';
 
 const EXPIRY = [
   { label: 'Nunca', value: null },
@@ -21,11 +21,19 @@ const EXPIRY = [
   { label: '1 ano', value: 365 },
 ];
 
+function initialScope(grant: Grant | null): GrantScopeMap {
+  const map: GrantScopeMap = {};
+  for (const i of grant?.installations ?? []) {
+    map[i.id] = i.allowedTools ?? null;
+  }
+  return map;
+}
+
 /** Criação e edição de credencial em página própria: a lista de MCPs pode ser longa. */
 export function GrantForm({ installations, grant }: { installations: InstallationSummary[]; grant: Grant | null }) {
   const router = useRouter();
   const [name, setName] = useState(grant?.name ?? '');
-  const [ids, setIds] = useState<string[]>(grant?.installations.map((i) => i.id) ?? []);
+  const [scope, setScope] = useState<GrantScopeMap>(() => initialScope(grant));
   const [expires, setExpires] = useState<number | null>(null);
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [saving, setSaving] = useState(false);
@@ -35,14 +43,22 @@ export function GrantForm({ installations, grant }: { installations: Installatio
     e.preventDefault();
     setSaving(true);
     setErrors({});
+    const payloadInstallations = Object.entries(scope).map(([installationId, allowedTools]) => ({
+      installationId,
+      allowedTools,
+    }));
     try {
       if (grant) {
-        await api.patch(`/grants/${grant.id}`, { name, installationIds: ids });
+        await api.patch(`/grants/${grant.id}`, { name, installations: payloadInstallations });
         toast.success('Credencial atualizada.');
         router.push('/credentials');
         return;
       }
-      const res = await api.post<{ token: string }>('/grants', { name, installationIds: ids, expiresInDays: expires });
+      const res = await api.post<{ token: string }>('/grants', {
+        name,
+        installations: payloadInstallations,
+        expiresInDays: expires,
+      });
       setToken(res.token);
       window.scrollTo({ top: 0 });
     } catch (err) {
@@ -77,12 +93,14 @@ export function GrantForm({ installations, grant }: { installations: Installatio
 
       <section className="grid gap-2">
         <div>
-          <h2 className="text-[14px] font-semibold text-[var(--title)]">MCPs liberados</h2>
+          <h2 className="text-[14px] font-semibold text-[var(--title)]">MCPs e tools liberados</h2>
           <p className="text-[13px] text-[var(--muted)]">
-            {grant?.type === 'oauth' ? 'O cliente OAuth só enxerga os MCPs marcados.' : 'O agente com este token só enxerga os MCPs marcados.'}
+            {grant?.type === 'oauth'
+              ? 'O cliente OAuth só enxerga os MCPs marcados. Clique no botão de tools de cada MCP para escolher tools específicas.'
+              : 'O agente com este token só enxerga os MCPs marcados. Clique no botão de tools de cada MCP para escolher tools específicas.'}
           </p>
         </div>
-        <McpPicker items={installations} selected={ids} onChange={setIds} fill />
+        <McpPicker items={installations} value={scope} onChange={setScope} fill />
       </section>
 
       {/* Fixo no rodapé: com muitos MCPs, salvar fica sempre à mão. */}

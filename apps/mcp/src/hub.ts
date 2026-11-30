@@ -33,6 +33,25 @@ export interface ScopeEntry {
   status: string;
   description: string;
   tools: CachedTool[];
+  /** null = todas as tools liberadas; array = apenas as tools listadas. */
+  allowedTools: string[] | null;
+}
+
+export function parseAllowedTools(raw: unknown): string[] | null {
+  if (raw == null) return null;
+  if (!Array.isArray(raw)) return null;
+  return raw.filter((t): t is string => typeof t === 'string' && t.length > 0);
+}
+
+export function isToolAllowed(allowedTools: string[] | null | undefined, toolName: string): boolean {
+  if (allowedTools == null) return true;
+  return allowedTools.includes(toolName);
+}
+
+export function filterAllowedTools(tools: CachedTool[], allowedTools: string[] | null | undefined): CachedTool[] {
+  if (allowedTools == null) return tools;
+  const set = new Set(allowedTools);
+  return tools.filter((t) => set.has(t.name));
 }
 
 async function scope(grantId: string): Promise<ScopeEntry[]> {
@@ -41,15 +60,20 @@ async function scope(grantId: string): Promise<ScopeEntry[]> {
     include: { installation: { include: { toolCache: true, template: { select: { description: true } } } } },
   });
   return rows
-    .map(({ installation: i }) => ({
-      id: i.id,
-      slug: i.slug,
-      name: i.name,
-      transport: i.transport,
-      status: i.status,
-      description: i.template?.description ?? '',
-      tools: (i.toolCache?.tools as CachedTool[] | undefined) ?? [],
-    }))
+    .map(({ installation: i, allowedTools: rawAllowed }) => {
+      const allowedTools = parseAllowedTools(rawAllowed);
+      const cached = (i.toolCache?.tools as CachedTool[] | undefined) ?? [];
+      return {
+        id: i.id,
+        slug: i.slug,
+        name: i.name,
+        transport: i.transport,
+        status: i.status,
+        description: i.template?.description ?? '',
+        tools: filterAllowedTools(cached, allowedTools),
+        allowedTools,
+      };
+    })
     .sort((a, b) => a.slug.localeCompare(b.slug));
 }
 
@@ -304,6 +328,10 @@ export function buildHubServer(ctx: { grantId: string; userId: string }) {
       if (!entry) {
         await log('denied', 0, 'fora do escopo');
         return failT(`MCP "${mcp}" não está liberado para esta credencial.`);
+      }
+      if (!isToolAllowed(entry.allowedTools, tool)) {
+        await log('denied', 0, 'tool fora do escopo');
+        return failT(`Tool não está liberada para esta credencial no MCP "${entry.slug}".`);
       }
       if (entry.status === 'disabled') {
         await log('denied', 0, 'desativado');

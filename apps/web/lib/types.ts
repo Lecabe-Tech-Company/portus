@@ -116,6 +116,15 @@ export interface Tool {
   annotations?: { readOnlyHint?: boolean; destructiveHint?: boolean };
 }
 
+export interface ToolSummary {
+  name: string;
+  description?: string;
+  readOnly?: boolean;
+}
+
+/** Mapa installationId -> null (todas as tools) ou lista de nomes de tools liberadas. */
+export type GrantScopeMap = Record<string, string[] | null>;
+
 export interface InstallationSummary {
   id: string;
   slug: string;
@@ -127,12 +136,13 @@ export interface InstallationSummary {
   lastError: string | null;
   template: Pick<Template, 'id' | 'name' | 'slug' | 'transport' | 'runtime' | 'packageRef' | 'status'> | null;
   toolCount: number;
+  tools?: ToolSummary[];
   toolsRefreshedAt: string | null;
   createdAt: string;
   updatedAt: string;
 }
 
-export interface InstallationDetail extends Omit<InstallationSummary, 'template'> {
+export interface InstallationDetail extends Omit<InstallationSummary, 'template' | 'tools'> {
   template: Pick<Template, 'id' | 'name' | 'slug' | 'transport' | 'runtime' | 'packageRef' | 'configSchema' | 'upstreamAuth'> | null;
   config: { values: Record<string, string | null>; secretKeysSet: string[]; headers: { name: string; valueSet: boolean }[] };
   endpointIds?: string[];
@@ -160,7 +170,14 @@ export interface Grant {
   expiresAt: string | null;
   revokedAt: string | null;
   createdAt: string;
-  installations: { id: string; slug: string; name: string; status: InstallationStatus }[];
+  installations: {
+    id: string;
+    slug: string;
+    name: string;
+    status: InstallationStatus;
+    toolCount?: number;
+    allowedTools?: string[] | null;
+  }[];
 }
 
 export type CallStatus = 'ok' | 'tool_error' | 'timeout' | 'denied' | 'upstream_error';
