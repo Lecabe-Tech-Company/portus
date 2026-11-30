@@ -23,7 +23,7 @@ import type { RestEndpointDetail, RestEndpointTestResult } from '@/lib/types';
 
 function TestPanel({ ep }: { ep: RestEndpointDetail }) {
   const [paramValues, setParamValues] = useState<Record<string, string>>(() =>
-    Object.fromEntries(ep.urlParams.map((p) => [p.sourceKey || p.name, p.defaultValue || ''])),
+    Object.fromEntries(ep.urlParams.filter(p=>!p.variableName).map((p) => [p.sourceKey || p.name, p.defaultValue || ''])),
   );
   const [extraQuery, setExtraQuery] = useState<{ k: string; v: string }[]>([]);
   const [extraHeaders, setExtraHeaders] = useState<{ k: string; v: string }[]>([]);
@@ -49,7 +49,7 @@ function TestPanel({ ep }: { ep: RestEndpointDetail }) {
 
     const pathParams: Record<string, string> = {};
     const query: Record<string, string> = {};
-    for (const p of ep.urlParams) {
+    for (const p of ep.urlParams.filter(p=>!p.variableName)) {
       const key = p.sourceKey || p.name;
       const val = paramValues[key];
       if (val !== undefined && val !== '') {
@@ -87,9 +87,10 @@ function TestPanel({ ep }: { ep: RestEndpointDetail }) {
         description="Executa uma chamada real pela mesma engine usada pela camada MCP (com validação de inputSchema, parâmetros de URL e mesclagem de cabeçalhos)."
       />
       <form onSubmit={runTest} className="grid gap-4 p-5" noValidate>
-        {ep.urlParams.length > 0 && (
+        {ep.urlParams.some(p=>p.variableName) && <p className="text-[12px] text-[var(--muted)]">Parâmetros vinculados a Variables são preenchidos automaticamente no servidor.</p>}
+        {ep.urlParams.some(p=>!p.variableName) && (
           <div className="grid gap-3 sm:grid-cols-2">
-            {ep.urlParams.map((p) => {
+            {ep.urlParams.filter(p=>!p.variableName).map((p) => {
               const key = p.sourceKey || p.name;
               return (
                 <FormField
@@ -204,8 +205,8 @@ export default function EndpointDetailPage({ params }: { params: Promise<{ id: s
   const mcpSnippet = useMemo(() => {
     if (!ep) return '';
     const args: Record<string, unknown> = { slug: ep.slug };
-    const pathParams = ep.urlParams.filter((p) => p.in === 'path');
-    const queryParams = ep.urlParams.filter((p) => p.in === 'query');
+    const pathParams = ep.urlParams.filter((p) => p.in === 'path' && !p.variableName);
+    const queryParams = ep.urlParams.filter((p) => p.in === 'query' && !p.variableName);
     if (pathParams.length) {
       args.pathParams = Object.fromEntries(pathParams.map((p) => [p.sourceKey || p.name, p.defaultValue || `<${p.type}>`]));
     }

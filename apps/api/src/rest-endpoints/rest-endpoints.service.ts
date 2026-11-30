@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { BadRequestException, ConflictException, Injectable, NotFoundException, HttpException, Logger } from '@nestjs/common';
 import {
   SLUG_RE,
+  compileRestReferences, replaceRestReferences, adminMappings, RestReferenceError,
   assertPublicEndpointUrl,
   decryptEndpointHeaders,
   encryptEndpointHeaders,
@@ -29,7 +30,7 @@ export interface CreateRestEndpointInput {
   serviceId?: string | null;
   method: HttpMethod;
   url: string;
-  headers: { name: string; value?: string; secret?: boolean }[];
+  headers: { name: string; value?: string; secret?: boolean; template?: string | null }[];
   urlParams: UrlParamMapping[];
   inputSchema?: Record<string, unknown> | null;
   outputSchema?: Record<string, unknown> | null;
@@ -45,7 +46,7 @@ export interface UpdateRestEndpointInput {
   serviceId?: string | null;
   method?: HttpMethod;
   url?: string;
-  headers?: { name: string; value?: string; secret?: boolean }[];
+  headers?: { name: string; value?: string; secret?: boolean; template?: string | null }[];
   urlParams?: UrlParamMapping[];
   inputSchema?: Record<string, unknown> | null;
   outputSchema?: Record<string, unknown> | null;
@@ -63,6 +64,13 @@ type RestEndpointWithService = RestEndpoint & {
 @Injectable()
 export class RestEndpointsService {
   private readonly logger = new Logger(RestEndpointsService.name);
+  private referenceError(error: unknown): never {
+    if (error instanceof RestReferenceError) throw new BadRequestException({ message: error.message, code: 'REST_REFERENCE_INVALID' });
+    if (error instanceof Prisma.PrismaClientKnownRequestError && ['P2002', 'P2003', 'P2025', 'P2034'].includes(error.code)) {
+      throw new ConflictException('Configuração alterada ou referência em conflito. Recarregue e tente novamente.');
+    }
+    throw new HttpException('Não foi possível salvar o endpoint.', 503);
+  }
   private async owned(user: User, id: string): Promise<RestEndpointWithService> {
     const ep = await prisma.restEndpoint.findFirst({ where: { id, userId: user.id }, include: serviceInclude });
     if (!ep) throw new NotFoundException('Endpoint REST não encontrado');
@@ -162,7 +170,7 @@ export class RestEndpointsService {
     return {
       ...this.summary(ep),
       headers: maskEndpointHeaders(headers),
-      urlParams,
+      urlParams: adminMappings(urlParams),
       inputSchema: ep.inputSchema ?? null,
       outputSchema: ep.outputSchema ?? null,
     };
@@ -198,29 +206,37 @@ export class RestEndpointsService {
       });
     }
 
-    const cleanHeaders: RestHeaderSecret[] = input.headers
+    const cleanHeaders = input.headers
       .filter((h) => h.name.trim())
-      .map((h) => ({ name: h.name.trim(), value: h.value ?? '', secret: h.secret ?? true }));
+      .map((h) => ({ name: h.name.trim(), value: h.value ?? '', secret: h.secret ?? true, ...(typeof h.template === 'string' ? { template: h.template } : {}) }));
 
-    const ep = await prisma.restEndpoint.create({
-      data: {
-        userId: user.id,
-        serviceId,
-        slug: input.slug,
-        name: input.name,
-        description: input.description,
-        method: input.method,
-        url: input.url,
-        headers: encryptEndpointHeaders(cleanHeaders),
-        urlParams: input.urlParams as unknown as Prisma.InputJsonValue,
-        inputSchema: input.inputSchema ? (input.inputSchema as Prisma.InputJsonValue) : undefined,
-        outputSchema: input.outputSchema ? (input.outputSchema as Prisma.InputJsonValue) : undefined,
-        timeoutMs: input.timeoutMs,
-        responsePolicy: input.responsePolicy ?? 'metadata_only',
-        enabled: input.enabled,
+    const ep = await prisma.$transaction(
+      async (tx) => {
+        const compiled = await compileRestReferences(tx, user.id, input.url, cleanHeaders, input.urlParams);
+        const created = await tx.restEndpoint.create({
+          data: {
+            userId: user.id,
+            serviceId,
+            slug: input.slug,
+            name: input.name,
+            description: input.description,
+            method: input.method,
+            url: input.url,
+            headers: encryptEndpointHeaders(compiled.headers),
+            urlParams: compiled.mappings as unknown as Prisma.InputJsonValue,
+            inputSchema: input.inputSchema ? (input.inputSchema as Prisma.InputJsonValue) : undefined,
+            outputSchema: input.outputSchema ? (input.outputSchema as Prisma.InputJsonValue) : undefined,
+            timeoutMs: input.timeoutMs,
+            responsePolicy: input.responsePolicy ?? 'metadata_only',
+            enabled: input.enabled,
+          },
+          include: serviceInclude,
+        });
+        await replaceRestReferences(tx, user.id, created.id, compiled.ids);
+        return created;
       },
-      include: serviceInclude,
-    });
+      { isolationLevel: Prisma.TransactionIsolationLevel.Serializable },
+    ).catch((error) => this.referenceError(error));
 
     await refreshUserBuiltinInstallations(user.id).catch(() => undefined);
     return this.detail(ep);
@@ -270,23 +286,42 @@ export class RestEndpointsService {
       data.outputSchema = input.outputSchema === null ? Prisma.DbNull : (input.outputSchema as Prisma.InputJsonValue);
     }
 
+    let nextHeaders: (RestHeaderSecret & { template?: string })[] = decryptEndpointHeaders(ep.headers);
     if (input.headers !== undefined) {
       this.assertHeaderNamesUnique(input.headers);
-      const current = decryptEndpointHeaders(ep.headers);
-      const next: RestHeaderSecret[] = input.headers
+      const current = nextHeaders;
+      nextHeaders = input.headers
         .filter((h) => h.name.trim())
         .map((h) => {
           const name = h.name.trim();
           const prev = current.find((c) => c.name.toLowerCase() === name.toLowerCase());
           const secret = h.secret ?? prev?.secret ?? true;
           // Se o valor vier vazio e for segredo já salvo, preserva o valor guardado (RN-08).
+          if (typeof h.template === 'string') return { name, value: h.value ?? '', secret, template: h.template };
+          if (prev?.parts && h.template === null && !h.value) throw new BadRequestException('Informe o novo valor literal ou remova o header.');
+          if (prev?.parts && h.template === undefined && secret && !h.value) return { ...prev, name };
           const value = h.value !== undefined && h.value !== '' ? h.value : secret ? (prev?.value ?? '') : (h.value ?? '');
           return { name, value, secret };
         });
-      data.headers = encryptEndpointHeaders(next);
     }
 
-    const updated = await prisma.restEndpoint.update({ where: { id }, data, include: serviceInclude });
+    const updated = await prisma.$transaction(
+      async (tx) => {
+        const compiled = await compileRestReferences(tx, user.id, input.url ?? ep.url, nextHeaders, input.urlParams ?? parseUrlParams(ep.urlParams));
+        const saved = await tx.restEndpoint.update({
+          where: { id, userId: user.id, updatedAt: ep.updatedAt },
+          data: {
+            ...data,
+            headers: encryptEndpointHeaders(compiled.headers),
+            urlParams: compiled.mappings as unknown as Prisma.InputJsonValue,
+          },
+          include: serviceInclude,
+        });
+        await replaceRestReferences(tx, user.id, id, compiled.ids);
+        return saved;
+      },
+      { isolationLevel: Prisma.TransactionIsolationLevel.Serializable },
+    ).catch((error) => this.referenceError(error));
     await refreshUserBuiltinInstallations(user.id).catch(() => undefined);
     return this.detail(updated);
   }

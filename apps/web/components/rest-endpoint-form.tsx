@@ -14,7 +14,7 @@ import { Textarea } from '@/components/ui/textarea';
 import { api, errorMessage, fieldErrors } from '@/lib/api';
 import { slugify, useApi } from '@/lib/hooks';
 import { RestServiceDialog } from '@/components/rest-service-dialog';
-import type { HttpMethod, RestEndpointDetail, RestServiceSummary, UrlParamMapping } from '@/lib/types';
+import type { HttpMethod, RestEndpointDetail, RestServiceSummary, StoredValueMetadata, UrlParamMapping } from '@/lib/types';
 
 const METHODS: HttpMethod[] = ['GET', 'POST', 'PUT', 'PATCH', 'DELETE'];
 const SELECT_CLS = 'h-8 w-full rounded-[var(--radius-control)] border border-[var(--border)] bg-white px-2 text-[13px]';
@@ -24,6 +24,7 @@ interface HeaderEditRow {
   value: string;
   secret: boolean;
   valueSet?: boolean;
+  template?: string;
 }
 
 const EMPTY_PARAM: UrlParamMapping = {
@@ -202,9 +203,10 @@ export function RestEndpointForm({
   const [responsePolicy, setResponsePolicy] = useState<'metadata_only' | 'redacted_body'>(initial?.responsePolicy ?? 'metadata_only');
 
   const [urlParams, setUrlParams] = useState<UrlParamMapping[]>(initial?.urlParams ?? []);
+  const storedValues = useApi<StoredValueMetadata[]>('/stored-values');
   const [headers, setHeaders] = useState<HeaderEditRow[]>(
     initial?.headers.length
-      ? initial.headers.map((h) => ({ name: h.name, value: h.value ?? '', secret: h.secret, valueSet: h.valueSet }))
+      ? initial.headers.map((h) => ({ name: h.name, value: h.value ?? '', secret: h.secret, valueSet: h.valueSet, template: h.template }))
       : [],
   );
   const [inputSchemaText, setInputSchemaText] = useState(initial?.inputSchema ? JSON.stringify(initial.inputSchema, null, 2) : '');
@@ -226,7 +228,7 @@ export function RestEndpointForm({
     const queryMappings = urlParams.filter((p) => p.in === 'query' && p.name.trim());
     if (!queryMappings.length) return base;
     const sep = base.includes('?') ? '&' : '?';
-    const qs = queryMappings.map((p) => `${p.name}={${p.sourceKey.trim() || p.name}}`).join('&');
+    const qs = queryMappings.map((p) => `${p.name}={${p.variableName ? 'protegido' : p.sourceKey.trim() || p.name}}`).join('&');
     return `${base}${sep}${qs}`;
   }, [url, urlParams]);
 
@@ -299,7 +301,7 @@ export function RestEndpointForm({
         })),
       headers: headers
         .filter((h) => h.name.trim())
-        .map((h) => ({ name: h.name.trim(), value: h.value, secret: h.secret })),
+        .map((h) => ({ name: h.name.trim(), value: h.template ? '' : h.value, secret: h.template ? true : h.secret, template:h.template || null })),
       inputSchema,
       outputSchema,
     };
@@ -521,6 +523,12 @@ export function RestEndpointForm({
                       </IconButton>
                     </div>
                   </div>
+                  <FormField id={`p-variable-${idx}`} label="Variable protegida" hint="Se selecionada, o agente não poderá informar este parâmetro.">
+                    <select className={SELECT_CLS} value={p.variableName ?? ''} onChange={(e)=>setUrlParams(rows=>rows.map((r,j)=>j===idx?{...r,variableName:e.target.value||undefined,defaultValue:e.target.value?'':r.defaultValue,required:e.target.value?false:r.required}:r))}>
+                      <option value="">Valor informado pelo agente / padrão literal</option>
+                      {(storedValues.data??[]).filter(v=>v.kind==='variable').map(v=><option key={v.id} value={v.name}>{v.name}</option>)}
+                    </select>
+                  </FormField>
                   <div className="grid gap-2.5 sm:grid-cols-[1fr_180px_auto]">
                     <FormField id={`p-desc-${idx}`} label="Descrição para o agente" optional>
                       <Input
@@ -534,6 +542,7 @@ export function RestEndpointForm({
                         className="code-block"
                         placeholder="Opcional"
                         value={p.defaultValue}
+                        disabled={Boolean(p.variableName)}
                         onChange={(e) => setUrlParams((rows) => rows.map((r, j) => (j === idx ? { ...r, defaultValue: e.target.value } : r)))}
                       />
                     </FormField>
@@ -541,6 +550,7 @@ export function RestEndpointForm({
                       <label className="flex cursor-pointer items-center gap-2 text-[12.5px] font-medium text-[var(--title)]">
                         <Checkbox
                           checked={p.required}
+                          disabled={Boolean(p.variableName)}
                           onCheckedChange={(v) => setUrlParams((rows) => rows.map((r, j) => (j === idx ? { ...r, required: Boolean(v) } : r)))}
                         />
                         Obrigatório
@@ -564,6 +574,7 @@ export function RestEndpointForm({
           </Button>
         </PanelHead>
         <div className="grid gap-2.5 p-5">
+          {storedValues.error && <p className="text-[12px] text-[var(--danger)]">Não foi possível carregar Secrets & Variables. Referências existentes permanecem preservadas.</p>}
           {headers.length === 0 ? (
             <p className="text-[13px] text-[var(--muted)]">
               Nenhum cabeçalho padrão configurado. Você pode adicionar credenciais aqui ou enviar cabeçalhos dinamicamente na chamada MCP.
@@ -581,6 +592,7 @@ export function RestEndpointForm({
                 <Input
                   aria-label="Valor do cabeçalho"
                   type={h.secret ? 'password' : 'text'}
+                  disabled={Boolean(h.template)}
                   autoComplete="off"
                   placeholder={h.secret && h.valueSet ? '•••••••• (salvo — deixe vazio para manter)' : 'Bearer …'}
                   className="code-block min-w-48 flex-1"
@@ -590,11 +602,17 @@ export function RestEndpointForm({
                 <label className="flex cursor-pointer items-center gap-1.5 px-1 text-[12.5px] text-[var(--text)]" title="Quando marcado, o valor é mascarado e o agente não pode sobrescrevê-lo na chamada MCP">
                   <Checkbox
                     checked={h.secret}
+                    disabled={Boolean(h.template)}
                     onCheckedChange={(v) => setHeaders((rows) => rows.map((r, j) => (j === i ? { ...r, secret: Boolean(v) } : r)))}
                   />
                   <Lock className="h-3 w-3 text-[var(--muted)]" aria-hidden="true" />
                   Segredo
                 </label>
+                <select aria-label="Inserir Secret ou Variable" className="h-8 max-w-56 rounded border border-[var(--border)] bg-white px-2 text-[12px]" value="" onChange={e=>{const v=storedValues.data?.find(v=>v.id===e.target.value);if(v)setHeaders(rows=>rows.map((r,j)=>j===i?{...r,value:'',secret:true,template:(r.template??(r.name.toLowerCase()==='authorization'?'Bearer ':''))+'{{'+(v.kind==='secret'?'secrets':'variables')+'.'+v.name+'}}'}:r));}}>
+                  <option value="">Inserir referência…</option>
+                  {(storedValues.data??[]).map(v=><option key={v.id} value={v.id}>{v.kind === 'secret' ? 'Secret' : 'Variable'} · {v.name}</option>)}
+                </select>
+                {h.template && <div className="flex w-full items-center gap-2 pl-1"><Input aria-label="Template do header" className="code-block flex-1" value={h.template} onChange={e=>setHeaders(rows=>rows.map((r,j)=>j===i?{...r,template:e.target.value,value:'',secret:true}:r))} /><Button type="button" variant="outline" size="sm" onClick={()=>setHeaders(rows=>rows.map((r,j)=>j===i?{...r,template:undefined,value:'',valueSet:false}:r))}>Usar literal</Button></div>}
                 <IconButton aria-label="Remover header" onClick={() => setHeaders((rows) => rows.filter((_, j) => j !== i))}>
                   <Trash2 />
                 </IconButton>

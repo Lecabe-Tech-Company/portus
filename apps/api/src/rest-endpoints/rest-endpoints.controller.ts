@@ -1,6 +1,6 @@
 import { Body, Controller, Delete, Get, HttpCode, Param, ParseUUIDPipe, Patch, Post } from '@nestjs/common';
 import { z } from 'zod';
-import { REST_RESPONSE_POLICIES, httpMethodSchema, restHeaderInputSchema, urlParamsSchema, type User } from '@plugway/core';
+import { REST_RESPONSE_POLICIES, httpMethodSchema, restHeaderInputSchema, adminUrlParamsSchema, type User } from '@plugway/core';
 import { CurrentUser } from '../common/session';
 import { ZodPipe } from '../common/zod';
 import { RestEndpointsService } from './rest-endpoints.service';
@@ -17,7 +17,7 @@ const createSchema = z.object({
   method: httpMethodSchema.default('GET'),
   url: z.string().trim().min(1, 'Informe a URL do endpoint').max(2000),
   headers: z.array(restHeaderInputSchema).max(30).default([]),
-  urlParams: urlParamsSchema.default([]),
+  urlParams: adminUrlParamsSchema.default([]),
   inputSchema: jsonObject.optional().default(null),
   outputSchema: jsonObject.optional().default(null),
   timeoutMs: z.number().int().min(1000).max(60000).default(30000),
@@ -33,7 +33,7 @@ const updateSchema = z.object({
   method: httpMethodSchema.optional(),
   url: z.string().trim().min(1).max(2000).optional(),
   headers: z.array(restHeaderInputSchema).max(30).optional(),
-  urlParams: urlParamsSchema.optional(),
+  urlParams: adminUrlParamsSchema.optional(),
   inputSchema: jsonObject.optional(),
   outputSchema: jsonObject.optional(),
   timeoutMs: z.number().int().min(1000).max(60000).optional(),

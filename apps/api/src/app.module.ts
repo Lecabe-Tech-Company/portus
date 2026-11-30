@@ -17,6 +17,7 @@ import { JobsService } from './jobs.service';
 import { LogsController } from './logs/logs.controller';
 import { ConsentController } from './oauth/consent.controller';
 import { RestEndpointsController } from './rest-endpoints/rest-endpoints.controller';
+import { StoredValuesController } from './stored-values/stored-values.controller';
 import { RestEndpointsService } from './rest-endpoints/rest-endpoints.service';
 import { RestImportController } from './rest-endpoints/rest-import.controller';
 import { RestImportService } from './rest-endpoints/rest-import.service';
@@ -39,6 +40,7 @@ import { RestServicesService } from './rest-services/rest-services.service';
     RestServicesController,
     RestImportController,
     RestEndpointsController,
+    StoredValuesController,
   ],
   providers: [
     RedisService,

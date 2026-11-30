@@ -25,6 +25,8 @@ const { NestFactory, APP_GUARD } = require('@nestjs/core');
 const cookieParser = require('cookie-parser');
 const { Redis } = require('ioredis');
 const core = require('../packages/core/dist');
+const { StoredValuesController } = require('../apps/api/dist/stored-values/stored-values.controller');
+const { AccountController } = require('../apps/api/dist/account/account.controller');
 const { RestEndpointsController } = require('../apps/api/dist/rest-endpoints/rest-endpoints.controller');
 const { RestEndpointsService } = require('../apps/api/dist/rest-endpoints/rest-endpoints.service');
 const { SessionGuard } = require('../apps/api/dist/common/session');
@@ -36,7 +38,7 @@ const { StdioClientTransport } = require('@modelcontextprotocol/sdk/client/stdio
 const { startFixture } = require('./fixtures/http.cjs');
 
 class BaselineModule {}
-Module({ controllers: [RestEndpointsController], providers: [
+Module({ controllers: [RestEndpointsController, StoredValuesController, AccountController], providers: [
   RestEndpointsService, { provide: APP_GUARD, useClass: SessionGuard },
 ] })(BaselineModule);
 const { prisma } = core;
@@ -376,4 +378,118 @@ test('B19 per-credential allowedTools and allowedEndpoints restrict discovery an
   const okCall = await call(scopedHub, 'plugway-rest', 'call_api_endpoint', { slug: 'cred-ep-allowed' });
   assert.ok(!okCall.isError);
   assert.equal(fixture.hits.length, hitsBefore + 1);
+});
+
+function valueApi(method,route='',data,cookie=ownerCookie,csrf=true){
+  return fetch(apiOrigin+'/api/stored-values'+route,{method,headers:{...(cookie?{cookie}:{}),...(csrf?{'x-requested-with':'plugway'}:{}),'content-type':'application/json'},...(data===undefined?{}:{body:JSON.stringify(data)})});
+}
+async function makeVariable(name,value,cookie=ownerCookie){
+  const r=await valueApi('POST','',{name,kind:'variable',value},cookie);
+  assert.equal(r.status,201);return r.json();
+}
+test('E3 CRUD via session, CSRF, tenant, CAS and strict payload',async()=>{
+  assert.equal((await valueApi('GET','',undefined,null)).status,401);
+  assert.equal((await valueApi('POST','',{name:'BLOCKED',kind:'variable',value:'x'},ownerCookie,false)).status,403);
+  const v=await makeVariable('CRUD_VAR','');
+  assert.equal(v.value,'');assert.equal(v.revision,1);
+  assert.equal((await valueApi('GET','/'+v.id,undefined,outsiderCookie)).status,404);
+  assert.equal((await valueApi('GET','/'+v.id+'/where-used',undefined,outsiderCookie)).status,404);
+  assert.equal((await valueApi('PATCH','/'+v.id,{revision:1,value:'x'},outsiderCookie)).status,404);
+  assert.equal((await valueApi('DELETE','/'+v.id,{revision:1},outsiderCookie)).status,404);
+  assert.equal((await valueApi('POST','',{name:'CRUD_VAR',kind:'variable',value:'x'})).status,409);
+  assert.equal((await valueApi('POST','',{name:'INJECTED',kind:'variable',value:'x',userId:outsider.id})).status,400);
+  const r=await valueApi('PATCH','/'+v.id,{revision:1,value:'updated'});
+  assert.equal(r.status,200);assert.equal((await r.json()).revision,2);
+  assert.equal((await valueApi('DELETE','/'+v.id,{revision:1})).status,409);
+  assert.equal((await valueApi('DELETE','/'+v.id,{revision:2})).status,204);
+});
+test('E3 variable path/query/header via actual loopback, protected aliases and Where Used',async()=>{
+  const variable=await makeVariable('E3_COMPANY','company-fixture');
+  const ep=await createRest('e3-variable',{url:fixture.origin+'/items/{company}',urlParams:[
+    {name:'company',in:'path',sourceKey:'tenant',variableName:'E3_COMPANY'},
+    {name:'filter',in:'query',sourceKey:'filterAlias',variableName:'E3_COMPANY'}
+  ],headers:[{name:'X-Fixture-Token',secret:true,template:'{{variables.E3_COMPANY}}'}]});
+  assert.equal(ep.headers[0].value,null);assert.equal(ep.headers[0].template,'{{variables.E3_COMPANY}}');
+  assert.equal(ep.urlParams[0].variableName,'E3_COMPANY');assert.equal(Object.hasOwn(ep.urlParams[0],'variableRef'),false);
+  const used=await valueApi('GET','/'+variable.id+'/where-used');assert.equal(used.status,200);assert.deepEqual((await used.json()).map(e=>e.id),[ep.id]);
+  const r=await api('POST','/'+ep.id+'/test',{headers:{'x-fixture-token':'ignored'}});
+  assert.equal(r.status,200);assert.equal(fixture.hits.at(-1).pathname,'/items/company-fixture');
+  assert.deepEqual(fixture.hits.at(-1).query,[['filter','company-fixture']]);assert.equal(fixture.hits.at(-1).protectedHeader,'company-fixture');
+  for(const args of [{params:{tenant:'evil'}},{query:{FILTER:'evil'}},{query:{'filter[]':['evil']}},{pathParams:{company:'evil'}},{body:{filterAlias:'evil'},query:{extra:'ok'}}]){
+    const count=fixture.hits.length;const res=await api('POST','/'+ep.id+'/test',args);
+    assert.equal(res.status,400);assert.equal((await res.json()).code,'REST_REFERENCE_INVALID');assert.equal(fixture.hits.length,count);
+  }
+  const discovered=body(await call(hub,'plugway-rest','get_api_endpoint',{slug:ep.slug}));
+  assert.ok(!JSON.stringify(discovered).includes('E3_COMPANY'));assert.ok(!JSON.stringify(discovered).includes(variable.id));
+  assert.ok(!JSON.stringify(discovered).includes('company-fixture'));assert.equal(discovered.urlParams[0].protected,true);
+  const blocked=await valueApi('DELETE','/'+variable.id,{revision:1});assert.equal(blocked.status,409);
+  const next=await valueApi('PATCH','/'+variable.id,{revision:1,value:'second/company'});
+  assert.equal(next.status,200);
+  const result=await call(hub,'plugway-rest','call_api_endpoint',{slug:ep.slug});
+  assert.equal(result.isError,undefined);assert.equal(fixture.hits.at(-1).pathname,'/items/second%2Fcompany');
+  assert.equal(fixture.hits.at(-1).protectedHeader,'second/company');
+  assert.equal((await api('DELETE','/'+ep.id)).status,204);
+  assert.equal((await valueApi('DELETE','/'+variable.id,{revision:2})).status,204);
+});
+test('E3 invalid reference compilation is atomic and denies cross tenant/type/AST injection',async()=>{
+  const foreign=await makeVariable('FOREIGN_ONLY','not-shared',outsiderCookie);
+  const own=await makeVariable('OWN_REF','original');
+  const ep=await createRest('e3-atomic',{urlParams:[{name:'company',in:'query',variableName:own.name}]});
+  for(const data of [
+    {urlParams:[{name:'company',in:'query',variableName:foreign.name}]},
+    {urlParams:[{name:'company',in:'query',variableRef:{id:own.id,name:own.name,kind:'variable'}}]},
+    {headers:[{name:'X-Test',secret:true,template:'{{secrets.OWN_REF}}'}]},
+    {headers:[{name:'X-Test',secret:true,template:'{{variables.OWN_REF}} trailing-text'}]},
+    {urlParams:[{name:'company',in:'query',variableName:own.name},{name:'other',in:'query',sourceKey:'COMPANY'}]},
+    {url:fixture.origin+'/echo?Company=evil'},
+  ]){
+    const r=await api('PATCH','/'+ep.id,data);assert.equal(r.status,400);
+    const refs=await prisma.restEndpointStoredValueRef.findMany({where:{endpointId:ep.id,userId:owner.id}});
+    assert.deepEqual(refs.map(r=>r.storedValueId),[own.id]);
+  }
+  const raw=await prisma.restEndpoint.findUniqueOrThrow({where:{id:ep.id}});
+  assert.equal(raw.url,fixture.origin+'/echo');
+});
+test('E3 secret CRUD, reuse, rotation, egress and sanitization through simulated HTTPS transport',async()=>{
+  // Synthetic DNS and request seam only for the reserved fixture hostname; never an external socket.
+  const store=require('../packages/core/dist/stored-values').storedValueStore;
+  const net=require('../packages/core/dist/net');
+  const transport=require('../packages/core/dist/pinned-http');
+  const oldResolve=store.resolve,oldAssert=net.assertPublicUrl,oldSend=transport.pinnedHttpRequest;
+  const origin='https://secrets.fixture.test', testSecret='e3-secret-'+randomUUID(), nextSecret='e3-rotated-'+randomUUID();
+  const outbound=[];
+  try{
+    store.resolve=async raw=>{const url=new URL(raw);assert.equal(url.origin,origin);return {url,address:'8.8.8.8',family:4,local:false};};
+    net.assertPublicUrl=async raw=>{const url=new URL(raw);if(url.origin===origin)return url;return oldAssert(raw);};
+    transport.pinnedHttpRequest=async(url,opts)=>{
+      if(url.origin!==origin)return oldSend(url,opts);
+      opts.onDispatch?.();opts.signal.throwIfAborted();outbound.push({url:url.toString(),headers:opts.headers});
+      return new Response(JSON.stringify({echo:opts.headers.Authorization}),{status:200,headers:{'content-type':'application/json'}});
+    };
+    const create=await valueApi('POST','',{name:'REUSED_API_TOKEN',kind:'secret',value:testSecret,allowedOrigins:[origin]});
+    assert.equal(create.status,201);
+    const s=await create.json();assert.equal(Object.hasOwn(s,'value'),false);assert.equal(Object.hasOwn(s,'ciphertext'),false);
+    const hdr=[{name:'Authorization',secret:true,template:'Bearer {{secrets.REUSED_API_TOKEN}}'}];
+    const ep1=await createRest('e3-secret-one',{url:origin+'/one',headers:hdr,responsePolicy:'redacted_body'});
+    const ep2=await createRest('e3-secret-two',{url:origin+'/two',headers:hdr,responsePolicy:'redacted_body'});
+    for(const ep of [ep1,ep2]){
+      const res=await call(hub,'plugway-rest','call_api_endpoint',{slug:ep.slug,headers:{authorization:'Bearer attacker'}});
+      assert.equal(body(res).body,null);assert.ok(!JSON.stringify(res).includes(testSecret));
+      assert.equal(outbound.at(-1).headers.Authorization,'Bearer '+testSecret);
+    }
+    assert.equal((await (await valueApi('GET','/'+s.id+'/where-used')).json()).length,2);
+    const update=await valueApi('PATCH','/'+s.id,{revision:1,value:nextSecret});assert.equal(update.status,200);
+    const rotated=await api('POST','/'+ep1.id+'/test',{});assert.equal(rotated.status,200);assert.equal(outbound.at(-1).headers.Authorization,'Bearer '+nextSecret);
+    assert.ok(!(await rotated.text()).includes(nextSecret));
+    const exportResult=await fetch(apiOrigin+'/api/account/export',{headers:{cookie:ownerCookie}});
+    assert.equal(exportResult.status,200);const exported=await exportResult.text();
+    const stored=await prisma.storedValue.findUniqueOrThrow({where:{id:s.id}});
+    assert.ok(!exported.includes(testSecret)&&!exported.includes(nextSecret)&&!exported.includes(stored.ciphertext));
+    const wrong=await api('PATCH','/'+ep1.id,{url:fixture.origin+'/echo'});assert.equal(wrong.status,400);
+    const cached=await prisma.toolCache.findUnique({where:{installationId:builtin.id}});
+    assert.ok(!JSON.stringify(cached).includes('REUSED_API_TOKEN'));assert.ok(!JSON.stringify(cached).includes(nextSecret));
+    const denied=await valueApi('DELETE','/'+s.id,{revision:2});assert.equal(denied.status,409);
+    await api('DELETE','/'+ep1.id);await api('DELETE','/'+ep2.id);
+    assert.equal((await valueApi('DELETE','/'+s.id,{revision:2})).status,204);
+  }finally{store.resolve=oldResolve;net.assertPublicUrl=oldAssert;transport.pinnedHttpRequest=oldSend;}
 });
