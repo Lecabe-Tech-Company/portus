@@ -3,8 +3,8 @@ import { isIP } from 'node:net';
 
 const V4_BLOCK: [number, number][] = [
   [0x00000000, 8], [0x0a000000, 8], [0x64400000, 10], [0x7f000000, 8],
-  [0xa9fe0000, 16], [0xac100000, 12], [0xc0000000, 24], [0xc0000200, 24],
-  [0xc0586300, 24], [0xc0a80000, 16], [0xc6120000, 15], [0xc6336400, 24],
+  [0xa9fe0000, 16], [0xac100000, 12], [0xc0000000, 24], [0xc0000200, 24], [0xc01fc400, 24], [0xc034c100, 24],
+  [0xc0586300, 24], [0xc0a80000, 16], [0xc0af3000, 24], [0xc6120000, 15], [0xc6336400, 24],
   [0xcb007100, 24], [0xe0000000, 4], [0xf0000000, 4],
 ];
 
@@ -27,7 +27,8 @@ export function isPrivateIp(ip: string): boolean {
   // Special protocol assignments, documentation, 6to4, AS112 direct delegation,
   // and documentation prefix 3fff::/20 (conservatively deny whole first hextet).
   return (first === 0x2001 && (second <= 0x1ff || second === 0xdb8))
-    || first === 0x2002 || first === 0x3fff;
+    || first === 0x2002 || first === 0x3fff
+    || canonical === '2620:4f:8000::' || canonical.startsWith('2620:4f:8000:');
 }
 
 export function isLoopbackIp(ip: string): boolean {
