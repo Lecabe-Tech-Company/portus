@@ -60,9 +60,10 @@ export async function pinnedHttpRequest(
   return new Promise<Response>((resolveResponse, reject) => {
     const req = send({
       protocol: url.protocol, hostname: target.address, family: target.family,
-      port: url.port || (tls ? 443 : 80), path: url.pathname + url.search,
+      port: Number(url.port || (tls ? 443 : 80)), path: url.pathname + url.search,
       method: options.method, headers: Object.fromEntries(headers.entries()),
-      agent: false, autoSelectFamily: false, signal: options.signal,
+      // A literal IP plus explicit family already avoids DNS and family selection.
+      agent: false, signal: options.signal,
       ...(tls ? {
         servername: isIP(hostname) ? '' : hostname,
         rejectUnauthorized: true,
