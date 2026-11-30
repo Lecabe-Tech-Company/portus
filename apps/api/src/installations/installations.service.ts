@@ -107,7 +107,12 @@ export class InstallationsService {
   }
 
   private summary(r: Prisma.InstallationGetPayload<{ include: typeof listInclude }>) {
-    const tools = (r.toolCache?.tools as { name: string }[] | undefined) ?? [];
+    const rawTools = (r.toolCache?.tools as { name: string; description?: string; annotations?: { readOnlyHint?: boolean } }[] | undefined) ?? [];
+    const tools = rawTools.map((t) => ({
+      name: t.name,
+      description: t.description ? t.description.split(/\n\s*\n/)[0].replace(/\s+/g, ' ').trim().slice(0, 140) : '',
+      readOnly: t.annotations?.readOnlyHint === true,
+    }));
     return {
       id: r.id,
       slug: r.slug,
@@ -118,7 +123,8 @@ export class InstallationsService {
       status: r.status,
       lastError: r.lastError,
       template: r.template,
-      toolCount: tools.length,
+      toolCount: rawTools.length,
+      tools,
       toolsRefreshedAt: r.toolCache?.refreshedAt ?? null,
       createdAt: r.createdAt,
       updatedAt: r.updatedAt,
