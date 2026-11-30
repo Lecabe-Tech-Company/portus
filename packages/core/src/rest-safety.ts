@@ -23,6 +23,7 @@ const MESSAGES: Record<string, string> = {
   REST_TIMEOUT: 'Tempo limite da execução REST atingido.',
   REST_CANCELLED: 'Execução REST cancelada.',
   REST_INPUT_LIMIT: 'Requisição excede os limites REST.',
+  REST_REFERENCE_INVALID: 'Referência de Secret ou Variable inválida, indisponível ou fora da origem autorizada.',
   REST_VALIDATION: 'Requisição REST inválida.',
   REST_RESPONSE_LIMIT: 'Resposta excede o limite REST.',
   UPSTREAM_HTTP_ERROR: 'API de destino retornou status sem sucesso.',

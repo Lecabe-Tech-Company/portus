@@ -7,6 +7,7 @@ import { decryptJson, encryptJson } from './crypto';
 import { prisma, type HttpMethod, type RestEndpoint } from './db';
 import { assertPublicUrl, parsePublicUrl, NetworkPolicyError } from './net';
 import { pinnedHttpRequest, assertRedirectOrigin, isSensitiveHeader } from './pinned-http';
+import { valueRefSchema, headerTemplate, publicMappings, assertProtectedInputs, prepareRestReferences, RestReferenceError, type HeaderPart } from './rest-references';
 import type { InstallationConfig } from './templates';
 import type { CachedTool, LoadedInstallation } from './upstream';
 
@@ -40,9 +41,12 @@ export const urlParamMappingSchema = z.object({
   description: z.string().trim().max(500).optional().default(''),
   required: z.boolean().default(false),
   defaultValue: z.string().max(1000).optional().default(''),
+  variableName: z.string().regex(/^[A-Z][A-Z0-9_]{0,63}$/).optional(),
+  variableRef: valueRefSchema.optional(),
 });
 export type UrlParamMapping = z.infer<typeof urlParamMappingSchema>;
 export const urlParamsSchema = z.array(urlParamMappingSchema).max(50);
+export const adminUrlParamsSchema = z.array(urlParamMappingSchema.omit({variableRef:true}).strict()).max(50);
 
 export const restHeaderInputSchema = z.object({
   name: z
@@ -51,13 +55,15 @@ export const restHeaderInputSchema = z.object({
     .regex(/^[A-Za-z0-9-]{1,100}$/, 'Nome de cabeçalho inválido'),
   value: z.string().max(8192).optional().default(''),
   secret: z.boolean().default(true),
-});
+  template: z.string().min(1).max(8192).nullable().optional(),
+}).strict();
 
 export interface RestHeaderSecret {
   name: string;
   value: string;
   /** Se true, fica mascarado na UI e protegido contra sobrescrita pelo agente na chamada MCP. */
   secret: boolean;
+  parts?: HeaderPart[];
 }
 
 export interface RestHeadersPayload {
@@ -69,6 +75,7 @@ export interface MaskedRestHeader {
   value: string | null;
   secret: boolean;
   valueSet: boolean;
+  template?: string;
 }
 
 export interface RestCallInput {
@@ -176,7 +183,8 @@ export function maskEndpointHeaders(headers: RestHeaderSecret[]): MaskedRestHead
     name: h.name,
     value: h.secret || isSensitiveHeader(h.name) ? null : h.value,
     secret: h.secret || isSensitiveHeader(h.name),
-    valueSet: Boolean(h.value),
+    valueSet: Boolean(h.value || h.parts),
+    ...(h.parts ? { template: headerTemplate(h.parts) } : {}),
   }));
 }
 
@@ -211,6 +219,7 @@ export async function assertPublicEndpointUrl(rawUrl: string): Promise<URL> {
 
 export function parseUrlParams(raw: unknown): UrlParamMapping[] {
   const res = urlParamsSchema.safeParse(raw ?? []);
+  if (!res.success && Array.isArray(raw) && raw.some(m => m && typeof m === 'object' && ('variableRef' in m || 'variableName' in m))) throw new RestReferenceError();
   return res.success ? res.data : [];
 }
 
@@ -267,6 +276,7 @@ export async function buildEndpointUrl(
   const consumedParamKeys = new Set<string>();
 
   const pickPathValue = (placeholder: string, m?: UrlParamMapping): unknown => {
+    if (m?.variableRef) return m.defaultValue;
     const src = m?.sourceKey?.trim();
     if (src && pathParams[src] !== undefined) return pathParams[src];
     if (pathParams[placeholder] !== undefined) return pathParams[placeholder];
@@ -311,7 +321,8 @@ export async function buildEndpointUrl(
   for (const m of queryMappings) {
     const src = m.sourceKey?.trim();
     let val: unknown;
-    if (src && query[src] !== undefined) {
+    if (m.variableRef) val = m.defaultValue;
+    else if (src && query[src] !== undefined) {
       val = query[src];
       consumedQueryKeys.add(src);
     } else if (query[m.name] !== undefined) {
@@ -327,7 +338,7 @@ export async function buildEndpointUrl(
       val = m.defaultValue;
     }
 
-    if (val === undefined || val === null || val === '') {
+    if (val === undefined || val === null || (val === '' && !m.variableRef)) {
       if (m.required) {
         missingQuery.push(src ? `${src} (query "${m.name}")` : `"${m.name}"`);
       }
@@ -615,8 +626,11 @@ export async function executeRestEndpoint(endpoint: RestEndpoint, input: RestCal
     const effectiveInput: RestCallInput =
       !allowsBody && isPlainObject(input.body) && !input.params && !input.query
         ? { ...input, params: input.body, body: undefined } : input;
-    const defaultHeaders = decryptEndpointHeaders(endpoint.headers);
-    assertRestInputBounds(endpoint, effectiveInput, defaultHeaders);
+    const storedHeaders = decryptEndpointHeaders(endpoint.headers);
+    assertRestInputBounds(endpoint, effectiveInput, storedHeaders);
+    assertProtectedInputs(mappings, input);
+    assertProtectedInputs(mappings, effectiveInput);
+    if (method === 'GET' && isPlainObject(input.body)) assertProtectedInputs(mappings, {params:input.body});
     const hasBody = allowsBody && effectiveInput.body !== undefined;
     let currentBody: string | undefined = hasBody
       ? typeof effectiveInput.body === 'string' ? effectiveInput.body : JSON.stringify(effectiveInput.body)
@@ -638,18 +652,24 @@ export async function executeRestEndpoint(endpoint: RestEndpoint, input: RestCal
       }
     }
 
+    const prepared = await prepareRestReferences(endpoint, storedHeaders, mappings, signal);
+    const protectedUrl = mappings.some(m=>m.variableRef);
+    let currentUrl = await buildEndpointUrl(endpoint.url, prepared.mappings, effectiveInput, signal);
+    const resolved = await prepared.resolveHeaders(currentUrl);
+    const defaultHeaders = resolved.headers;
+    assertRestInputBounds(endpoint, effectiveInput, defaultHeaders);
     const currentHeaders = mergeEndpointHeaders(defaultHeaders, effectiveInput.headers, hasBody);
     // Defaults Accept/Content-Type are not counted as user-supplied fields.
     const userNames = new Set([...defaultHeaders.map(h => h.name.toLowerCase()), ...Object.keys(effectiveInput.headers ?? {}).map(h => h.toLowerCase())]);
     if (userNames.size > 30) inputLimit();
     const secrets = [
+      ...resolved.secrets,
       ...defaultHeaders.filter(h => h.secret || isSensitiveHeader(h.name)).map(h => h.value),
       ...Object.entries(currentHeaders).filter(([name]) => isSensitiveHeader(name)).map(([, value]) => value),
     ].filter(Boolean);
     const sensitive = secrets.length > 0;
     const variants = sensitiveVariants(secrets);
     check();
-    let currentUrl = await buildEndpointUrl(endpoint.url, mappings, effectiveInput, signal);
     let currentMethod: string = method;
     let res: Response | null = null;
     for (let hop = 0; hop <= MAX_REDIRECTS; hop++) {
@@ -664,6 +684,7 @@ export async function executeRestEndpoint(endpoint: RestEndpoint, input: RestCal
         const location = res.headers.get('location');
         if (!location) break;
         void res.body?.cancel().catch(() => undefined);
+        if (protectedUrl) throw new RestReferenceError();
         if (hop === MAX_REDIRECTS) throw new NetworkPolicyError('REDIRECT_LIMIT', 'Limite de redirecionamentos atingido');
       if (/[\\\u0000-\u0020\u007f]/.test(location) || location.includes('#')) {
         throw new NetworkPolicyError('URL_INVALID', 'Localização de redirecionamento inválida');
@@ -697,7 +718,7 @@ export async function executeRestEndpoint(endpoint: RestEndpoint, input: RestCal
         } catch { if (sensitive) redacted = true; else parsedBody = text; }
       }
     }
-    const safeUrl = sensitive || !res.ok || truncated ? currentUrl.origin : currentUrl.toString();
+    const safeUrl = protectedUrl || sensitive || !res.ok || truncated ? currentUrl.origin : currentUrl.toString();
     const contentType = sensitive || !res.ok || truncated || !rawContentType || rawContentType.length > 128
       ? null : rawContentType;
     check();
@@ -716,6 +737,7 @@ export async function executeRestEndpoint(endpoint: RestEndpoint, input: RestCal
       throw new RestExecutionError('REST_TIMEOUT', 'Tempo limite da execução REST atingido.', mutationDispatched);
     }
     if (parentSignal?.aborted) throw new RestExecutionError('REST_CANCELLED', 'Execução REST cancelada.', mutationDispatched);
+    if (error instanceof RestReferenceError) throw new RestExecutionError('REST_REFERENCE_INVALID', error.message, mutationDispatched);
     if (error instanceof RestValidationError) throw error;
     const code = error instanceof NetworkPolicyError || error instanceof RestExecutionError ? error.code : 'UPSTREAM_ERROR';
     const safe = publicRestError(new RestExecutionError(code, '', mutationDispatched));
@@ -767,7 +789,7 @@ function summarizeEndpoint(ep: RestEndpoint) {
     description: ep.description,
     method: ep.method,
     url: ep.url,
-    urlParams,
+    urlParams: publicMappings(urlParams),
     inputSchema: ep.inputSchema ?? null,
     outputSchema: ep.outputSchema ?? null,
     configuredHeaders: headers.map((h) => ({
@@ -794,7 +816,7 @@ export async function builtinToolsFor(
         ...endpoints.slice(0, 60).map((e) => {
           const params = parseUrlParams(e.urlParams);
           const pInfo = params.length
-            ? ` [urlParams: ${params.map((p) => `${p.in}:${p.sourceKey || p.name}${p.required ? '*' : ''}`).join(', ')}]`
+            ? ` [urlParams: ${params.map((p) => `${p.in}:${p.variableRef ? p.name + ' (protegido)' : p.sourceKey || p.name}${p.required ? '*' : ''}`).join(', ')}]`
             : '';
           return `- ${e.slug} (${e.method} ${e.url})${pInfo}${e.description ? ` — ${e.description}` : ''}`;
         }),
