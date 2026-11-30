@@ -249,6 +249,8 @@ interface HtmlInspection {
   inlineJsonSpec: string | null;
   /** Fallback de spec parcial (ex.: ReadMe document.api.schema de 1 endpoint), usado só se a spec completa falhar. */
   fallbackInlineJsonSpec: string | null;
+  /** Link <link rel="alternate" type="text/markdown" href="..."> quando exposto pelo portal (ex.: Mintlify v2). */
+  alternateMarkdownUrl: URL | null;
   discoveredSpecs: DiscoveredSpecRef[];
   skippedCrossOrigin: boolean;
 }
@@ -290,6 +292,7 @@ function inspectDocsHtml(html: string, pageUrl: URL, baseOrigin: string): HtmlIn
   const seenDiscovered = new Set<string>();
   let skippedCrossOrigin = false;
   let fallbackInlineJsonSpec: string | null = null;
+  let alternateMarkdownUrl: URL | null = null;
 
   const registerDiscovered = (url: URL, label?: string) => {
     const key = url.toString();
@@ -328,7 +331,7 @@ function inspectDocsHtml(html: string, pageUrl: URL, baseOrigin: string): HtmlIn
   const isScalar = /@scalar\/api-reference|scalar-api-reference|id=["']api-reference["']/i.test(html);
   const isRapiDoc = /<rapi-doc\b/i.test(html);
   const isStoplight = /<elements-api\b|@stoplight\/elements/i.test(html);
-  const isMintlify = /mintlify/i.test(html) && /__NEXT_DATA__/i.test(html);
+  const isMintlify = /mintlify|__mintAssets|data-mint-head|x-mintlify-client-version/i.test(html);
 
   if (isReadMe) frameworkHint = 'ReadMe';
   else if (isScribe) frameworkHint = 'Knuckles Scribe';
@@ -338,6 +341,15 @@ function inspectDocsHtml(html: string, pageUrl: URL, baseOrigin: string): HtmlIn
   else if (isRapiDoc) frameworkHint = 'RapiDoc';
   else if (isStoplight) frameworkHint = 'Stoplight Elements';
   else if (isMintlify) frameworkHint = 'Mintlify';
+
+  // Link <link rel="alternate" type="text/markdown" href="..."> (Mintlify v2, portais AI-ready)
+  const altMdMatch =
+    html.match(/<link\b[^>]*\btype=["']text\/markdown["'][^>]*\bhref=["']([^"']+)["'][^>]*>/i) ??
+    html.match(/<link\b[^>]*\bhref=["']([^"']+\.md)["'][^>]*\btype=["']text\/markdown["'][^>]*>/i);
+  if (altMdMatch?.[1]) {
+    const { url } = tryResolveSameOrigin(altMdMatch[1], pageUrl, baseOrigin);
+    if (url) alternateMarkdownUrl = url;
+  }
 
   // 1b. ReadMe.com: extrair apiDefinitions + document.api.schema do <script id="ssr-props">
   if (isReadMe) {
@@ -384,8 +396,38 @@ function inspectDocsHtml(html: string, pageUrl: URL, baseOrigin: string): HtmlIn
     addCandidate('/openapi', 18, 'ReadMe');
   }
 
-  // 1c. Mintlify / Next.js __NEXT_DATA__: procurar caminhos same-origin para openapi.json / openapi.yaml
+  // 1c. Mintlify (v1 __NEXT_DATA__ e v2 Vite/React Router): extrair todos os arquivos OpenAPI declarados no portal
   if (isMintlify) {
+    const currentPathNorm = pageUrl.pathname.replace(/\/+$/, '');
+    const mintSpecs = new Map<string, { specPath: string; matchesCurrent: boolean }>();
+
+    // Formato Mintlify v2/v1 em metadados de navegação: "openapi":"openapi/psp.json POST /transactions","href":"/pt-BR/transactions/create"
+    for (const m of html.matchAll(
+      /\\?"openapi\\?"\s*:\s*\\?"([A-Za-z0-9_./-]+\.(?:json|ya?ml))(?:\s+(?:GET|POST|PUT|PATCH|DELETE|HEAD|OPTIONS)\s+[^"\\]*)?\\?"/gi,
+    )) {
+      const rawSpec = m[1].trim();
+      if (!rawSpec || /^https?:\/\//i.test(rawSpec)) continue;
+      const specPath = rawSpec.startsWith('/') ? rawSpec : `/${rawSpec.replace(/^\.\//, '')}`;
+      // Verifica se o href dentro do mesmo objeto JSON `{ ... }` corresponde à página atual colada pelo usuário
+      const idx = m.index ?? 0;
+      const objStart = Math.max(idx - 250, html.lastIndexOf('{', idx));
+      const closeBrace = html.indexOf('}', idx + m[0].length);
+      const objEnd = closeBrace >= 0 ? Math.min(closeBrace + 1, idx + m[0].length + 250) : idx + m[0].length + 250;
+      const windowSlice = html.slice(Math.max(0, objStart), objEnd);
+      const hrefMatch = windowSlice.match(/\\?"href\\?"\s*:\s*\\?"([^"\\]+)\\?"/i);
+      const hrefNorm = hrefMatch?.[1]?.replace(/\/+$/, '') ?? '';
+      const matchesCurrent = Boolean(currentPathNorm && hrefNorm && hrefNorm === currentPathNorm);
+      const prev = mintSpecs.get(specPath);
+      if (!prev || (matchesCurrent && !prev.matchesCurrent)) {
+        mintSpecs.set(specPath, { specPath, matchesCurrent });
+      }
+    }
+
+    for (const { specPath, matchesCurrent } of mintSpecs.values()) {
+      addCandidate(specPath, matchesCurrent ? 4 : 7, 'Mintlify', undefined, true);
+    }
+
+    // Fallback Mintlify v1 (__NEXT_DATA__)
     const nextMatch = html.match(/<script\b[^>]*\bid=["']__NEXT_DATA__["'][^>]*>([\s\S]*?)<\/script>/i);
     if (nextMatch?.[1]) {
       for (const m of nextMatch[1].matchAll(/"(\/[A-Za-z0-9_./-]*?(?:openapi|swagger)[^"\\]*\.(?:json|ya?ml))"/gi)) {
@@ -440,7 +482,7 @@ function inspectDocsHtml(html: string, pageUrl: URL, baseOrigin: string): HtmlIn
     for (const m of html.matchAll(/["']?configUrl["']?\s*[:=]\s*["']([^"'\s]+)["']/gi)) {
       addCandidate(m[1], 16, 'Swagger UI');
     }
-  } else if (!isReadMe && (lowerHtml.includes('openapi') || lowerHtml.includes('swagger'))) {
+  } else if (!isReadMe && !isMintlify && (lowerHtml.includes('openapi') || lowerHtml.includes('swagger'))) {
     for (const m of html.matchAll(/(?:["']?(?:swaggerUrl|openapiUrl|specUrl|spec_url)["']?\s*[:=]\s*)["']([^"'\s]+)["']/gi)) {
       const val = m[1];
       if (/\.(?:css|png|jpg|jpeg|svg|ico|woff2?|ttf)(?:\?|$)/i.test(val)) continue;
@@ -479,7 +521,16 @@ function inspectDocsHtml(html: string, pageUrl: URL, baseOrigin: string): HtmlIn
   const inlineJsonSpec = tryExtractInlineJsonSpec(html, ['swaggerDoc', 'spec']);
 
   candidates.sort((a, b) => a.priority - b.priority);
-  return { frameworkHint, candidates, initScripts, inlineJsonSpec, fallbackInlineJsonSpec, discoveredSpecs, skippedCrossOrigin };
+  return {
+    frameworkHint,
+    candidates,
+    initScripts,
+    inlineJsonSpec,
+    fallbackInlineJsonSpec,
+    alternateMarkdownUrl,
+    discoveredSpecs,
+    skippedCrossOrigin,
+  };
 }
 
 /** Constrói lista ordenada de caminhos bem-conhecidos (OpenAPI, Swagger, Knuckles Scribe, ReadMe, NestJS, Springdoc, FastAPI, .NET). */
@@ -691,6 +742,7 @@ export async function discoverApiSpecFromUrl(
   let frameworkHint: string | undefined;
   let skippedCrossOrigin = false;
   let fallbackInlineJsonSpec: string | null = null;
+  let alternateMarkdownUrl: URL | null = null;
   const htmlCandidates: CandidateRef[] = [];
   const discoveredSpecs: DiscoveredSpecRef[] = [];
   const addDiscoveredSpec = (ref: DiscoveredSpecRef) => {
@@ -706,6 +758,7 @@ export async function discoverApiSpecFromUrl(
     frameworkHint = inspected.frameworkHint;
     skippedCrossOrigin = inspected.skippedCrossOrigin;
     fallbackInlineJsonSpec = inspected.fallbackInlineJsonSpec;
+    alternateMarkdownUrl = inspected.alternateMarkdownUrl;
     htmlCandidates.push(...inspected.candidates);
     for (const s of inspected.discoveredSpecs) addDiscoveredSpec(s);
 
@@ -833,19 +886,117 @@ export async function discoverApiSpecFromUrl(
         }
       }
     }
+    // 2c-bis. Mintlify: se o usuário colou a página inicial/guias sem referência OpenAPI direta, inspecionar até 2 abas de topo (ex.: "API Reference")
+    if (frameworkHint === 'Mintlify' && htmlCandidates.length === 0) {
+      const tabLinks: { url: URL; score: number }[] = [];
+      const seenTabs = new Set<string>([resolvedBaseUrl.toString()]);
+      for (const m of initialRes.text.matchAll(/<a\b[^>]*?\bhref\s*=\s*["'](\/[^"'#?]+)["'][^>]*>([\s\S]*?)<\/a>/gi)) {
+        const href = m[1];
+        if (/\.(?:css|js|png|jpe?g|svg|ico|xml|txt|md)$/i.test(href) || /^\/_mintlify\//i.test(href)) continue;
+        const { url } = tryResolveSameOrigin(href, resolvedBaseUrl, baseOrigin);
+        if (!url) continue;
+        const key = url.toString();
+        if (seenTabs.has(key)) continue;
+        seenTabs.add(key);
+        const text = m[2].replace(/<[^>]+>/g, ' ').trim();
+        const isApiHint = /\b(?:api|reference|refer[eê]ncia|endpoints?|swagger|openapi)\b/i.test(`${href} ${text}`);
+        const depth = url.pathname.split('/').filter(Boolean).length;
+        tabLinks.push({ url, score: (isApiHint ? 0 : 10) + depth });
+      }
+      tabLinks.sort((a, b) => a.score - b.score);
+      for (const tab of tabLinks.slice(0, 2)) {
+        let tabRes: FetchedResource | null = null;
+        try {
+          tabRes = await fetchOnce(tab.url, baseOrigin);
+        } catch (err) {
+          if (err instanceof SpecImportError) throw err;
+          continue;
+        }
+        if (!tabRes?.ok || !tabRes.text.trim() || !tabRes.contentType.includes('html')) continue;
+        const tabInspected = inspectDocsHtml(tabRes.text, tabRes.url, baseOrigin);
+        for (const s of tabInspected.discoveredSpecs) addDiscoveredSpec(s);
+        for (const cand of tabInspected.candidates.slice(0, 3)) {
+          let specRes: FetchedResource | null = null;
+          try {
+            specRes = await fetchOnce(cand.url, baseOrigin);
+          } catch (err) {
+            if (err instanceof SpecImportError) throw err;
+            continue;
+          }
+          if (!specRes?.ok || !specRes.text.trim()) continue;
+          const parsed = tryParseWithHint(
+            specRes.text,
+            specRes.url.toString(),
+            docsUrl,
+            baseOrigin,
+            cand.frameworkHint ?? 'Mintlify',
+            discoveredSpecs,
+          );
+          if (parsed) return { preview: parsed, specUrl: specRes.url.toString(), probedCount };
+        }
+      }
+    }
+  }
+
+  // Passo 2d: se o portal anunciou versão Markdown (<link rel="alternate" type="text/markdown">),
+  // verificar se ela referencia ou embute um bloco OpenAPI (comum em Mintlify v2 e portais AI-ready)
+  if (alternateMarkdownUrl) {
+    let mdRes: FetchedResource | null = null;
+    try {
+      mdRes = await fetchOnce(alternateMarkdownUrl, baseOrigin);
+    } catch (err) {
+      if (err instanceof SpecImportError) throw err;
+    }
+    if (mdRes?.ok && mdRes.text.trim()) {
+      const fenceRef = mdRes.text.match(/`{3,4}(?:ya?ml|json)\s+([A-Za-z0-9_./-]+\.(?:json|ya?ml))\b/i);
+      if (fenceRef?.[1]) {
+        const refPath = fenceRef[1].startsWith('/') ? fenceRef[1] : `/${fenceRef[1].replace(/^\.\//, '')}`;
+        const { url: refUrl } = tryResolveSameOrigin(refPath, resolvedBaseUrl, baseOrigin);
+        if (refUrl) {
+          addDiscoveredSpec({ url: refUrl.toString(), label: labelFromUrl(refUrl) });
+          try {
+            const specRes = await fetchOnce(refUrl, baseOrigin);
+            if (specRes?.ok && specRes.text.trim()) {
+              const parsed = tryParseWithHint(
+                specRes.text,
+                specRes.url.toString(),
+                docsUrl,
+                baseOrigin,
+                frameworkHint ?? 'Mintlify',
+                discoveredSpecs,
+              );
+              if (parsed) return { preview: parsed, specUrl: specRes.url.toString(), probedCount };
+            }
+          } catch (err) {
+            if (err instanceof SpecImportError) throw err;
+          }
+        }
+      }
+      if (!fallbackInlineJsonSpec) {
+        const inlineFence = mdRes.text.match(/##\s+OpenAPI[\s\S]*?`{3,4}(?:ya?ml|json)[^\n]*\n([\s\S]*?)\n`{3,4}/i);
+        if (inlineFence?.[1] && /^\s*(?:openapi|swagger)\s*:/im.test(inlineFence[1])) {
+          fallbackInlineJsonSpec = inlineFence[1];
+        }
+      }
+    }
   }
 
   // Pré-analisar se o HTML tem árvore de páginas filhas (ex.: Stripe Docs /api -> /api/customers/create)
   const extractedTree = initialRes?.ok && looksHtml ? extractChildDocsFromHtml(initialRes.text, resolvedBaseUrl, baseOrigin) : null;
   const hasRichChildDocs = Boolean(extractedTree && (extractedTree.childPages.length >= 2 || extractedTree.groups.length >= 1));
 
-  // Passo 3: probing limitado de caminhos bem-conhecidos na mesma origem
+  // Passo 3: probing limitado em lotes paralelos de caminhos bem-conhecidos na mesma origem
   const wellKnown = buildWellKnownCandidates(resolvedBaseUrl, frameworkHint);
   const wellKnownLimit = hasRichChildDocs ? 2 : MAX_TOTAL_FETCHES;
-  if (hasRichChildDocs) {
-    const fastProbes = wellKnown.slice(0, wellKnownLimit);
-    const fastResults = await Promise.all(
-      fastProbes.map(async (probeUrl) => {
+  const wellKnownTargets = wellKnown.slice(0, wellKnownLimit);
+  const PROBE_BATCH = 4;
+
+  for (let i = 0; i < wellKnownTargets.length; i += PROBE_BATCH) {
+    if (probedCount >= MAX_TOTAL_FETCHES) break;
+    const remainingBudget = MAX_TOTAL_FETCHES - probedCount;
+    const batch = wellKnownTargets.slice(i, i + Math.min(PROBE_BATCH, remainingBudget));
+    const batchResults = await Promise.all(
+      batch.map(async (probeUrl) => {
         try {
           return await fetchOnce(probeUrl, baseOrigin);
         } catch (err) {
@@ -854,34 +1005,16 @@ export async function discoverApiSpecFromUrl(
         }
       }),
     );
-    for (const res of fastResults) {
-      if (!res?.ok || !res.text.trim()) continue;
-      const parsed = tryParseWithHint(res.text, res.url.toString(), docsUrl, baseOrigin, frameworkHint, discoveredSpecs);
-      if (parsed) {
-        return { preview: parsed, specUrl: res.url.toString(), probedCount };
-      }
-    }
-  } else {
-    let wellKnownTries = 0;
-    for (const probeUrl of wellKnown) {
-      if (probedCount >= MAX_TOTAL_FETCHES || wellKnownTries >= wellKnownLimit) break;
-      wellKnownTries++;
-      let res: FetchedResource | null = null;
-      try {
-        res = await fetchOnce(probeUrl, baseOrigin);
-      } catch (err) {
-        if (err instanceof SpecImportError) throw err;
-        continue;
-      }
-      if (!res?.ok || !res.text.trim()) continue;
 
+    for (const res of batchResults) {
+      if (!res?.ok || !res.text.trim()) continue;
       const parsed = tryParseWithHint(res.text, res.url.toString(), docsUrl, baseOrigin, frameworkHint, discoveredSpecs);
       if (parsed) {
         return { preview: parsed, specUrl: res.url.toString(), probedCount };
       }
 
       // Se um caminho bem-conhecido como /openapi retornar índice HTML de specs (ex.: ReadMe), seguir os links same-origin
-      if (res.contentType.includes('html') || /^\s*</.test(res.text)) {
+      if (!hasRichChildDocs && (res.contentType.includes('html') || /^\s*</.test(res.text))) {
         const dirLinks = extractOpenApiDirectoryLinks(res.text, res.url, baseOrigin);
         for (const item of dirLinks) addDiscoveredSpec({ url: item.url.toString(), label: item.label });
         for (const item of dirLinks.slice(0, 3)) {

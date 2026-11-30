@@ -405,6 +405,21 @@ before(async () => {
       return;
     }
 
+    // 8b. Mintlify v2 (Vite/React Router) com múltiplos OpenAPI em metadados de navegação
+    if (reqPath === '/mintlify-v2/transactions/create') {
+      const html = `<!doctype html><html><head><link data-mint-head rel="alternate" type="text/markdown" href="/mintlify-v2/transactions/create.md"></head><body><script>window.__mintAssets="/_mintlify/assets";window.__DATA__={"nav":[{"title":"Checkout","openapi":"openapi/checkout.json GET /checkout/links","href":"/mintlify-v2/checkout/links"},{"title":"Criar transação","openapi":"openapi/psp.json POST /transactions","href":"/mintlify-v2/transactions/create"}]};</script></body></html>`;
+      res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' }).end(html);
+      return;
+    }
+    if (reqPath === '/openapi/psp.json') {
+      res.writeHead(200, { 'content-type': 'application/json' }).end(SAMPLE_SWAGGER_2_JSON);
+      return;
+    }
+    if (reqPath === '/openapi/checkout.json') {
+      res.writeHead(200, { 'content-type': 'application/yaml' }).end(SAMPLE_OPENAPI_3_YAML);
+      return;
+    }
+
     // 9. Multi-page HTML/Markdown API Docs portal (Stripe-style window.__INITIAL_STATE__.navigation + .md child pages)
     if (reqPath === '/api-portal' || reqPath === '/api-portal/customers') {
       const accept = String(req.headers.accept || '');
@@ -685,6 +700,13 @@ test('Smart URL auto-discovery detects Knuckles Scribe, NestJS Swagger UI init.j
   const readmeDir = await discoverApiSpecFromUrl(`${origin}/openapi`);
   assert.equal(readmeDir.specUrl, `${origin}/openapi/auth-api.json`);
   assert.equal(readmeDir.preview.discoveredSpecs?.length, 2);
+
+  // Mintlify v2 portal -> prioritizes spec matching current page (/openapi/psp.json) and exposes sibling specs
+  const mintlifyV2 = await discoverApiSpecFromUrl(`${origin}/mintlify-v2/transactions/create`);
+  assert.equal(mintlifyV2.preview.detectedFramework, 'Mintlify');
+  assert.equal(mintlifyV2.specUrl, `${origin}/openapi/psp.json`);
+  assert.equal(mintlifyV2.preview.discoveredSpecs?.length, 2);
+  assert.ok(mintlifyV2.preview.discoveredSpecs.some((s) => s.url === `${origin}/openapi/checkout.json`));
 
   // Well-known probing fallback (/openapi.json)
   const wk = await discoverApiSpecFromUrl(`${origin}/wellknown`);
