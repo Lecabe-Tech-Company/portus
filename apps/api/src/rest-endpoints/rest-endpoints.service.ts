@@ -84,6 +84,16 @@ export class RestEndpointsService {
     }
   }
 
+  private assertHeaderNamesUnique(headers: { name: string }[]) {
+    const seen = new Set<string>();
+    for (const header of headers) {
+      const name = header.name.trim().toLowerCase();
+      if (!name) continue;
+      if (seen.has(name)) throw new BadRequestException('Cabeçalho duplicado');
+      seen.add(name);
+    }
+  }
+
   private assertUrlParamsUnique(params: UrlParamMapping[]) {
     const seen = new Set<string>();
     for (const p of params) {
@@ -148,6 +158,7 @@ export class RestEndpointsService {
     this.assertSlug(input.slug);
     await this.assertUrl(input.url);
     this.assertUrlParamsUnique(input.urlParams);
+    this.assertHeaderNamesUnique(input.headers);
     this.assertSchemaSize('inputSchema', input.inputSchema);
     this.assertSchemaSize('outputSchema', input.outputSchema);
 
@@ -223,6 +234,7 @@ export class RestEndpointsService {
     }
 
     if (input.headers !== undefined) {
+      this.assertHeaderNamesUnique(input.headers);
       const current = decryptEndpointHeaders(ep.headers);
       const next: RestHeaderSecret[] = input.headers
         .filter((h) => h.name.trim())
