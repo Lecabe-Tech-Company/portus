@@ -8,7 +8,7 @@ export const MAX_COMMIT_OPERATIONS = 50;
 const MAX_SCHEMA_DEPTH = 16;
 const MAX_SCHEMA_BYTES = 64 * 1024;
 
-export type ApiSpecFormat = 'openapi3' | 'swagger2' | 'postman';
+export type ApiSpecFormat = 'openapi3' | 'swagger2' | 'postman' | 'docs';
 
 export interface DetectedAuthScheme {
   key: string;
@@ -157,7 +157,7 @@ export function parseRawSpecDocument(raw: string): Record<string, unknown> {
 }
 
 /** Detecta se um objeto já parseado corresponde a OpenAPI 3.x, Swagger 2.0 ou Postman Collection v2.x. */
-export function detectSpecFormat(doc: Record<string, unknown>): ApiSpecFormat | null {
+export function detectSpecFormat(doc: Record<string, unknown>): 'openapi3' | 'swagger2' | 'postman' | null {
   if (typeof doc.openapi === 'string' && /^3\.\d+/.test(doc.openapi.trim())) return 'openapi3';
   if (typeof doc.swagger === 'string' && /^2\.\d+/.test(doc.swagger.trim())) return 'swagger2';
   const info = isPlainObject(doc.info) ? doc.info : null;
@@ -363,7 +363,7 @@ function safeServerUrl(raw: string, fallbackOrigin?: string): string | null {
   return null;
 }
 
-function inferSchemaFromSample(sample: unknown, depth = 0): Record<string, unknown> | null {
+export function inferSchemaFromSample(sample: unknown, depth = 0): Record<string, unknown> | null {
   if (depth > 8) return null;
   if (sample === null) return { type: 'null' };
   if (Array.isArray(sample)) {

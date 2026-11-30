@@ -1,6 +1,12 @@
 import { performance } from 'node:perf_hooks';
 import { NetworkPolicyError, parsePublicUrl } from './net';
 import {
+  buildPreviewFromCrawledEndpoints,
+  extractChildDocsFromHtml,
+  parseEndpointFromDocContent,
+  type ParsedDocEndpoint,
+} from './docs-crawl';
+import {
   MAX_SPEC_BYTES,
   SpecImportError,
   parseApiSpec,
@@ -10,7 +16,10 @@ import {
 import { assertRedirectOrigin, isSensitiveHeader, pinnedHttpRequest } from './pinned-http';
 import { abortable } from './rest-safety';
 
-const DISCOVERY_TIMEOUT_MS = 15_000;
+const DISCOVERY_TIMEOUT_MS = 25_000;
+const MAX_HTML_DISCOVERY_BYTES = 2_621_440; // 2.5 MiB para páginas HTML grandes de portais (specs continuam limitadas a 1.5 MiB)
+const MAX_CRAWL_PAGES = 30;
+const CRAWL_CONCURRENCY = 8;
 const MAX_REDIRECTS = 3;
 const MAX_TOTAL_FETCHES = 14;
 const HEADER_NAME_RE = /^[A-Za-z0-9-]{1,100}$/;
@@ -143,18 +152,20 @@ async function fetchSameOrigin(
       continue;
     }
 
-    const text = await readBoundedText(res, MAX_SPEC_BYTES, signal);
+    const contentType = (res.headers.get('content-type') ?? '').toLowerCase();
+    const limit = contentType.includes('html') ? MAX_HTML_DISCOVERY_BYTES : MAX_SPEC_BYTES;
+    const text = await readBoundedText(res, limit, signal);
     if (text === null) {
       throw new SpecImportError(
         'SPEC_TOO_LARGE',
-        `O documento retornado por ${currentUrl.pathname} excede o limite de ${(MAX_SPEC_BYTES / 1024 / 1024).toFixed(1)} MiB.`,
+        `O documento retornado por ${currentUrl.pathname} excede o limite de ${(limit / 1024 / 1024).toFixed(1)} MiB.`,
       );
     }
     return {
       url: currentUrl,
       status: res.status,
       ok: res.ok,
-      contentType: (res.headers.get('content-type') ?? '').toLowerCase(),
+      contentType,
       text,
     };
   }
@@ -418,18 +429,25 @@ function inspectDocsHtml(html: string, pageUrl: URL, baseOrigin: string): HtmlIn
   }
 
   // 3. Swagger UI config inline: url: '...', configUrl: '...', urls: [{ url: '...' }], swaggerUrl
-  if (isSwaggerUi || (!isReadMe && (lowerHtml.includes('openapi') || lowerHtml.includes('swagger')))) {
+  if (isSwaggerUi) {
     for (const m of html.matchAll(/(?:["']?(?:url|swaggerUrl|openapiUrl|specUrl|spec_url)["']?\s*[:=]\s*)["']([^"'\s]+)["']/gi)) {
       const val = m[1];
       if (/\.(?:css|png|jpg|jpeg|svg|ico|woff2?|ttf)(?:\?|$)/i.test(val)) continue;
       if (/^https?:\/\/(?:cdn|unpkg|cdnjs|fonts)\./i.test(val)) continue;
-      if (/(?:openapi|swagger|api-docs|docs|spec|schema|json|yaml|yml)/i.test(val)) {
+      if (/(?:openapi|swagger|api-docs|docs-json|api-json|spec|schema|\.(?:json|ya?ml)(?:\?|$))/i.test(val)) {
         addCandidate(val, 15, frameworkHint ?? 'Swagger UI');
       }
     }
     // Swagger UI `configUrl` (ex.: Springdoc /v3/api-docs/swagger-config)
     for (const m of html.matchAll(/["']?configUrl["']?\s*[:=]\s*["']([^"'\s]+)["']/gi)) {
       addCandidate(m[1], 16, 'Swagger UI');
+    }
+  } else if (!isReadMe && (lowerHtml.includes('openapi') || lowerHtml.includes('swagger'))) {
+    for (const m of html.matchAll(/(?:["']?(?:swaggerUrl|openapiUrl|specUrl|spec_url)["']?\s*[:=]\s*)["']([^"'\s]+)["']/gi)) {
+      const val = m[1];
+      if (/\.(?:css|png|jpg|jpeg|svg|ico|woff2?|ttf)(?:\?|$)/i.test(val)) continue;
+      if (/^https?:\/\/(?:cdn|unpkg|cdnjs|fonts)\./i.test(val)) continue;
+      addCandidate(val, 15, frameworkHint ?? 'OpenAPI');
     }
   }
 
@@ -652,6 +670,23 @@ export async function discoverApiSpecFromUrl(
     if (direct) {
       return { preview: direct, specUrl: resolvedBaseUrl.toString(), probedCount };
     }
+
+    // 1b. Alguns portais (ex.: Stripe Docs) negociam `Accept: application/json` devolvendo JSON interno da SPA em vez de HTML.
+    // Se a resposta inicial não for HTML nem spec válida, buscar explicitamente a versão HTML da página.
+    const isInitialHtml =
+      initialRes.contentType.includes('html') ||
+      /^\s*<(?:!doctype|html|head|body|div|script|style|redoc|rapi-doc)/i.test(initialRes.text);
+    if (!isInitialHtml) {
+      try {
+        const htmlHeaders = { ...headers, Accept: 'text/html, application/xhtml+xml;q=0.9, */*;q=0.5' };
+        const htmlRes = await fetchSameOrigin(resolvedBaseUrl, baseOrigin, htmlHeaders, sensitive, signal);
+        if (htmlRes?.ok && htmlRes.text.trim()) {
+          initialRes = htmlRes;
+        }
+      } catch (err) {
+        if (err instanceof NetworkPolicyError) throw err;
+      }
+    }
   }
 
   // Passo 2: se for página HTML de documentação, extrair links/configs/init-scripts (sem executar JS)
@@ -802,47 +837,75 @@ export async function discoverApiSpecFromUrl(
     }
   }
 
+  // Pré-analisar se o HTML tem árvore de páginas filhas (ex.: Stripe Docs /api -> /api/customers/create)
+  const extractedTree = initialRes?.ok && looksHtml ? extractChildDocsFromHtml(initialRes.text, resolvedBaseUrl, baseOrigin) : null;
+  const hasRichChildDocs = Boolean(extractedTree && (extractedTree.childPages.length >= 2 || extractedTree.groups.length >= 1));
+
   // Passo 3: probing limitado de caminhos bem-conhecidos na mesma origem
   const wellKnown = buildWellKnownCandidates(resolvedBaseUrl, frameworkHint);
-  for (const probeUrl of wellKnown) {
-    if (probedCount >= MAX_TOTAL_FETCHES) break;
-    let res: FetchedResource | null = null;
-    try {
-      res = await fetchOnce(probeUrl, baseOrigin);
-    } catch (err) {
-      if (err instanceof SpecImportError) throw err;
-      continue;
-    }
-    if (!res?.ok || !res.text.trim()) continue;
-
-    const parsed = tryParseWithHint(res.text, res.url.toString(), docsUrl, baseOrigin, frameworkHint, discoveredSpecs);
-    if (parsed) {
-      return { preview: parsed, specUrl: res.url.toString(), probedCount };
-    }
-
-    // Se um caminho bem-conhecido como /openapi retornar índice HTML de specs (ex.: ReadMe), seguir os links same-origin
-    if (res.contentType.includes('html') || /^\s*</.test(res.text)) {
-      const dirLinks = extractOpenApiDirectoryLinks(res.text, res.url, baseOrigin);
-      for (const item of dirLinks) addDiscoveredSpec({ url: item.url.toString(), label: item.label });
-      for (const item of dirLinks.slice(0, 3)) {
-        let dirRes: FetchedResource | null = null;
+  const wellKnownLimit = hasRichChildDocs ? 2 : MAX_TOTAL_FETCHES;
+  if (hasRichChildDocs) {
+    const fastProbes = wellKnown.slice(0, wellKnownLimit);
+    const fastResults = await Promise.all(
+      fastProbes.map(async (probeUrl) => {
         try {
-          dirRes = await fetchOnce(item.url, baseOrigin);
+          return await fetchOnce(probeUrl, baseOrigin);
         } catch (err) {
           if (err instanceof SpecImportError) throw err;
-          continue;
+          return null;
         }
-        if (!dirRes?.ok || !dirRes.text.trim()) continue;
-        const dirParsed = tryParseWithHint(
-          dirRes.text,
-          dirRes.url.toString(),
-          docsUrl,
-          baseOrigin,
-          frameworkHint ?? 'ReadMe',
-          discoveredSpecs,
-        );
-        if (dirParsed) {
-          return { preview: dirParsed, specUrl: dirRes.url.toString(), probedCount };
+      }),
+    );
+    for (const res of fastResults) {
+      if (!res?.ok || !res.text.trim()) continue;
+      const parsed = tryParseWithHint(res.text, res.url.toString(), docsUrl, baseOrigin, frameworkHint, discoveredSpecs);
+      if (parsed) {
+        return { preview: parsed, specUrl: res.url.toString(), probedCount };
+      }
+    }
+  } else {
+    let wellKnownTries = 0;
+    for (const probeUrl of wellKnown) {
+      if (probedCount >= MAX_TOTAL_FETCHES || wellKnownTries >= wellKnownLimit) break;
+      wellKnownTries++;
+      let res: FetchedResource | null = null;
+      try {
+        res = await fetchOnce(probeUrl, baseOrigin);
+      } catch (err) {
+        if (err instanceof SpecImportError) throw err;
+        continue;
+      }
+      if (!res?.ok || !res.text.trim()) continue;
+
+      const parsed = tryParseWithHint(res.text, res.url.toString(), docsUrl, baseOrigin, frameworkHint, discoveredSpecs);
+      if (parsed) {
+        return { preview: parsed, specUrl: res.url.toString(), probedCount };
+      }
+
+      // Se um caminho bem-conhecido como /openapi retornar índice HTML de specs (ex.: ReadMe), seguir os links same-origin
+      if (res.contentType.includes('html') || /^\s*</.test(res.text)) {
+        const dirLinks = extractOpenApiDirectoryLinks(res.text, res.url, baseOrigin);
+        for (const item of dirLinks) addDiscoveredSpec({ url: item.url.toString(), label: item.label });
+        for (const item of dirLinks.slice(0, 3)) {
+          let dirRes: FetchedResource | null = null;
+          try {
+            dirRes = await fetchOnce(item.url, baseOrigin);
+          } catch (err) {
+            if (err instanceof SpecImportError) throw err;
+            continue;
+          }
+          if (!dirRes?.ok || !dirRes.text.trim()) continue;
+          const dirParsed = tryParseWithHint(
+            dirRes.text,
+            dirRes.url.toString(),
+            docsUrl,
+            baseOrigin,
+            frameworkHint ?? 'ReadMe',
+            discoveredSpecs,
+          );
+          if (dirParsed) {
+            return { preview: dirParsed, specUrl: dirRes.url.toString(), probedCount };
+          }
         }
       }
     }
@@ -866,11 +929,113 @@ export async function discoverApiSpecFromUrl(
     }
   }
 
+  // Passo 5: crawler same-origin limitado em páginas filhas (ex.: Stripe Docs /api -> .md / HTML com curl + Response JSON)
+  if (initialRes?.ok && looksHtml && extractedTree) {
+    const toMdUrl = (u: URL): URL => {
+      const cleanPath = u.pathname.replace(/\/+$/, '');
+      if (!cleanPath || cleanPath.endsWith('.md')) return u;
+      const md = new URL(u.toString());
+      md.pathname = `${cleanPath}.md`;
+      return md;
+    };
+
+    const fetchDocResource = async (target: URL): Promise<FetchedResource | null> => {
+      if (performance.now() - started >= DISCOVERY_TIMEOUT_MS - 1_500 || signal.aborted) return null;
+      probedCount++;
+      try {
+        return await fetchSameOrigin(target, baseOrigin, headers, sensitive, signal);
+      } catch (err) {
+        if (err instanceof NetworkPolicyError) throw err;
+        return null;
+      }
+    };
+
+    const crawledEndpoints: ParsedDocEndpoint[] = [];
+    const seenEndpointKeys = new Set<string>();
+    const addParsedEndpoint = (ep: ParsedDocEndpoint | null) => {
+      if (!ep) return;
+      const key = `${ep.method}:${ep.fullUrl}`;
+      if (seenEndpointKeys.has(key)) return;
+      seenEndpointKeys.add(key);
+      crawledEndpoints.push(ep);
+    };
+
+    if (extractedTree.childPages.length > 0) {
+      const targets = extractedTree.childPages.slice(0, MAX_CRAWL_PAGES);
+
+      // Testa na primeira página filha se o portal serve versão `.md` leve (Stripe, ReadMe, Mintlify, etc.)
+      let useMarkdownSuffix = false;
+      const firstChild = targets[0];
+      const firstMdRes = await fetchDocResource(toMdUrl(firstChild.url));
+      if (firstMdRes?.ok && firstMdRes.text.trim() && !firstMdRes.contentType.includes('html') && !/^\s*<(?:!doctype|html)/i.test(firstMdRes.text)) {
+        useMarkdownSuffix = true;
+        addParsedEndpoint(parseEndpointFromDocContent(firstMdRes.text, firstChild.url.toString(), firstChild.title, firstChild.group));
+      } else {
+        const firstHtmlRes = await fetchDocResource(firstChild.url);
+        if (firstHtmlRes?.ok && firstHtmlRes.text.trim()) {
+          addParsedEndpoint(parseEndpointFromDocContent(firstHtmlRes.text, firstChild.url.toString(), firstChild.title, firstChild.group));
+        }
+      }
+
+      // Busca o restante das páginas filhas em lotes paralelos limitados (concorrência 6)
+      const rest = targets.slice(1);
+      for (let i = 0; i < rest.length; i += CRAWL_CONCURRENCY) {
+        if (performance.now() - started >= DISCOVERY_TIMEOUT_MS - 1_500 || signal.aborted) break;
+        const batch = rest.slice(i, i + CRAWL_CONCURRENCY);
+        const results = await Promise.all(
+          batch.map(async (child) => {
+            const fetchUrl = useMarkdownSuffix ? toMdUrl(child.url) : child.url;
+            const res = await fetchDocResource(fetchUrl);
+            if (!res?.ok || !res.text.trim()) return null;
+            return parseEndpointFromDocContent(res.text, child.url.toString(), child.title, child.group);
+          }),
+        );
+        for (const ep of results) addParsedEndpoint(ep);
+      }
+
+      if (crawledEndpoints.length > 0) {
+        const preview = buildPreviewFromCrawledEndpoints({
+          siteTitle: extractedTree.siteTitle,
+          docsUrl,
+          endpoints: crawledEndpoints,
+          groups: extractedTree.groups,
+          totalChildPages: extractedTree.childPages.length,
+          crawledCount: targets.length,
+          frameworkLabel: useMarkdownSuffix
+            ? 'Documentação Markdown (páginas filhas)'
+            : 'Documentação HTML (páginas filhas)',
+        });
+        return { preview, specUrl: docsUrl, probedCount };
+      }
+    } else {
+      // Usuário colou uma página individual de endpoint (ex.: https://docs.stripe.com/api/customers/create)
+      const pageMdRes = await fetchDocResource(toMdUrl(resolvedBaseUrl));
+      if (pageMdRes?.ok && pageMdRes.text.trim() && !pageMdRes.contentType.includes('html') && !/^\s*<(?:!doctype|html)/i.test(pageMdRes.text)) {
+        addParsedEndpoint(parseEndpointFromDocContent(pageMdRes.text, docsUrl, extractedTree.siteTitle));
+      } else {
+        addParsedEndpoint(parseEndpointFromDocContent(initialRes.text, docsUrl, extractedTree.siteTitle));
+      }
+
+      if (crawledEndpoints.length > 0) {
+        const preview = buildPreviewFromCrawledEndpoints({
+          siteTitle: extractedTree.siteTitle,
+          docsUrl,
+          endpoints: crawledEndpoints,
+          groups: [],
+          totalChildPages: 1,
+          crawledCount: 1,
+          frameworkLabel: 'Documentação de Endpoint (página única)',
+        });
+        return { preview, specUrl: docsUrl, probedCount };
+      }
+    }
+  }
+
   const crossOriginNote = skippedCrossOrigin
     ? ' Um link de especificação em outro domínio foi ignorado por política de mesma origem; cole a URL direta da especificação ou envie o arquivo JSON/YAML.'
     : '';
   throw new SpecImportError(
     'SPEC_DISCOVERY_FAILED',
-    `Não foi possível localizar uma especificação OpenAPI, Swagger, Knuckles Scribe, ReadMe ou Postman válida neste endereço.${crossOriginNote}`,
+    `Não foi possível localizar uma especificação OpenAPI, Swagger, Knuckles Scribe, ReadMe, Postman ou documentação REST estruturada neste endereço.${crossOriginNote}`,
   );
 }

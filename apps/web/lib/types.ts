@@ -120,7 +120,7 @@ export interface ImportedOperationPreview {
 }
 
 export interface ApiImportPreviewResponse {
-  detectedFormat: 'openapi3' | 'swagger2' | 'postman';
+  detectedFormat: 'openapi3' | 'swagger2' | 'postman' | 'docs';
   detectedFramework: string;
   specUrl: string | null;
   discoveredSpecs?: { url: string; label: string }[];

@@ -59,6 +59,7 @@ const SUPPORTED_BADGES = [
   'Stoplight',
   'Mintlify',
   'Postman v2',
+  'Docs HTML / Markdown (Stripe, etc.)',
 ];
 
 const METHODS: (HttpMethod | 'all')[] = ['all', 'GET', 'POST', 'PUT', 'PATCH', 'DELETE'];
@@ -79,6 +80,7 @@ export default function ImportApiPage() {
   const [analyzing, setAnalyzing] = useState(false);
   const [switchingSpecUrl, setSwitchingSpecUrl] = useState<string | null>(null);
   const [portalSpecs, setPortalSpecs] = useState<{ url: string; label: string }[]>([]);
+  const [portalSpecSearch, setPortalSpecSearch] = useState('');
   const [previewError, setPreviewError] = useState<string | null>(null);
 
   // Passo 2: revisão & commit
@@ -597,31 +599,56 @@ export default function ImportApiPage() {
           </div>
 
           {portalSpecs.length > 1 && (
-            <div className="flex flex-wrap items-center gap-2 rounded-[var(--radius-card)] border border-[var(--border)] bg-white px-4 py-3 text-[12.5px]">
-              <span className="font-medium text-[var(--title)]">
-                Este portal publica {portalSpecs.length} especificações OpenAPI:
-              </span>
-              <div className="flex flex-wrap gap-1.5">
-                {portalSpecs.map((spec) => {
-                  const active = preview.specUrl === spec.url;
-                  const loadingThis = switchingSpecUrl === spec.url;
-                  return (
-                    <button
-                      key={spec.url}
-                      type="button"
-                      disabled={Boolean(switchingSpecUrl)}
-                      onClick={() => switchPortalSpec(spec.url)}
-                      className={cn(
-                        'code-block inline-flex h-7 cursor-pointer items-center gap-1.5 rounded-full border px-3 text-[12px] font-medium transition-colors disabled:opacity-60',
-                        active
-                          ? 'border-[var(--accent)] bg-[var(--accent-soft)] text-[var(--accent-strong)]'
-                          : 'border-[var(--border)] bg-white text-[var(--text)] hover:bg-[var(--surface-muted)]',
-                      )}
-                    >
-                      {loadingThis ? 'Carregando…' : spec.label}
-                    </button>
-                  );
-                })}
+            <div className="grid gap-2.5 rounded-[var(--radius-card)] border border-[var(--border)] bg-white px-4 py-3 text-[12.5px]">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <span className="font-medium text-[var(--title)]">
+                  {preview.detectedFormat === 'docs'
+                    ? `Este portal possui ${portalSpecs.length} seções de API — clique em uma seção para importar todos os endpoints dela:`
+                    : `Este portal publica ${portalSpecs.length} especificações OpenAPI:`}
+                </span>
+                {portalSpecs.length > 8 && (
+                  <div className="relative w-full sm:w-64">
+                    <Search
+                      className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-[var(--placeholder)]"
+                      aria-hidden="true"
+                    />
+                    <Input
+                      type="search"
+                      placeholder="Filtrar seções/APIs (ex.: Customers)"
+                      className="h-8 pl-8 text-[12px]"
+                      value={portalSpecSearch}
+                      onChange={(e) => setPortalSpecSearch(e.target.value)}
+                    />
+                  </div>
+                )}
+              </div>
+              <div className="flex max-h-36 flex-wrap gap-1.5 overflow-y-auto">
+                {portalSpecs
+                  .filter(
+                    (spec) =>
+                      !portalSpecSearch.trim() ||
+                      `${spec.label} ${spec.url}`.toLowerCase().includes(portalSpecSearch.trim().toLowerCase()),
+                  )
+                  .map((spec) => {
+                    const active = preview.specUrl === spec.url;
+                    const loadingThis = switchingSpecUrl === spec.url;
+                    return (
+                      <button
+                        key={spec.url}
+                        type="button"
+                        disabled={Boolean(switchingSpecUrl)}
+                        onClick={() => switchPortalSpec(spec.url)}
+                        className={cn(
+                          'code-block inline-flex h-7 cursor-pointer items-center gap-1.5 rounded-full border px-3 text-[12px] font-medium transition-colors disabled:opacity-60',
+                          active
+                            ? 'border-[var(--accent)] bg-[var(--accent-soft)] text-[var(--accent-strong)]'
+                            : 'border-[var(--border)] bg-white text-[var(--text)] hover:bg-[var(--surface-muted)]',
+                        )}
+                      >
+                        {loadingThis ? 'Carregando…' : spec.label}
+                      </button>
+                    );
+                  })}
               </div>
             </div>
           )}
