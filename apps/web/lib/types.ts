@@ -23,13 +23,29 @@ export interface UrlParamMapping {
   description: string;
   required: boolean;
   defaultValue: string;
+  variableName?: string;
 }
+
+export interface StoredValueMetadata {
+  id: string;
+  name: string;
+  kind: 'secret' | 'variable';
+  description: string;
+  allowedOrigins: string[];
+  revision: number;
+  createdAt: string;
+  updatedAt: string;
+  valueSet: boolean;
+  value?: string;
+}
+export interface StoredValueUsage { id: string; slug: string; name: string; method: HttpMethod; enabled: boolean }
 
 export interface RestEndpointHeader {
   name: string;
   value: string | null;
   secret: boolean;
   valueSet: boolean;
+  template?: string;
 }
 
 export interface RestEndpointSummary {
