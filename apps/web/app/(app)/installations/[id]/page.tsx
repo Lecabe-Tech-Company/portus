@@ -4,13 +4,17 @@ import Link from 'next/link';
 import { use, useEffect, useMemo, useState } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
 import {
+  AlertTriangle,
   ArrowUpCircle,
   ExternalLink,
+  KeyRound,
   Link2,
   Link2Off,
   Plus,
   RefreshCw,
   Search,
+  Settings2,
+  ShieldAlert,
   Trash2,
   Webhook,
   Wrench,
@@ -18,6 +22,7 @@ import {
 import { toast } from 'react-toastify';
 import { ConfigFields, HeaderFields, type HeaderRow } from '@/components/config-fields';
 import { ConnectorLogo, ConnectorLogoField } from '@/components/connector-logo';
+import { CopyButton } from '@/components/copy-button';
 import { EmptyState, ErrorState } from '@/components/empty-state';
 import { OAuthClientFields, type OAuthClientValue } from '@/components/oauth-client-fields';
 import { PageHeader } from '@/components/page-header';
@@ -36,6 +41,209 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { api, errorMessage, fieldErrors } from '@/lib/api';
 import { formatDate, relativeTime, useApi } from '@/lib/hooks';
 import type { CallLog, InstallationDetail, RestEndpointSummary, Tool } from '@/lib/types';
+
+const SELECT_CLS =
+  'h-9 w-full rounded-[var(--radius-control)] border border-[var(--border)] bg-[var(--surface)] px-3 text-[13px] text-[var(--title)] outline-none focus-visible:border-[var(--accent)] focus-visible:ring-[3px] focus-visible:ring-[var(--focus-ring)]';
+
+type DiagnosticKind = 'needs_auth' | 'no_dcr' | 'unauthorized' | 'not_found' | 'network' | 'generic';
+
+function classifyError(inst: InstallationDetail): DiagnosticKind | null {
+  if (inst.status === 'ok' || inst.status === 'disabled' || inst.status === 'pending') return null;
+  if (inst.status === 'needs_auth') return 'needs_auth';
+  const raw = inst.lastError ?? '';
+  if (/does not support dynamic client registration|registration_endpoint|não aceita registro/i.test(raw)) {
+    return 'no_dcr';
+  }
+  if (/\b(401|403)\b|unauthorized|forbidden|invalid.*(token|key|api.?key|auth)|missing.*auth/i.test(raw)) {
+    return 'unauthorized';
+  }
+  if (/\b(404|405)\b|not found|method not allowed/i.test(raw)) {
+    return 'not_found';
+  }
+  if (/fetch failed|enotfound|econnrefused|econnreset|etimedout|timeout|aborted|network/i.test(raw)) {
+    return 'network';
+  }
+  return raw ? 'generic' : null;
+}
+
+function ConnectionDiagnosticBanner({
+  inst,
+  busy,
+  onAuthorize,
+  onOpenConfig,
+  onOpenOAuthClient,
+  onSwitchAuth,
+  onRetry,
+}: {
+  inst: InstallationDetail;
+  busy: string | null;
+  onAuthorize: () => void;
+  onOpenConfig: () => void;
+  onOpenOAuthClient: () => void;
+  onSwitchAuth: (mode: 'oauth' | 'headers') => void;
+  onRetry: () => void;
+}) {
+  const kind = classifyError(inst);
+  if (!kind) return null;
+
+  const isCustomRemote = !inst.template && (inst.transport === 'http' || inst.transport === 'sse');
+  const isWarning = kind === 'needs_auth';
+
+  let title = 'Não foi possível conectar';
+  let explanation = 'Confira os dados de conexão na aba Configuração & Auth e tente novamente.';
+  let steps: string[] = [];
+
+  if (kind === 'needs_auth') {
+    title = 'Autorização OAuth necessária';
+    explanation =
+      'Este conector usa OAuth 2.0. Clique em Autorizar agora para entrar na sua conta do provedor e liberar o acesso com segurança.';
+  } else if (kind === 'no_dcr') {
+    title = 'Este provedor exige configuração de cliente OAuth';
+    explanation = inst.oauth?.clientMetadataUrl
+      ? 'O servidor OAuth deste MCP não aceita registro automático de cliente (nem CIMD nem DCR). Para conectar, cadastre um app OAuth no provedor e informe o Client ID abaixo.'
+      : 'O servidor não aceita registro dinâmico (DCR) e o registro automático CIMD exige o Plugway rodando em HTTPS. Em ambiente local, informe um Client ID/Secret manualmente.';
+    steps = [
+      'No painel do provedor, crie um app OAuth (Authorization Code + PKCE) usando a URL de callback abaixo.',
+      'Copie o Client ID (e o Client Secret, se o provedor exigir) e salve em "Usar meu app OAuth".',
+      'Depois clique em Autorizar para concluir a conexão.',
+    ];
+  } else if (kind === 'unauthorized') {
+    if (isCustomRemote && inst.upstreamAuth === 'none') {
+      title = 'Este servidor MCP exige autenticação';
+      explanation =
+        'O servidor recusou a conexão sem credenciais (HTTP 401/403). Escolha abaixo se ele usa login OAuth no navegador ou uma API Key / token via header HTTP.';
+    } else if (inst.upstreamAuth === 'oauth') {
+      title = 'A autorização OAuth expirou ou foi recusada';
+      explanation = 'Refaça a autorização com sua conta do provedor ou revise os escopos / Client ID em Configuração & Auth.';
+    } else {
+      title = 'Credenciais recusadas pelo servidor MCP';
+      explanation =
+        'Verifique se a API Key, o token Bearer ou o nome do header configurado em Configuração & Auth está correto e ativo.';
+    }
+  } else if (kind === 'not_found') {
+    title = 'Endpoint MCP não encontrado ou transporte incompatível';
+    explanation =
+      'O servidor respondeu 404/405. Confira se a URL aponta para o endpoint MCP (geralmente termina em /mcp ou /sse) e tente alternar entre Streamable HTTP e SSE.';
+  } else if (kind === 'network') {
+    title = 'Não foi possível alcançar o servidor MCP';
+    explanation =
+      'A conexão falhou ou expirou (timeout/DNS). Verifique se a URL está acessível publicamente e tente novamente.';
+  }
+
+  return (
+    <div
+      role="alert"
+      className={
+        isWarning
+          ? 'rounded-[var(--radius-control)] border border-[var(--warning-border)] bg-[var(--warning-soft)] px-4 py-3.5 text-[13px] text-[var(--title)]'
+          : 'rounded-[var(--radius-control)] border border-[var(--danger-border)] bg-[var(--danger-soft)] px-4 py-3.5 text-[13px] text-[var(--title)]'
+      }
+    >
+      <div className="flex items-start gap-3">
+        {isWarning ? (
+          <ShieldAlert className="mt-0.5 h-4 w-4 shrink-0 text-[var(--warning)]" aria-hidden="true" />
+        ) : (
+          <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-[var(--danger)]" aria-hidden="true" />
+        )}
+        <div className="min-w-0 flex-1 space-y-2.5">
+          <div>
+            <p className={isWarning ? 'font-semibold text-[var(--title)]' : 'font-semibold text-[var(--danger)]'}>
+              {title}
+            </p>
+            <p className="mt-0.5 text-[12.5px] leading-5 text-[var(--text)]">{explanation}</p>
+          </div>
+
+          {steps.length > 0 && (
+            <ol className="list-decimal space-y-1 pl-4 text-[12.5px] leading-5 text-[var(--text)]">
+              {steps.map((s, idx) => (
+                <li key={idx}>{s}</li>
+              ))}
+            </ol>
+          )}
+
+          {kind === 'no_dcr' && inst.oauth?.callbackUrl && (
+            <div className="max-w-xl">
+              <p className="mb-1 text-[11.5px] font-medium text-[var(--muted)]">URL de callback do Plugway</p>
+              <div className="flex items-center gap-2">
+                <code className="code-block min-w-0 flex-1 truncate rounded-md border border-[var(--border)] bg-[var(--surface)] px-2.5 py-1 text-[12px] text-[var(--title)]">
+                  {inst.oauth.callbackUrl}
+                </code>
+                <CopyButton value={inst.oauth.callbackUrl} />
+              </div>
+            </div>
+          )}
+
+          <div className="flex flex-wrap items-center gap-2 pt-0.5">
+            {(kind === 'needs_auth' || (kind === 'unauthorized' && inst.upstreamAuth === 'oauth')) && inst.oauth && (
+              <Button size="sm" onClick={onAuthorize} loading={busy === 'oauth-start'}>
+                <Link2 className="h-3.5 w-3.5" /> {kind === 'needs_auth' ? 'Autorizar agora' : 'Reautorizar agora'}
+              </Button>
+            )}
+
+            {kind === 'no_dcr' && inst.oauth && (
+              <Button size="sm" onClick={onOpenOAuthClient}>
+                <KeyRound className="h-3.5 w-3.5" /> Informar Client ID / Secret
+              </Button>
+            )}
+
+            {kind === 'unauthorized' && isCustomRemote && inst.upstreamAuth === 'none' && (
+              <>
+                <Button size="sm" onClick={() => onSwitchAuth('oauth')} loading={busy === 'switch-oauth'}>
+                  <Link2 className="h-3.5 w-3.5" /> Ativar OAuth 2.0
+                </Button>
+                <Button
+                  size="sm"
+                  variant="outline"
+                  onClick={() => onSwitchAuth('headers')}
+                  loading={busy === 'switch-headers'}
+                >
+                  <KeyRound className="h-3.5 w-3.5" /> Usar API Key / Header
+                </Button>
+              </>
+            )}
+
+            {kind === 'no_dcr' && isCustomRemote && (
+              <Button
+                size="sm"
+                variant="outline"
+                onClick={() => onSwitchAuth('headers')}
+                loading={busy === 'switch-headers'}
+              >
+                <KeyRound className="h-3.5 w-3.5" /> Trocar para API Key / Header
+              </Button>
+            )}
+
+            {(kind === 'not_found' ||
+              kind === 'network' ||
+              kind === 'generic' ||
+              (kind === 'unauthorized' && inst.upstreamAuth === 'headers')) && (
+              <Button size="sm" variant="outline" onClick={onOpenConfig}>
+                <Settings2 className="h-3.5 w-3.5" /> Abrir Configuração & Auth
+              </Button>
+            )}
+
+            {kind !== 'needs_auth' && (
+              <Button size="sm" variant="ghost" onClick={onRetry} loading={busy === 'refresh'}>
+                <RefreshCw className="h-3.5 w-3.5" /> Tentar novamente
+              </Button>
+            )}
+          </div>
+
+          {inst.lastError && (
+            <details className="pt-0.5 text-[12px] text-[var(--muted)]">
+              <summary className="cursor-pointer select-none font-medium hover:text-[var(--title)]">
+                Ver detalhe técnico do erro
+              </summary>
+              <p className="code-block mt-1.5 whitespace-pre-wrap break-words rounded-[var(--radius-control)] border border-[var(--border)] bg-[var(--surface)]/80 px-2.5 py-2 text-[11.5px] text-[var(--text)]">
+                {inst.lastError}
+              </p>
+            </details>
+          )}
+        </div>
+      </div>
+    </div>
+  );
+}
 
 function ToolRow({ tool }: { tool: Tool }) {
   const props = Object.entries(tool.inputSchema?.properties ?? {});
@@ -85,7 +293,17 @@ function ToolRow({ tool }: { tool: Tool }) {
   );
 }
 
-function OAuthSection({ inst, reload }: { inst: InstallationDetail; reload: () => Promise<void> }) {
+function OAuthSection({
+  inst,
+  reload,
+  editing,
+  onEditingChange,
+}: {
+  inst: InstallationDetail;
+  reload: () => Promise<void>;
+  editing: boolean;
+  onEditingChange: (v: boolean) => void;
+}) {
   const o = inst.oauth!;
   const [client, setClient] = useState<OAuthClientValue>({
     clientId: o.clientId ?? '',
@@ -94,7 +312,6 @@ function OAuthSection({ inst, reload }: { inst: InstallationDetail; reload: () =
   });
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [busy, setBusy] = useState<string | null>(null);
-  const [editing, setEditing] = useState(false);
 
   async function connect() {
     setBusy('connect');
@@ -140,8 +357,8 @@ function OAuthSection({ inst, reload }: { inst: InstallationDetail; reload: () =
           : null,
         oauthScopes: client.scopes.trim(),
       });
-      toast.success('App OAuth salvo. Autorize novamente.');
-      setEditing(false);
+      toast.success('App OAuth salvo. Clique em Autorizar para conectar.');
+      onEditingChange(false);
       await reload();
     } catch (err) {
       setErrors(fieldErrors(err));
@@ -185,7 +402,7 @@ function OAuthSection({ inst, reload }: { inst: InstallationDetail; reload: () =
             templateClient={o.templateClient}
           />
           <div className="flex justify-end gap-2">
-            <Button variant="outline" size="sm" onClick={() => setEditing(false)}>
+            <Button variant="outline" size="sm" onClick={() => onEditingChange(false)}>
               Cancelar
             </Button>
             <Button size="sm" onClick={saveClient} loading={busy === 'save'}>
@@ -202,6 +419,8 @@ function OAuthSection({ inst, reload }: { inst: InstallationDetail; reload: () =
                 <code className="code-block">{o.clientId}</code>
               ) : o.templateClient ? (
                 'app OAuth do Plugway'
+              ) : o.clientMetadataUrl ? (
+                'automático (CIMD / DCR)'
               ) : (
                 'registro dinâmico (DCR)'
               )}
@@ -213,7 +432,7 @@ function OAuthSection({ inst, reload }: { inst: InstallationDetail; reload: () =
               </>
             )}
           </span>
-          <Button variant="ghost" size="sm" onClick={() => setEditing(true)}>
+          <Button variant="ghost" size="sm" onClick={() => onEditingChange(true)}>
             Usar meu app OAuth
           </Button>
         </div>
@@ -224,6 +443,7 @@ function OAuthSection({ inst, reload }: { inst: InstallationDetail; reload: () =
 
 function ConfigSection({ inst, reload }: { inst: InstallationDetail; reload: () => Promise<void> }) {
   const schema = inst.template?.configSchema ?? [];
+  const isCustomRemote = !inst.template && (inst.transport === 'http' || inst.transport === 'sse');
   const initialValues = useMemo(
     () => Object.fromEntries(Object.entries(inst.config.values).map(([k, v]) => [k, v ?? ''])) as Record<string, string>,
     [inst.config.values],
@@ -236,6 +456,8 @@ function ConfigSection({ inst, reload }: { inst: InstallationDetail; reload: () 
   const [slug, setSlug] = useState(inst.slug);
   const [customLogoUrl, setCustomLogoUrl] = useState<string | null>(inst.customLogoUrl ?? null);
   const [url, setUrl] = useState(inst.url ?? '');
+  const [transport, setTransport] = useState<'http' | 'sse'>(inst.transport === 'sse' ? 'sse' : 'http');
+  const [upstreamAuth, setUpstreamAuth] = useState<'none' | 'headers' | 'oauth'>(inst.upstreamAuth);
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [saving, setSaving] = useState(false);
 
@@ -248,8 +470,8 @@ function ConfigSection({ inst, reload }: { inst: InstallationDetail; reload: () 
         name,
         slug,
         logoUrl: customLogoUrl,
-        ...(inst.template ? { values } : { url }),
-        ...(inst.upstreamAuth === 'headers'
+        ...(inst.template ? { values } : { url, ...(isCustomRemote ? { transport, upstreamAuth } : {}) }),
+        ...(upstreamAuth === 'headers'
           ? { headers: headers.filter((h) => h.name.trim()).map(({ name, value }) => ({ name, value })) }
           : {}),
       });
@@ -297,6 +519,33 @@ function ConfigSection({ inst, reload }: { inst: InstallationDetail; reload: () 
           <Input className="code-block" value={url} onChange={(e) => setUrl(e.target.value)} />
         </FormField>
       )}
+      {isCustomRemote && (
+        <div className="grid gap-4 sm:grid-cols-2">
+          <FormField id="transport" label="Transporte">
+            <select
+              id="transport"
+              className={SELECT_CLS}
+              value={transport}
+              onChange={(e) => setTransport(e.target.value as 'http' | 'sse')}
+            >
+              <option value="http">Streamable HTTP (padrão)</option>
+              <option value="sse">SSE (legado)</option>
+            </select>
+          </FormField>
+          <FormField id="upstream-auth" label="Autenticação">
+            <select
+              id="upstream-auth"
+              className={SELECT_CLS}
+              value={upstreamAuth}
+              onChange={(e) => setUpstreamAuth(e.target.value as 'none' | 'headers' | 'oauth')}
+            >
+              <option value="none">Sem autenticação</option>
+              <option value="headers">Headers HTTP (API Key / Bearer)</option>
+              <option value="oauth">OAuth 2.0 (login no provedor)</option>
+            </select>
+          </FormField>
+        </div>
+      )}
       {inst.template && (
         <ConfigFields
           schema={schema}
@@ -306,7 +555,7 @@ function ConfigSection({ inst, reload }: { inst: InstallationDetail; reload: () 
           secretKeysSet={inst.config.secretKeysSet}
         />
       )}
-      {inst.upstreamAuth === 'headers' && (
+      {upstreamAuth === 'headers' && (
         <div className="grid gap-2">
           <p className="text-[13px] font-medium text-[var(--title)]">Headers</p>
           <HeaderFields rows={headers} onChange={setHeaders} />
@@ -418,6 +667,8 @@ export default function InstallationDetailPage({ params }: { params: Promise<{ i
   });
   const [busy, setBusy] = useState<string | null>(null);
   const [q, setQ] = useState('');
+  const [activeTab, setActiveTab] = useState<'tools' | 'config' | 'calls' | null>(null);
+  const [editingOAuth, setEditingOAuth] = useState(false);
 
   useEffect(() => {
     if (search.get('oauth') === 'ok') {
@@ -444,6 +695,39 @@ export default function InstallationDetailPage({ params }: { params: Promise<{ i
     setBusy(null);
   }
 
+  async function startOAuthNow() {
+    setBusy('oauth-start');
+    try {
+      const res = await api.post<{ authorizationUrl?: string }>(`/installations/${id}/oauth/start`);
+      if (res.authorizationUrl) {
+        window.location.href = res.authorizationUrl;
+        return;
+      }
+      toast.success('Conectado.');
+      await reload();
+    } catch (err) {
+      toast.error(errorMessage(err));
+    }
+    setBusy(null);
+  }
+
+  async function switchAuthMode(mode: 'oauth' | 'headers') {
+    setBusy(`switch-${mode}`);
+    try {
+      await api.patch(`/installations/${id}`, { upstreamAuth: mode });
+      toast.success(
+        mode === 'oauth'
+          ? 'Autenticação alterada para OAuth 2.0. Clique em Autorizar para conectar.'
+          : 'Autenticação alterada para Headers HTTP. Informe sua API Key / token abaixo.',
+      );
+      setActiveTab('config');
+      await reload();
+    } catch (err) {
+      toast.error(errorMessage(err));
+    }
+    setBusy(null);
+  }
+
   async function remove() {
     const ok = await confirmAction({
       title: `Remover ${inst?.name}?`,
@@ -465,6 +749,9 @@ export default function InstallationDetailPage({ params }: { params: Promise<{ i
   if (loading || !inst) return <Skeleton className="h-96 w-full" />;
 
   const tools = inst.tools.filter((t) => !q || `${t.name} ${t.description ?? ''}`.toLowerCase().includes(q.toLowerCase()));
+  const defaultTab: 'tools' | 'config' | 'calls' =
+    inst.status === 'needs_auth' || (inst.status === 'error' && inst.tools.length === 0) ? 'config' : 'tools';
+  const currentTab = activeTab ?? defaultTab;
 
   return (
     <>
@@ -503,15 +790,18 @@ export default function InstallationDetailPage({ params }: { params: Promise<{ i
       </PageHeader>
 
       <div className="mb-5 grid gap-3">
-        {inst.lastError && inst.status !== 'ok' && (
-          <div
-            role="alert"
-            className="rounded-[var(--radius-control)] border border-[var(--danger-border)] bg-[var(--danger-soft)] px-4 py-3 text-[13px] text-[var(--danger)]"
-          >
-            <p className="font-medium">{inst.status === 'needs_auth' ? 'Autorização necessária' : 'Não foi possível conectar'}</p>
-            <p className="code-block mt-1 whitespace-pre-wrap break-words text-[12px]">{inst.lastError}</p>
-          </div>
-        )}
+        <ConnectionDiagnosticBanner
+          inst={inst}
+          busy={busy}
+          onAuthorize={startOAuthNow}
+          onOpenConfig={() => setActiveTab('config')}
+          onOpenOAuthClient={() => {
+            setActiveTab('config');
+            setEditingOAuth(true);
+          }}
+          onSwitchAuth={switchAuthMode}
+          onRetry={() => run('refresh')}
+        />
         {inst.status === 'pending' && (
           <div
             role="status"
@@ -534,7 +824,7 @@ export default function InstallationDetailPage({ params }: { params: Promise<{ i
         )}
       </div>
 
-      <Tabs defaultValue={inst.status === 'needs_auth' ? 'config' : 'tools'}>
+      <Tabs value={currentTab} onValueChange={(v) => setActiveTab(v as 'tools' | 'config' | 'calls')}>
         <TabsList className="mb-5">
           <TabsTrigger value="tools">Ferramentas ({inst.tools.length})</TabsTrigger>
           <TabsTrigger value="config">Configuração & Auth</TabsTrigger>
@@ -589,7 +879,14 @@ export default function InstallationDetailPage({ params }: { params: Promise<{ i
         </TabsContent>
 
         <TabsContent value="config" className="space-y-6">
-          {inst.oauth && <OAuthSection inst={inst} reload={reload} />}
+          {inst.oauth && (
+            <OAuthSection
+              inst={inst}
+              reload={reload}
+              editing={editingOAuth}
+              onEditingChange={setEditingOAuth}
+            />
+          )}
           {inst.transport === 'builtin' && <RestEndpointsScopeSection key={inst.updatedAt} inst={inst} reload={reload} />}
           <ConfigSection key={inst.updatedAt} inst={inst} reload={reload} />
           <div className="flex items-center gap-2 border-t border-[var(--border)] pt-4 text-[12px] text-[var(--muted)]">
