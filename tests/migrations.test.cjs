@@ -53,13 +53,20 @@ test('B17/T59 migration of populated legacy schema and repeat deploy', { timeout
     assert.equal(total.outputTokens, 2n);
     copy(policyMigration);
     deploy();
-    assert.equal((await db.restEndpoint.findUniqueOrThrow({ where: { userId_slug: { userId: user.id, slug: 'legacy' } } })).responsePolicy, 'metadata_only');
-    assert.equal((await db.restEndpoint.findUniqueOrThrow({ where: { userId_slug: { userId: user.id, slug: 'legacy' } } })).headers, 'fixture-ciphertext-placeholder');
+    const afterPolicy = await db.restEndpoint.findUniqueOrThrow({
+      where: { userId_slug: { userId: user.id, slug: 'legacy' } },
+      select: { id: true, responsePolicy: true, headers: true },
+    });
+    assert.equal(afterPolicy.responsePolicy, 'metadata_only');
+    assert.equal(afterPolicy.headers, 'fixture-ciphertext-placeholder');
     copy(storedValuesMigration);
     deploy();
     assert.equal(await db.storedValue.count(), 0);
     assert.equal(await db.restEndpointStoredValueRef.count(), 0);
-    const legacy = await db.restEndpoint.findUniqueOrThrow({ where: { userId_slug: { userId: user.id, slug: 'legacy' } } });
+    const legacy = await db.restEndpoint.findUniqueOrThrow({
+      where: { userId_slug: { userId: user.id, slug: 'legacy' } },
+      select: { id: true, responsePolicy: true, headers: true },
+    });
     assert.equal(legacy.headers, 'fixture-ciphertext-placeholder');
     assert.equal(legacy.responsePolicy, 'metadata_only');
     const created = await db.storedValue.create({ data: { userId: user.id, name: 'AFTER_UPGRADE', kind: 'variable', value: 'fixture' } });
