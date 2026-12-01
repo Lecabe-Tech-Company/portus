@@ -1,6 +1,7 @@
 'use client';
 
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useSearchParams } from 'next/navigation';
 import { ScrollText } from 'lucide-react';
 import { EmptyState, ErrorState } from '@/components/empty-state';
 import { PageHeader } from '@/components/page-header';
@@ -27,28 +28,22 @@ function tokens(count: number | null | undefined, bytesCount: number) {
   return count == null ? <span className="text-[var(--muted)]" title="Estimado pelo tamanho">~{nf.format(Math.ceil(bytesCount / 4))}</span> : nf.format(count);
 }
 
-export default function LogsPage() {
+function Logs() {
   const installs = useApi<InstallationSummary[]>('/installations');
   const grants = useApi<Grant[]>('/grants');
-  const [filters, setFilters] = useState({ installationId: '', grantId: '', status: '' });
+  const params = useSearchParams();
+  const filters = useMemo(() => ({
+    installationId: params.get('installationId') ?? '',
+    grantId: params.get('grantId') ?? '',
+    status: params.get('status') ?? '',
+  }), [params]);
   const [items, setItems] = useState<CallLog[] | null>(null);
   const [next, setNext] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [loadingMore, setLoadingMore] = useState(false);
 
   const request = useRef(0);
-  const [ready, setReady] = useState(false);
   const filtered = Boolean(filters.installationId || filters.grantId || filters.status);
-
-  useEffect(() => {
-    const params = new URLSearchParams(window.location.search);
-    setFilters({
-      installationId: params.get('installationId') ?? '',
-      grantId: params.get('grantId') ?? '',
-      status: params.get('status') ?? '',
-    });
-    setReady(true);
-  }, []);
 
   const load = useCallback(async (before?: string) => {
     const current = ++request.current;
@@ -70,13 +65,12 @@ export default function LogsPage() {
   }, [filters]);
 
   useEffect(() => {
-    if (!ready) return;
     setItems(null);
     setNext(null);
     setError(null);
     void load();
     return () => { request.current++; };
-  }, [load, ready]);
+  }, [load]);
 
   function updateFilters(value: typeof filters) {
     const url = new URL(window.location.href);
@@ -84,8 +78,7 @@ export default function LogsPage() {
       if (item) url.searchParams.set(key, item);
       else url.searchParams.delete(key);
     }
-    window.history.replaceState(window.history.state, '', url);
-    setFilters(value);
+    window.history.replaceState(null, '', url);
   }
   const set = (key: keyof typeof filters) => (e: React.ChangeEvent<HTMLSelectElement>) =>
     updateFilters({ ...filters, [key]: e.target.value });
@@ -174,4 +167,8 @@ export default function LogsPage() {
       )}
     </>
   );
+}
+
+export default function LogsPage() {
+  return <Suspense fallback={<Skeleton className="h-72 w-full" />}><Logs /></Suspense>;
 }

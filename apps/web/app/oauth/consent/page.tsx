@@ -1,6 +1,6 @@
 'use client';
 
-import { Suspense, useEffect, useState } from 'react';
+import { Suspense, useEffect, useRef, useState } from 'react';
 import { useSearchParams } from 'next/navigation';
 import { ShieldCheck } from 'lucide-react';
 import { Logo } from '@/components/brand';
@@ -33,6 +33,16 @@ type Request = {
 
 function Consent() {
   const id = useSearchParams().get('req') ?? '';
+  return <ConsentRequest key={id} id={id} />;
+}
+
+function isCurrent(id: string, signal: AbortSignal) {
+  return !signal.aborted && window.location.pathname === '/oauth/consent'
+    && (new URLSearchParams(window.location.search).get('req') ?? '') === id;
+}
+
+function ConsentRequest({ id }: { id: string }) {
+  const lifetime = useRef<AbortController | null>(null);
   const [req, setReq] = useState<Request | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [scope, setScope] = useState<GrantScopeMap>({});
@@ -41,13 +51,17 @@ function Consent() {
   const [busy, setBusy] = useState<'approve' | 'deny' | null>(null);
 
   useEffect(() => {
+    const controller = new AbortController();
+    lifetime.current = controller;
     (async () => {
       const me = await fetchMe();
+      if (!isCurrent(id, controller.signal)) return;
       const here = encodeURIComponent(window.location.pathname + window.location.search);
       if (me.mfaPending) return void (window.location.href = `/mfa?next=${here}`);
       if (!me.user) return void (window.location.href = `/login?next=${here}`);
       try {
         const r = await api.get<Request>(`/oauth/requests/${encodeURIComponent(id)}`);
+        if (!isCurrent(id, controller.signal)) return;
         setReq(r);
         setName(r.clientName);
         const initial: GrantScopeMap = {};
@@ -56,12 +70,16 @@ function Consent() {
         }
         setScope(initial);
       } catch (err) {
+        if (!isCurrent(id, controller.signal)) return;
         setError(err instanceof ApiError && err.status === 404 ? 'Este pedido de autorização expirou. Volte ao seu cliente e conecte de novo.' : errorMessage(err));
       }
     })();
+    return () => controller.abort();
   }, [id]);
 
   async function decide(kind: 'approve' | 'deny') {
+    const signal = lifetime.current?.signal;
+    if (!signal || !isCurrent(id, signal)) return;
     setBusy(kind);
     setError(null);
     try {
@@ -74,8 +92,9 @@ function Consent() {
         `/oauth/requests/${encodeURIComponent(id)}/${kind}`,
         kind === 'approve' ? { installations, name, ...(req?.canGrantAdminTools ? { allowAdminTools } : {}) } : {},
       );
-      window.location.href = res.redirectUrl;
+      if (isCurrent(id, signal)) window.location.href = res.redirectUrl;
     } catch (err) {
+      if (!isCurrent(id, signal)) return;
       setError(errorMessage(err));
       setBusy(null);
     }

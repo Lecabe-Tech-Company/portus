@@ -40,10 +40,6 @@
     order: -2;
   }
 
-  .list td:last-child:has(a) {
-    order: -1;
-  }
-
   .list td :global(.truncate) {
     white-space: normal;
     overflow-wrap: anywhere;

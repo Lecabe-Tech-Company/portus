@@ -85,7 +85,7 @@ export function InstallationMockup() {
         </div>
         <Pill tone="ok">Saudável</Pill>
       </div>
-      <div className="grid gap-4 px-5 py-4">
+      <div className="grid grid-cols-1 gap-4 px-5 py-4">
         <div className="flex items-center justify-between text-[12px]">
           <span className="text-[var(--muted)]">Tools descobertas</span>
           <span className="font-semibold text-[var(--title)]">26</span>
@@ -94,8 +94,8 @@ export function InstallationMockup() {
           ['GITHUB_PERSONAL_ACCESS_TOKEN', '••••••••••••••••ab3f'],
           ['GITHUB_HOST', 'github.com'],
         ].map(([k, v], i) => (
-          <div key={k} className="grid gap-1.5">
-            <span className="flex items-center gap-1.5 text-[11.5px] font-medium text-[var(--title)]">
+          <div key={k} className="grid min-w-0 grid-cols-1 gap-1.5">
+            <span className="flex flex-wrap items-center gap-1.5 text-[11.5px] font-medium text-[var(--title)]">
               {k}
               {i === 0 && <Pill tone="warn">Obrigatório</Pill>}
             </span>

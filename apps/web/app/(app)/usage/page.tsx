@@ -11,7 +11,7 @@ export default function UsagePage() {
   const [days, setDays] = useState<number>(7);
   return (
     <>
-      <PageHeader title="Uso" description="Consulte o volume e os erros das chamadas nos últimos 30 dias.">
+      <PageHeader title="Uso" description="Consulte o volume e os erros das chamadas no período selecionado.">
         <div role="group" aria-label="Período" className="inline-flex rounded-[var(--radius-control)] border border-[var(--border)] p-0.5">
           {RANGES.map((d) => (
             <button
