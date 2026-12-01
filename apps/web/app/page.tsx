@@ -52,9 +52,9 @@ const FAQ = [
   ['O que são as duas tools?', 'list_mcp_tools mostra os MCPs e tools liberados para a credencial, com busca e detalhe sob demanda. call_mcp_tool executa qualquer uma delas. O agente descobre o que precisa na hora, sem carregar centenas de schemas no contexto.'],
   ['Que tipos de MCP posso instalar?', 'Pacotes npm (npx) e PyPI (uvx) do catálogo, inclusive os publicados a partir de repositórios do GitHub, e MCPs remotos por HTTP ou SSE com headers ou OAuth.'],
   ['Como funciona o OAuth de MCPs de terceiros?', 'O Plugway é o cliente OAuth: descobre o servidor de autorização, registra o client (DCR) ou usa o client do seu app, faz o fluxo com PKCE e guarda os tokens cifrados, renovando sozinho. Você só clica em Autorizar.'],
-  ['Meus segredos ficam seguros?', 'Tokens, headers e variáveis são cifrados com AES-256-GCM e nunca voltam para a interface. Pacotes rodam isolados em nsjail, sem acesso à rede interna.'],
+  ['Meus segredos ficam seguros?', 'O token de acesso é exibido uma vez na criação. Os campos secretos de uma instalação ficam mascarados depois de salvos. Pacotes rodam isolados em nsjail, sem acesso à rede interna.'],
   ['Quais clientes funcionam?', 'Qualquer cliente MCP com Streamable HTTP: Claude Code, Claude, Cursor, VS Code, Codex e outros. Para clientes só-stdio, use a ponte mcp-remote.'],
-  ['Vocês guardam o conteúdo das chamadas?', 'Não. Registramos só metadados (tool, status, duração, tamanho) por 30 dias, para o painel de observabilidade.'],
+  ['Vocês guardam o conteúdo das chamadas?', 'O histórico mantém por 30 dias o nome da ferramenta, status, duração, volume e mensagens de erro. Os corpos completos das chamadas ficam fora do histórico.'],
 ];
 
 export default function Landing() {
@@ -137,7 +137,7 @@ export default function Landing() {
         id="credenciais"
         eyebrow="Credenciais"
         title="Cada agente vê só o que precisa."
-        sub="Crie quantos tokens quiser, cada um com o seu conjunto de MCPs. Ou conecte pelo OAuth e escolha os MCPs na tela de consentimento."
+        sub="Crie tokens de acesso, cada um com o seu conjunto de MCPs. Ou conecte pelo OAuth e escolha os MCPs na tela de consentimento."
         bullets={['Tokens plw_ exibidos uma única vez', 'OAuth 2.1 com PKCE para Claude e outros clientes', 'Revogue ou mude o escopo a qualquer momento']}
         reverse
       >
@@ -148,7 +148,7 @@ export default function Landing() {
         eyebrow="OAuth de terceiros"
         title="Autorize MCPs com OAuth sem expor nada."
         sub="Linear, Notion, Sentry e outros MCPs remotos pedem OAuth. O Plugway faz o fluxo inteiro por você e guarda os tokens cifrados."
-        bullets={['Registro dinâmico (DCR) ou o client do seu próprio app OAuth', 'state assinado e vinculado à sua sessão', 'Renovação automática e botão de desconectar']}
+        bullets={['Registro dinâmico (DCR) ou o client do seu próprio app OAuth', 'Autorização vinculada à conta e à instalação', 'Renovação automática e botão de desconectar']}
       >
         <OAuthMockup />
       </Section>
@@ -158,7 +158,7 @@ export default function Landing() {
         eyebrow="Observabilidade"
         title="Saiba o que seus agentes fazem."
         sub="Compare o volume de chamadas, encontre as ferramentas com mais erros e abra os detalhes de uma execução. O histórico guarda metadados por 30 dias."
-        bullets={['Taxa de erro, p50 e p95 por período', 'Ranking de tools e MCPs mais usados', 'Retenção de 30 dias, só metadados']}
+        bullets={['Taxa de erro, p50 e p95 por período', 'Ranking de tools e MCPs mais usados', 'Histórico e mensagens de erro por 30 dias']}
         reverse
       >
         <ObservabilityMockup />

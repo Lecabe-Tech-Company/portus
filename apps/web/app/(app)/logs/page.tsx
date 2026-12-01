@@ -17,8 +17,6 @@ import type { CallLog, Grant, InstallationSummary } from '@/lib/types';
 
 type Page = { items: CallLog[]; nextBefore: string | null };
 
-const selectCls = 'h-8 rounded-[var(--radius-control)] border border-[var(--border)] bg-[var(--surface)] px-2.5 text-[13px] text-[var(--title)]';
-
 function bytes(n: number) {
   return n < 1024 ? `${n} B` : n < 1048576 ? `${(n / 1024).toFixed(1)} KB` : `${(n / 1048576).toFixed(1)} MB`;
 }
@@ -96,15 +94,15 @@ function Logs() {
     <>
       <PageHeader title="Chamadas" description="Cada call_mcp_tool feita pelos seus agentes. Metadados disponíveis por 30 dias." />
       <div className="mb-4 flex flex-wrap gap-2">
-        <SearchSelect aria-label="MCP" className={selectCls} value={filters.installationId} onValueChange={set('installationId')}>
+        <SearchSelect aria-label="MCP" className="w-full sm:w-48" value={filters.installationId} onValueChange={set('installationId')}>
           <option value="">Todos os MCPs</option>
           {installs.data?.map((i) => <option key={i.id} value={i.id}>{i.name}</option>)}
         </SearchSelect>
-        <SearchSelect aria-label="Credencial" className={selectCls} value={filters.grantId} onValueChange={set('grantId')}>
+        <SearchSelect aria-label="Credencial" className="w-full sm:w-48" value={filters.grantId} onValueChange={set('grantId')}>
           <option value="">Todas as credenciais</option>
           {grants.data?.map((g) => <option key={g.id} value={g.id}>{g.name}</option>)}
         </SearchSelect>
-        <SearchSelect aria-label="Status" className={selectCls} value={filters.status} onValueChange={set('status')}>
+        <SearchSelect aria-label="Status" className="w-full sm:w-48" value={filters.status} onValueChange={set('status')}>
           <option value="">Todos os status</option>
           <option value="ok">OK</option>
           <option value="tool_error">Erro da tool</option>

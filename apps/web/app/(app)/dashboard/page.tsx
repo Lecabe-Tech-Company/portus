@@ -1,5 +1,7 @@
 'use client';
 
+import { DailyCallsChart } from '@/components/daily-chart';
+
 import Link from 'next/link';
 import { useMemo, useState } from 'react';
 import { Check, ShieldAlert, X } from 'lucide-react';
@@ -46,76 +48,6 @@ const selectCls =
 
 function isoDaysAgo(daysAgo: number) {
   return new Date(Date.now() - daysAgo * 86400_000).toISOString().slice(0, 10);
-}
-
-function DailyCallsChart({ data }: { data: DashboardUsage['byDay'] }) {
-  const max = Math.max(1, ...data.map((d) => d.calls));
-  const fmt = new Intl.DateTimeFormat('pt-BR', { day: '2-digit', month: '2-digit', timeZone: 'UTC' });
-
-  if (!data.length || data.every((d) => d.calls === 0)) {
-    return (
-      <div className="flex h-48 items-center justify-center text-[13px] text-[var(--muted)]">
-        Nenhuma chamada registrada neste período.
-      </div>
-    );
-  }
-
-  return (
-    <div className="pt-4">
-      <div
-        className="flex h-44 items-end gap-1.5"
-        role="img"
-        aria-label={`Chamadas por dia: ${data.map((d) => `${d.day} ${d.calls}`).join(', ')}`}
-      >
-        {data.map((d) => {
-          const ok = Math.max(0, d.calls - d.errors);
-          const okPct = (ok / max) * 100;
-          const errPct = (d.errors / max) * 100;
-          return (
-            <div
-              key={d.day}
-              className="group flex h-full flex-1 flex-col justify-end"
-              title={`${fmt.format(new Date(d.day))}: ${nf.format(d.calls)} chamadas (${nf.format(d.errors)} com erro)`}
-            >
-              {d.calls > 0 ? (
-                <div className="flex h-full flex-col justify-end">
-                  {d.errors > 0 && (
-                    <span
-                      className="w-full rounded-t-[3px] bg-[var(--terracotta)] transition-opacity group-hover:opacity-80"
-                      style={{ height: `${Math.max(errPct, 3)}%` }}
-                    />
-                  )}
-                  {ok > 0 && (
-                    <span
-                      className={cn(
-                        'w-full bg-[var(--chart-1)] transition-opacity group-hover:opacity-80',
-                        d.errors === 0 && 'rounded-t-[3px]',
-                      )}
-                      style={{ height: `${Math.max(okPct, 3)}%` }}
-                    />
-                  )}
-                </div>
-              ) : (
-                <span className="h-[2px] w-full bg-[var(--border)]" />
-              )}
-            </div>
-          );
-        })}
-      </div>
-      <div className="mt-2.5 flex items-center justify-between text-[11.5px] text-[var(--muted)]">
-        <span>{data[0] && fmt.format(new Date(data[0].day))}</span>
-        <span className="flex items-center gap-3">
-          <span className="inline-flex items-center gap-1.5">
-            <i className="size-2 rounded-sm bg-[var(--chart-1)]" aria-hidden="true" /> OK
-          </span>
-          <span className="inline-flex items-center gap-1.5">
-            <i className="size-2 rounded-sm bg-[var(--terracotta)]" aria-hidden="true" /> Erro
-          </span>
-        </span>
-        <span>{data.at(-1) && fmt.format(new Date(data.at(-1)!.day))}</span>
-      </div>
-    </div>
-  );
 }
 
 function CallsByGrantChart({
@@ -338,7 +270,7 @@ export default function DashboardPage() {
 
         <SearchSelect
           aria-label="Filtrar por conector"
-          className={selectCls}
+          className="w-full sm:w-48"
           value={installationId}
           onValueChange={setInstallationId}
         >
@@ -352,7 +284,7 @@ export default function DashboardPage() {
 
         <SearchSelect
           aria-label="Filtrar por credencial"
-          className={selectCls}
+          className="w-full sm:w-48"
           value={grantId}
           onValueChange={setGrantId}
         >

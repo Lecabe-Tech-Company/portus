@@ -10,7 +10,7 @@ parser.add_argument("--channel", default="msedge")
 args = parser.parse_args()
 metric = dict(calls=12, errors=2, inTokens=24, outTokens=48, totalTokens=72, avgIn=2, avgOut=4,
               avgTotal=6, p95Out=5, maxOut=8, avgMs=19)
-days = [dict(day="2026-12-01", **metric)]
+days = [dict(day=day, **metric) for day in ["2026-11-30", "2026-12-01"]]
 mcps = [dict(mcp=f"conector-{i}", **metric) for i in range(14)]
 tools = [dict(tool=f"ferramenta-{i}", discovery=False, **row) for i, row in enumerate(mcps)]
 grants = [dict(id="g", name="Equipe")]
@@ -47,7 +47,7 @@ with sync_playwright() as p:
         errors = []
         page.on("pageerror", lambda exc: errors.append(str(exc)))
         for path in ["/dashboard", "/usage", "/tokens", "/logs"]:
-            page.goto(args.origin + path)
+            page.goto(args.origin + path, wait_until="domcontentloaded")
             expect(page.get_by_role("heading", level=1)).to_be_visible()
             if path == "/dashboard":
                 group = page.get_by_role("group", name="Plataformas suportadas")
@@ -66,6 +66,9 @@ with sync_playwright() as p:
                 page.get_by_role("button", name="Próxima página").click()
                 expect(page.get_by_text("conector-6", exact=True)).to_be_visible()
             elif path == "/tokens":
+                day = page.get_by_role("slider", name="Inspecionar dia do gráfico")
+                day.press("End")
+                expect(day).to_have_attribute("aria-valuetext", "01/12")
                 expect(page.locator("tbody tr")).to_have_count(6)
                 page.get_by_role("tab", name="Por ferramenta").click()
                 page.get_by_role("searchbox").fill("ferramenta-13")

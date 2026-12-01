@@ -103,7 +103,7 @@ export function InstallationMockup() {
           </div>
         ))}
         <div className="flex gap-2 pt-1">
-          <span className="inline-flex h-8 items-center rounded-md bg-[var(--accent)] px-3 text-[12px] font-medium text-white">Salvar</span>
+          <span className="inline-flex h-8 items-center rounded-md bg-[var(--accent)] px-3 text-[12px] font-medium text-[var(--on-accent)]">Salvar</span>
           <span className="inline-flex h-8 items-center rounded-md border border-[var(--border)] px-3 text-[12px] font-medium text-[var(--title)]">
             Ver logs
           </span>
@@ -228,7 +228,7 @@ export function SandboxMockup() {
       {[
         [ShieldCheck, 'Sandbox nsjail', 'Cada MCP de pacote roda isolado, com uid próprio, FS somente leitura e limites de memória, PIDs e CPU.'],
         [Lock, 'Rede bloqueada para dentro', 'Os processos só saem para a internet pública. Rede interna, metadata de nuvem e o próprio Plugway ficam fora.'],
-        [KeyRound, 'Segredos cifrados', 'Tokens, headers e variáveis ficam cifrados com AES-256-GCM e nunca voltam para a tela.'],
+        [KeyRound, 'Segredos cifrados', 'As credenciais de integração ficam cifradas com AES-256-GCM.'],
         [Package, 'Versões fixadas e revisadas', 'Todo pacote do catálogo tem versão exata e passa por aprovação antes de rodar.'],
       ].map(([Icon, t, d]) => {
         const I = Icon as typeof ShieldCheck;

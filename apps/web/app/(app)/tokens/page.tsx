@@ -1,5 +1,7 @@
 'use client';
 
+import { DailyChart } from '@/components/daily-chart';
+
 import { useMemo, useState } from 'react';
 import { ArrowDown, Search } from 'lucide-react';
 import { ErrorState } from '@/components/empty-state';
@@ -54,44 +56,6 @@ const COLUMNS: { key: SortKey; label: string; title: string }[] = [
   { key: 'p95Out', label: 'p95 saída', title: '95% das respostas ficam abaixo disso' },
   { key: 'totalTokens', label: 'Total', title: 'Soma de entrada + saída no período' },
 ];
-
-function DayBars({ data }: { data: TokenStats['byDay'] }) {
-  const max = Math.max(1, ...data.map((d) => d.inTokens + d.outTokens));
-  const fmt = new Intl.DateTimeFormat('pt-BR', { day: '2-digit', month: '2-digit', timeZone: 'UTC' });
-  return (
-    <div className="px-5 pb-4 pt-5">
-      <div className="flex h-40 items-end gap-1" role="img" aria-label={`Tokens por dia: ${data.map((d) => `${d.day} ${d.inTokens + d.outTokens}`).join(', ')}`}>
-        {data.map((d) => {
-          const total = d.inTokens + d.outTokens;
-          return (
-            <div
-              key={d.day}
-              className="group flex h-full flex-1 flex-col justify-end"
-              title={`${fmt.format(new Date(d.day))}: ${nf.format(d.inTokens)} entrada · ${nf.format(d.outTokens)} saída · ${nf.format(d.calls)} chamadas${d.calls ? ` · média ${nf.format(Math.round(total / d.calls))}/chamada` : ''}`}
-            >
-              {total > 0 ? (
-                <>
-                  <span className="w-full rounded-t-sm bg-[var(--accent)] group-hover:opacity-80" style={{ height: `${Math.max((d.outTokens / max) * 100, 1)}%` }} />
-                  <span className="w-full bg-[var(--accent-soft)] group-hover:opacity-80" style={{ height: `${(d.inTokens / max) * 100}%` }} />
-                </>
-              ) : (
-                <span className="h-px w-full bg-[var(--border)]" />
-              )}
-            </div>
-          );
-        })}
-      </div>
-      <div className="mt-2 flex justify-between text-[11px] text-[var(--placeholder)]">
-        <span>{data[0] && fmt.format(new Date(data[0].day))}</span>
-        <span className="flex items-center gap-3">
-          <span className="flex items-center gap-1"><i className="h-2 w-2 rounded-sm bg-[var(--accent-soft)]" aria-hidden="true" /> Entrada</span>
-          <span className="flex items-center gap-1"><i className="h-2 w-2 rounded-sm bg-[var(--accent)]" aria-hidden="true" /> Saída</span>
-        </span>
-        <span>{data.at(-1) && fmt.format(new Date(data.at(-1)!.day))}</span>
-      </div>
-    </div>
-  );
-}
 
 function MetricTable<T extends Metrics>({ rows, label, sort, onSort, empty }: {
   rows: T[];
@@ -210,8 +174,8 @@ export default function TokensPage() {
           )}
 
           <Panel>
-            <PanelHead title="Tokens por dia" description="Passe o mouse para ver entrada, saída e média por chamada." />
-            <DayBars data={data.byDay} />
+            <PanelHead title="Tokens por dia" description="Selecione um dia para comparar entrada, saída e média por chamada." />
+            <DailyChart tokens data={data.byDay.map((row) => ({ ...row, first: row.inTokens, second: row.outTokens }))} />
           </Panel>
 
           <Tabs defaultValue="connectors" className="min-w-0">

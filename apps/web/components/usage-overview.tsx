@@ -1,5 +1,7 @@
 'use client';
 
+import { DailyCallsChart } from '@/components/daily-chart';
+
 import Link from 'next/link';
 import { PagedRows } from '@/components/paged-rows';
 import { Tabs, TabsList, TabsTrigger, TabsContent } from '@/components/ui/tabs';
@@ -16,36 +18,6 @@ const pf = new Intl.NumberFormat('pt-BR', { style: 'percent', maximumFractionDig
 
 function ms(v: number) {
   return v >= 1000 ? `${(v / 1000).toLocaleString('pt-BR', { maximumFractionDigits: 1 })} s` : `${nf.format(v)} ms`;
-}
-
-function Bars({ data }: { data: Usage['byDay'] }) {
-  const max = Math.max(1, ...data.map((d) => d.calls));
-  const fmt = new Intl.DateTimeFormat('pt-BR', { day: '2-digit', month: '2-digit', timeZone: 'UTC' });
-  return (
-    <div className="px-5 pb-4 pt-5">
-      <div className="flex h-36 items-end gap-1" role="img" aria-label={`Chamadas por dia: ${data.map((d) => `${d.day} ${d.calls}`).join(', ')}`}>
-        {data.map((d) => {
-          const okH = ((d.calls - d.errors) / max) * 100;
-          const errH = (d.errors / max) * 100;
-          return (
-            <div key={d.day} className="group relative flex h-full flex-1 flex-col justify-end" title={`${fmt.format(new Date(d.day))}: ${d.calls} chamadas, ${d.errors} erros`}>
-              {d.errors > 0 && <span className="w-full rounded-t-sm bg-[var(--danger)]" style={{ height: `${errH}%` }} />}
-              <span className={cn('w-full bg-[var(--accent)] transition-opacity group-hover:opacity-80', d.errors ? '' : 'rounded-t-sm')} style={{ height: `${okH}%` }} />
-              {!d.calls && <span className="h-px w-full bg-[var(--border)]" />}
-            </div>
-          );
-        })}
-      </div>
-      <div className="mt-2 flex justify-between text-[11px] text-[var(--placeholder)]">
-        <span>{data[0] && fmt.format(new Date(data[0].day))}</span>
-        <span className="flex items-center gap-3">
-          <span className="flex items-center gap-1"><i className="h-2 w-2 rounded-sm bg-[var(--accent)]" aria-hidden="true" /> OK</span>
-          <span className="flex items-center gap-1"><i className="h-2 w-2 rounded-sm bg-[var(--danger)]" aria-hidden="true" /> Erros</span>
-        </span>
-        <span>{data.at(-1) && fmt.format(new Date(data.at(-1)!.day))}</span>
-      </div>
-    </div>
-  );
 }
 
 export function UsageOverview({ days, compact }: { days: number; compact?: boolean }) {
@@ -69,7 +41,7 @@ export function UsageOverview({ days, compact }: { days: number; compact?: boole
       <div className={cn("grid items-start gap-4", !compact && "lg:grid-cols-2")}>
       <Panel>
         <PanelHead title="Chamadas por dia"><Link href="/logs" className="text-sm text-[var(--accent)] hover:underline">Abrir histórico</Link></PanelHead>
-        <Bars data={data.byDay} />
+        <DailyCallsChart data={data.byDay} />
       </Panel>
 
       {!compact && (
