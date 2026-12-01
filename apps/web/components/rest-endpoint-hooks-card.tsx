@@ -1,5 +1,7 @@
 'use client';
 
+import { SearchSelect } from '@/components/ui/search-select';
+
 import { useState } from 'react';
 import {
   ArrowDown,
@@ -192,11 +194,11 @@ function HookStepEditor({
           </div>
         </div>
 
-        <select
+        <SearchSelect
           aria-label="Endpoint auxiliar"
           className={SELECT_CLS}
           value={step.endpointId}
-          onChange={(e) => onChange({ ...step, endpointId: e.target.value })}
+          onValueChange={(nextValue) => onChange({ ...step, endpointId: nextValue })}
         >
           <option value="">Selecione um endpoint…</option>
           {candidates.map((ep) => (
@@ -204,7 +206,7 @@ function HookStepEditor({
               [{ep.method}] {ep.name} {ep.service?.name ? `· ${ep.service.name}` : ''} ({ep.slug})
             </option>
           ))}
-        </select>
+        </SearchSelect>
 
         <Input
           aria-label="Rótulo da etapa"
@@ -213,15 +215,15 @@ function HookStepEditor({
           onChange={(e) => onChange({ ...step, label: e.target.value })}
         />
 
-        <select
+        <SearchSelect
           aria-label="Comportamento em erro"
           className={SELECT_CLS}
           value={step.onError}
-          onChange={(e) => onChange({ ...step, onError: e.target.value as 'abort' | 'continue' })}
+          onValueChange={(nextValue) => onChange({ ...step, onError: nextValue as 'abort' | 'continue' })}
         >
           <option value="abort">Se falhar: abortar</option>
           <option value="continue">Se falhar: continuar</option>
-        </select>
+        </SearchSelect>
 
         <div className="flex items-center justify-end gap-1">
           <Button
@@ -390,19 +392,19 @@ function HookStepEditor({
                         onChange={(e) => updateExtract(i, { fromPath: e.target.value })}
                       />
                       <ArrowRight className="hidden h-3.5 w-3.5 text-[var(--muted)] lg:block" aria-hidden="true" />
-                      <select
+                      <SearchSelect
                         aria-label="Destino na chamada principal"
                         className={SELECT_CLS}
                         value={ext.target}
-                        onChange={(e) =>
-                          updateExtract(i, { target: e.target.value as EndpointHookExtract['target'] })
+                        onValueChange={(nextValue) =>
+                          updateExtract(i, { target: nextValue as EndpointHookExtract['target'] })
                         }
                       >
                         <option value="header">Header</option>
                         <option value="query">Query</option>
                         <option value="path">Path</option>
                         <option value="body">Body</option>
-                      </select>
+                      </SearchSelect>
                       <Input
                         aria-label="Nome no destino"
                         className="code-block"

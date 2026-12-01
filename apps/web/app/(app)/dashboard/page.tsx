@@ -4,6 +4,7 @@ import Link from 'next/link';
 import { useMemo, useState } from 'react';
 import { Check, ShieldAlert, X } from 'lucide-react';
 import { ErrorState } from '@/components/empty-state';
+import { SearchSelect } from '@/components/ui/search-select';
 import { PageHeader } from '@/components/page-header';
 import { PlatformConnect } from '@/components/platform-connect';
 import { Button } from '@/components/ui/button';
@@ -335,11 +336,11 @@ export default function DashboardPage() {
           </div>
         )}
 
-        <select
+        <SearchSelect
           aria-label="Filtrar por conector"
           className={selectCls}
           value={installationId}
-          onChange={(e) => setInstallationId(e.target.value)}
+          onValueChange={setInstallationId}
         >
           <option value="">Todos os conectores</option>
           {(installs.data ?? []).map((i) => (
@@ -347,13 +348,13 @@ export default function DashboardPage() {
               {i.name}
             </option>
           ))}
-        </select>
+        </SearchSelect>
 
-        <select
+        <SearchSelect
           aria-label="Filtrar por credencial"
           className={selectCls}
           value={grantId}
-          onChange={(e) => setGrantId(e.target.value)}
+          onValueChange={setGrantId}
         >
           <option value="">Todas as credenciais</option>
           {(grants.data ?? []).map((g) => (
@@ -362,7 +363,7 @@ export default function DashboardPage() {
               {g.revokedAt ? ' (revogada)' : ''}
             </option>
           ))}
-        </select>
+        </SearchSelect>
 
         {hasFilters && (
           <Button variant="ghost" size="sm" onClick={clearFilters}>
@@ -457,7 +458,7 @@ export default function DashboardPage() {
             Escolha a plataforma para abrir o instalador direto ou copiar a configuração pronta.
           </p>
         </div>
-        <PlatformConnect />
+        <PlatformConnect popover />
       </section>
     </>
   );

@@ -3,8 +3,12 @@
 import { useMemo, useState } from 'react';
 import { ArrowDown, Search } from 'lucide-react';
 import { ErrorState } from '@/components/empty-state';
+import { SearchSelect } from '@/components/ui/search-select';
 import { PageHeader } from '@/components/page-header';
-import { Panel, PanelHead, Stat } from '@/components/panel';
+import { PagedRows } from '@/components/paged-rows';
+import { Tabs, TabsList, TabsTrigger, TabsContent } from '@/components/ui/tabs';
+import { KpiStrip } from '@/components/ui/kpi-strip';
+import { Panel, PanelHead } from '@/components/panel';
 import { Input } from '@/components/ui/input';
 import { Skeleton } from '@/components/ui/skeleton';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
@@ -100,7 +104,7 @@ function MetricTable<T extends Metrics>({ rows, label, sort, onSort, empty }: {
   const max = Math.max(1, ...rows.map((r) => r[sort]));
   if (!rows.length) return <p className="px-5 py-8 text-center text-[13px] text-[var(--muted)]">{empty}</p>;
   return (
-    <div className="overflow-x-auto">
+    <PagedRows key={sort} rows={sorted}>{(visible) => (
       <Table>
         <TableHeader>
           <TableRow>
@@ -121,7 +125,7 @@ function MetricTable<T extends Metrics>({ rows, label, sort, onSort, empty }: {
           </TableRow>
         </TableHeader>
         <TableBody>
-          {sorted.map((r, i) => (
+          {visible.map((r, i) => (
             <TableRow key={i}>
               <TableCell className="min-w-48">
                 {label(r)}
@@ -139,7 +143,7 @@ function MetricTable<T extends Metrics>({ rows, label, sort, onSort, empty }: {
           ))}
         </TableBody>
       </Table>
-    </div>
+    )}</PagedRows>
   );
 }
 
@@ -160,17 +164,17 @@ export default function TokensPage() {
   return (
     <>
       <PageHeader title="Tokens" description="Compare os tokens enviados e recebidos por conector e ferramenta.">
-        <select
+        <SearchSelect
           aria-label="Filtrar por MCP"
           className="h-8 rounded-[var(--radius-control)] border border-[var(--border)] bg-[var(--surface)] px-2.5 text-[13px] text-[var(--title)]"
           value={mcp}
-          onChange={(e) => setMcp(e.target.value)}
+          onValueChange={setMcp}
         >
           <option value="">Todos os MCPs</option>
           {(data?.mcps ?? (mcp ? [mcp] : [])).map((m) => (
             <option key={m} value={m}>{mcpLabel(m)}</option>
           ))}
-        </select>
+        </SearchSelect>
         <div role="group" aria-label="Período" className="inline-flex rounded-[var(--radius-control)] border border-[var(--border)] p-0.5">
           {RANGES.map((d) => (
             <button
@@ -192,27 +196,13 @@ export default function TokensPage() {
       {error && <ErrorState message={error} onRetry={reload} />}
       {loading && !data && <Skeleton className="h-96 w-full" />}
       {data && t && (
-        <div className="grid gap-5">
-          <Panel>
-            <div className="grid grid-cols-2 divide-[var(--border)] md:grid-cols-4 md:divide-x [&>*:nth-child(-n+2)]:border-b md:[&>*:nth-child(-n+2)]:border-b-0">
-              <Stat
-                label="Média por chamada"
-                value={nf.format(t.avgTotal)}
-                hint={`${nf.format(t.avgIn)} entrada · ${nf.format(t.avgOut)} saída`}
-              />
-              <Stat label={`Total (${days === 1 ? '24 h' : `${days} dias`})`} value={cf.format(t.totalTokens)} hint={`${nf.format(t.calls)} chamadas`} />
-              <Stat
-                label="Descoberta (list_mcp_tools)"
-                value={nf.format(data.discovery.avgOut)}
-                hint={`média de saída · ${nf.format(data.discovery.calls)} chamadas`}
-              />
-              <Stat
-                label="Execução (call_mcp_tool)"
-                value={nf.format(data.execution.avgOut)}
-                hint={`média de saída · p95 ${nf.format(data.execution.p95Out)}`}
-              />
-            </div>
-          </Panel>
+        <div className="grid grid-cols-[minmax(0,1fr)] gap-5">
+          <KpiStrip items={[
+            { label: "Média por chamada", value: nf.format(t.avgTotal), hint: nf.format(t.avgIn) + " entrada · " + nf.format(t.avgOut) + " saída" },
+            { label: "Tokens no período", value: cf.format(t.totalTokens), hint: nf.format(t.calls) + " chamadas" },
+            { label: "Saída por descoberta", value: nf.format(data.discovery.avgOut), hint: nf.format(data.discovery.calls) + " chamadas de list_mcp_tools" },
+            { label: "Saída por execução", value: nf.format(data.execution.avgOut), hint: "p95 de call_mcp_tool · " + nf.format(data.execution.p95Out) },
+          ]} />
           {t.estimatedShare > 0 && (
             <p className="-mt-2 text-[12px] text-[var(--muted)]">
               {pf.format(t.estimatedShare)} das chamadas são anteriores à contagem de tokens e entram estimadas pelo tamanho (~4 bytes por token).
@@ -224,8 +214,14 @@ export default function TokensPage() {
             <DayBars data={data.byDay} />
           </Panel>
 
-          <Panel>
-            <PanelHead title="Por MCP" description="Selecione um cabeçalho para ordenar os resultados." />
+          <Tabs defaultValue="connectors" className="min-w-0">
+            <TabsList aria-label="Detalhamento dos tokens" className="mb-3 h-10">
+              <TabsTrigger value="connectors" className="h-9 text-sm">Por conector</TabsTrigger>
+              <TabsTrigger value="tools" className="h-9 text-sm">Por ferramenta</TabsTrigger>
+            </TabsList>
+            <TabsContent value="connectors">
+          <Panel className="overflow-hidden rounded-[var(--radius-card)] border bg-[var(--surface)]">
+            <PanelHead className="px-4" title="Consumo por conector" description="Selecione um cabeçalho para ordenar os resultados." />
             <MetricTable
               rows={data.byMcp}
               sort={mcpSort}
@@ -239,14 +235,17 @@ export default function TokensPage() {
             />
           </Panel>
 
-          <Panel>
-            <PanelHead title="Por tool" description="As mais pesadas primeiro: candidatas a resposta paginada ou mais enxuta.">
+            </TabsContent>
+            <TabsContent value="tools">
+          <Panel className="overflow-hidden rounded-[var(--radius-card)] border bg-[var(--surface)]">
+            <PanelHead className="px-4" title="Consumo por ferramenta" description="Ordene pelas médias para identificar respostas grandes.">
               <div className="relative w-56">
                 <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-[var(--placeholder)]" aria-hidden="true" />
                 <Input type="search" aria-label="Buscar tool" placeholder="Buscar tool" className="pl-8" value={q} onChange={(e) => setQ(e.target.value)} />
               </div>
             </PanelHead>
             <MetricTable
+              key={q + mcp + days}
               rows={tools}
               sort={toolSort}
               onSort={setToolSort}
@@ -260,6 +259,8 @@ export default function TokensPage() {
               )}
             />
           </Panel>
+            </TabsContent>
+          </Tabs>
         </div>
       )}
     </>

@@ -1,5 +1,7 @@
 'use client';
 
+import { SearchSelect } from '@/components/ui/search-select';
+
 import { useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
@@ -149,11 +151,11 @@ export function GrantForm({ installations, grant }: { installations: Installatio
         </FormField>
 
         <FormField id="grant-exp-mode" label="Expiração">
-          <select
+          <SearchSelect
             className={SELECT_CLS}
             value={expiryMode}
-            onChange={(e) => {
-              const next = e.target.value as ExpiryMode;
+            onValueChange={(nextValue) => {
+              const next = nextValue as ExpiryMode;
               setExpiryMode(next);
               if (next === 'date' && !expiryDate) {
                 setExpiryDate(new Date(Date.now() + 90 * 86400_000).toISOString().slice(0, 10));
@@ -165,7 +167,7 @@ export function GrantForm({ installations, grant }: { installations: Installatio
             <option value="90">90 dias</option>
             <option value="365">1 ano</option>
             <option value="date">Data específica</option>
-          </select>
+          </SearchSelect>
         </FormField>
 
         {expiryMode === 'date' && (

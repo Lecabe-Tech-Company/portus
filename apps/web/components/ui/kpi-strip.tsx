@@ -8,10 +8,7 @@ export interface KpiItem {
   tone?: 'default' | 'positive' | 'warning' | 'danger';
 }
 
-/**
- * Faixa horizontal plana de KPIs separada por hairlines (sem cards individuais).
- * Aproveita toda a largura disponível com números tabulares.
- */
+
 export function KpiStrip({ items, className }: { items: KpiItem[]; className?: string }) {
   const cols =
     items.length === 2
@@ -22,19 +19,19 @@ export function KpiStrip({ items, className }: { items: KpiItem[]; className?: s
   return (
     <dl
       className={cn(
-        'grid border-y border-[var(--border)] bg-[var(--surface)]/60 divide-y divide-[var(--border)] sm:divide-x sm:divide-y-0',
+        'grid grid-cols-2 gap-2.5',
         cols,
         className,
       )}
     >
       {items.map((item) => (
-        <div key={item.label} className="min-w-0 px-4 py-3.5 sm:px-5">
-          <dt className="truncate text-[11.5px] font-medium uppercase tracking-[0.04em] text-[var(--muted)]">
+        <div key={item.label} className="min-w-0 rounded-[var(--radius-card)] border border-[var(--border)] bg-[var(--surface)] px-3 py-3 sm:px-4">
+          <dt className="text-xs font-medium text-[var(--muted)]">
             {item.label}
           </dt>
           <dd
             className={cn(
-              'tabular mt-1 truncate text-[22px] font-semibold leading-7 tracking-[-0.02em] text-[var(--title)]',
+              'tabular mt-1 break-words text-[22px] font-semibold leading-7 tracking-[-0.02em] text-[var(--title)]',
               item.tone === 'positive' && 'text-[var(--positive)]',
               item.tone === 'warning' && 'text-[var(--warning)]',
               item.tone === 'danger' && 'text-[var(--danger)]',
@@ -42,7 +39,7 @@ export function KpiStrip({ items, className }: { items: KpiItem[]; className?: s
           >
             {item.value}
           </dd>
-          {item.hint && <p className="mt-1 truncate text-[12px] text-[var(--muted)]">{item.hint}</p>}
+          {item.hint && <dd className="mt-1 break-words text-[12px] text-[var(--muted)]">{item.hint}</dd>}
         </div>
       ))}
     </dl>

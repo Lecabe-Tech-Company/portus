@@ -31,7 +31,8 @@ import { CardFooter } from '@/components/ui/card';
 import { confirmAction } from '@/components/ui/confirm-dialog';
 import { DataTablePagination, usePagination } from '@/components/ui/data-table';
 import { Input } from '@/components/ui/input';
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
+import { SearchSelect } from '@/components/ui/search-select';
+import { CategoryDirectory, MobileCategoryDirectory, searchText } from './category-directory';
 import { Skeleton } from '@/components/ui/skeleton';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { api, errorMessage } from '@/lib/api';
@@ -191,36 +192,16 @@ export default function ConnectorsPage() {
   );
 
   const matchingCatalog = useMemo(() => {
-    const term = q.trim().toLowerCase();
+    const term = searchText(q);
     return catalogWithInstall.filter(({ t, installed }) => {
       if (tab === 'available' && installed) return false;
       if (kind === 'builtin' && t.transport !== 'builtin') return false;
       if (kind === 'stdio' && t.transport !== 'stdio') return false;
       if (kind === 'remote' && t.transport !== 'http' && t.transport !== 'sse') return false;
       if (!term) return true;
-      return `${t.name} ${t.slug} ${t.category ?? ''} ${t.description} ${t.packageRef ?? ''} ${t.url ?? ''}`.toLowerCase().includes(term);
+      return searchText(`${t.name} ${t.slug} ${t.category ?? ''} ${t.description} ${t.packageRef ?? ''} ${t.url ?? ''}`).includes(term);
     });
   }, [catalogWithInstall, tab, kind, q]);
-
-  const categoryCounts = useMemo(() => {
-    const counts = new Map<string, number>();
-    for (const { t } of matchingCatalog) {
-      const name = t.category || 'Sem categoria';
-      counts.set(name, (counts.get(name) ?? 0) + 1);
-    }
-    if (category && !counts.has(category)) counts.set(category, 0);
-    return [...counts].sort(([a], [b]) => a.localeCompare(b, 'pt-BR'));
-  }, [matchingCatalog, category]);
-  const categories: [string | null, number][] = [[null, matchingCatalog.length], ...categoryCounts];
-  const shortcuts = [...categoryCounts].sort((a, b) => b[1] - a[1]).slice(0, 4);
-  const selectedCategory = categoryCounts.find(([name]) => name === category);
-  if (selectedCategory && !shortcuts.some(([name]) => name === category)) {
-    shortcuts.splice(3, 1, selectedCategory);
-  }
-  const sidebarCategories: typeof categories = [[null, matchingCatalog.length], ...shortcuts];
-  const filteredCatalog = category === null ? matchingCatalog : matchingCatalog.filter(({ t }) => (t.category || 'Sem categoria') === category);
-  const hasFilters = Boolean(q || kind !== 'all' || category !== null);
-  const showCategories = tab === 'all' || tab === 'available';
 
   const statusCounts = useMemo(() => {
     const c: Partial<Record<InstallationStatus, number>> = {};
@@ -228,14 +209,37 @@ export default function ConnectorsPage() {
     return c;
   }, [installedList]);
 
-  const filteredInstalled = useMemo(() => {
-    const term = q.trim().toLowerCase();
+  const matchingInstalled = useMemo(() => {
+    const term = searchText(q);
     return installedList.filter((i) => {
       if (statusFilter !== 'all' && i.status !== statusFilter) return false;
       if (!term) return true;
-      return `${i.name} ${i.slug} ${i.template?.packageRef ?? ''} ${i.url ?? ''}`.toLowerCase().includes(term);
+      return searchText(`${i.name} ${i.slug} ${i.template?.category ?? ''} ${i.template?.packageRef ?? ''} ${i.url ?? ''}`).includes(term);
     });
   }, [installedList, statusFilter, q]);
+
+  const publications = mine.data ?? [];
+  const term = searchText(q);
+  const matchingMine = publications.filter((t) => searchText(`${t.name} ${t.slug} ${t.category} ${t.packageRef ?? ''}`).includes(term));
+  const categoryName = (name?: string | null) => name || 'Sem categoria';
+  const matchesCategory = (name?: string | null) => category === null || categoryName(name) === category;
+  const isCatalog = tab === 'all' || tab === 'available';
+  const sourceCategories = tab === 'installed' ? installedList.map(i => i.template?.category)
+    : tab === 'mine' ? publications.map(t => t.category) : (catalog.data ?? []).map(t => t.category);
+  const matchingCategories = tab === 'installed' ? matchingInstalled.map(i => i.template?.category)
+    : tab === 'mine' ? matchingMine.map(t => t.category) : matchingCatalog.map(({ t }) => t.category);
+  const counts = new Map(sourceCategories.map(name => [categoryName(name), 0]));
+  for (const raw of matchingCategories) {
+    const name = categoryName(raw);
+    counts.set(name, (counts.get(name) ?? 0) + 1);
+  }
+  const categories = Array.from(counts).sort(([a], [b]) => a.localeCompare(b, 'pt-BR'));
+  const directory = { categories, total: matchingCategories.length, value: category, onChange: setCategory };
+  const filteredCatalog = matchingCatalog.filter(({ t }) => matchesCategory(t.category));
+  const filteredInstalled = matchingInstalled.filter(i => matchesCategory(i.template?.category));
+  const filteredMine = matchingMine.filter(t => matchesCategory(t.category));
+  const hasFilters = Boolean(q || kind !== 'all' || category !== null);
+  const showCategories = isCatalog || sourceCategories.length > 0;
 
   const { cols, pageSize, measured } = useViewportMosaicLayout(
     mosaicAnchorRef,
@@ -251,10 +255,11 @@ export default function ConnectorsPage() {
   });
   const installedPager = usePagination(filteredInstalled, {
     pageSize,
-    resetKey: `${statusFilter}|${q}`,
+    resetKey: `${statusFilter}|${q}|${category}`,
     itemLabel: 'conectores',
   });
-  const minePager = usePagination(mine.data ?? [], {
+  const minePager = usePagination(filteredMine, {
+    resetKey: `${q}|${category}`,
     pageSize,
     itemLabel: 'publicações',
   });
@@ -288,8 +293,8 @@ export default function ConnectorsPage() {
         />
       )}
 
-      <Tabs value={tab} onValueChange={(v) => setTab(v as TabKey)}>
-        <div className="mb-5 flex flex-col items-start gap-3">
+      <Tabs value={tab} onValueChange={(v) => { setTab(v as TabKey); setCategory(null); }}>
+        <div className="mb-4 flex flex-col items-start gap-2">
           <TabsList aria-label="Visualização de conectores" className="grid h-auto w-full grid-cols-2 rounded-lg p-1 sm:flex sm:w-fit sm:rounded-full [&>button]:h-11 sm:[&>button]:h-8 [&>button]:rounded-md sm:[&>button]:rounded-full">
             <TabsTrigger value="all">Catálogo ({catalogWithInstall.length})</TabsTrigger>
             <TabsTrigger value="installed">Instalados ({installedList.length})</TabsTrigger>
@@ -299,7 +304,7 @@ export default function ConnectorsPage() {
             )}
           </TabsList>
 
-          {tab !== 'mine' && (
+          {showCategories && (
             <div className="grid w-full grid-cols-2 gap-2 sm:flex sm:items-center">
               <div className="relative col-span-2 sm:min-w-40 sm:flex-1">
                 <Search
@@ -309,34 +314,22 @@ export default function ConnectorsPage() {
                 <Input
                   type="search"
                   aria-label="Buscar conector"
-                  placeholder={showCategories ? "Buscar por nome, categoria ou pacote" : "Buscar conector instalado"}
+                  placeholder="Buscar por nome, categoria ou pacote"
                   className="h-11 pl-8 sm:h-10"
                   value={q}
                   onChange={(e) => setQ(e.target.value)}
                 />
               </div>
 
-              {showCategories && (
-                <>
-                  <Select value={kind} onValueChange={(value) => setKind(value as typeof kind)}>
-                    <SelectTrigger aria-label="Filtrar por tipo" className="h-11 min-w-0 sm:h-10 sm:w-48"><SelectValue /></SelectTrigger>
-                    <SelectContent>
-                      <SelectItem value="all">Todos os tipos</SelectItem>
-                      <SelectItem value="builtin">Nativo Plugway</SelectItem>
-                      <SelectItem value="stdio">Pacotes (stdio)</SelectItem>
-                      <SelectItem value="remote">Remotos (HTTP/SSE)</SelectItem>
-                    </SelectContent>
-                  </Select>
-                  <Select value={category === null ? '*' : 'cat:' + category} onValueChange={(value) => setCategory(value === '*' ? null : value.slice(4))}>
-                    <SelectTrigger aria-label="Filtrar por categoria" className="h-11 min-w-0 sm:h-10 sm:w-56"><SelectValue /></SelectTrigger>
-                    <SelectContent className="w-[min(22rem,var(--radix-select-content-available-width))] min-w-0 [&_[role=option]]:[overflow-wrap:anywhere]">
-                      {categories.map(([name, count]) => (
-                        <SelectItem key={name ?? '*'} value={name === null ? '*' : 'cat:' + name}>{name ?? 'Todas as categorias'} ({count})</SelectItem>
-                      ))}
-                    </SelectContent>
-                  </Select>
-                </>
+              {isCatalog && (
+                  <SearchSelect aria-label="Filtrar por tipo" value={kind} onValueChange={(value) => setKind(value as typeof kind)} className="h-11 min-w-0 sm:h-10 sm:w-48">
+                    <option value="all">Todos os tipos</option>
+                    <option value="builtin">Nativo Plugway</option>
+                    <option value="stdio">Pacotes (stdio)</option>
+                    <option value="remote">Remotos (HTTP/SSE)</option>
+                  </SearchSelect>
               )}
+              <MobileCategoryDirectory {...directory} />
             </div>
           )}
         </div>
@@ -363,21 +356,11 @@ export default function ConnectorsPage() {
           </div>
         )}
 
-        <div className={cn(showCategories && 'xl:grid xl:grid-cols-[12rem_minmax(0,1fr)] xl:items-start xl:gap-6')}>
+        <div className={cn(showCategories && 'xl:grid xl:grid-cols-[clamp(13rem,17vw,17rem)_minmax(0,1fr)] xl:items-start xl:gap-6')}>
           {showCategories && (
             <aside aria-label="Categorias do catálogo" className="hidden min-w-0 xl:block">
-              <h2 className="mb-2 px-2.5 text-sm font-semibold text-[var(--title)]">Atalhos de categoria</h2>
-              <ul className="grid grid-cols-1 gap-1">
-                {sidebarCategories.map(([name, count]) => (
-                  <li key={name ?? '*'}>
-                    <button type="button" aria-pressed={category === name} onClick={() => setCategory(name)}
-                      className="flex w-full items-center justify-between gap-2 rounded-lg px-2.5 py-2 text-left text-sm leading-5 text-[var(--text)] transition-colors hover:bg-[var(--surface-muted)] focus-visible:outline-[var(--accent)] aria-pressed:bg-[var(--accent)] aria-pressed:text-[var(--on-accent)]">
-                      <span className="min-w-0 truncate" title={name ?? undefined}>{name ?? 'Todas'}</span>
-                      <span className="min-w-6 shrink-0 rounded-full bg-current/10 px-1.5 text-center text-xs font-semibold leading-5 tabular-nums">{count}</span>
-                    </button>
-                  </li>
-                ))}
-              </ul>
+              <h2 className="mb-2 text-sm font-semibold text-[var(--title)]">Categorias</h2>
+              <CategoryDirectory key={tab} {...directory} />
             </aside>
           )}
           <div className="min-w-0" ref={mosaicAnchorRef}>
@@ -655,7 +638,8 @@ export default function ConnectorsPage() {
 
           {/* Minhas publicações no catálogo */}
           <TabsContent value="mine">
-            {mine.data && mine.data.length > 0 && (
+            {publications.length > 0 && !filteredMine.length && <p className="py-10 text-center text-sm text-[var(--muted)]">Nenhuma publicação com esses filtros.</p>}
+            {filteredMine.length > 0 && (
               <section className="space-y-3.5">
                 <div key={minePager.pagination.page} className={gridClass} style={gridStyle}>
                   {minePager.pageItems.map((t) => {

@@ -1,5 +1,7 @@
 'use client';
 
+import { SearchSelect } from '@/components/ui/search-select';
+
 import Link from 'next/link';
 import { useMemo, useState } from 'react';
 import { ArrowUpRight, Braces, LockKeyhole, Pencil, Plus, Search, Trash2 } from 'lucide-react';
@@ -103,18 +105,18 @@ function ValueEditorModal({
         <form onSubmit={submit} className="flex min-h-0 flex-1 flex-col">
           <DialogBody className="grid gap-4">
             <FormField id="sv-kind" label="Tipo" required>
-              <select
+              <SearchSelect
                 className={SELECT_CLS}
                 value={kind}
                 disabled={Boolean(item)}
-                onChange={(e) => {
-                  setKind(e.target.value as Kind);
+                onValueChange={(nextValue) => {
+                  setKind(nextValue as Kind);
                   setValue('');
                 }}
               >
                 <option value="secret">Secret — confidencial (criptografado)</option>
                 <option value="variable">Variable — não confidencial</option>
-              </select>
+              </SearchSelect>
             </FormField>
 
             <FormField id="sv-name" label="Nome" hint="Letras maiúsculas, números e underscore. Ex.: STRIPE_API_KEY." required>

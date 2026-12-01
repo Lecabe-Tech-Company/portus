@@ -1,8 +1,9 @@
 'use client';
 
 import { useEffect, useState } from 'react';
-import { Check, ExternalLink, Terminal } from 'lucide-react';
+import { Check, ExternalLink, Terminal, X } from 'lucide-react';
 import { CodeBlock } from '@/components/copy-button';
+import * as Popover from '@radix-ui/react-popover';
 import { cn } from '@/lib/utils';
 
 export const CLIENTS = ['cursor', 'vscode', 'claude', 'claude-code', 'codex', 'other'] as const;
@@ -167,11 +168,13 @@ function snippet(client: ClientId, url: string, token: string | undefined, scope
  */
 export function PlatformConnect({
   token,
+  popover = false,
   initial = 'cursor',
   className,
 }: {
   token?: string;
   initial?: ClientId;
+  popover?: boolean;
   className?: string;
 }) {
   const [selected, setSelected] = useState<ClientId>(initial);
@@ -183,36 +186,8 @@ export function PlatformConnect({
   const current = PLATFORMS.find((p) => p.id === selected) ?? PLATFORMS[0];
   const deepUrl = current.deepLink ? current.deepLink(url, token) : null;
 
-  return (
-    <div className={cn('space-y-4', className)}>
-      <div className="flex flex-wrap gap-2" role="group" aria-label="Plataformas suportadas">
-        {PLATFORMS.map((p) => {
-          const active = selected === p.id;
-          return (
-            <button
-              key={p.id}
-              type="button"
-              aria-pressed={active}
-              onClick={() => setSelected(p.id)}
-              style={{
-                backgroundColor: p.bg,
-                color: p.fg,
-              }}
-              className={cn(
-                'group inline-flex min-h-11 border border-[var(--border-strong)] cursor-pointer items-center gap-2.5 rounded-[var(--radius-control)] px-3.5 text-[13px] font-medium transition-all focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-[var(--focus-ring)]',
-                'hover:underline underline-offset-4',
-                active && 'ring-2 ring-[var(--title)] ring-offset-2 ring-offset-[var(--background)]',
-              )}
-            >
-              <PlatformIcon platform={p} />
-              <span>{p.label}</span>
-              <Check className={cn('size-3.5 shrink-0', !active && 'invisible')} aria-hidden="true" />
-            </button>
-          );
-        })}
-      </div>
-
-      <div className="border-t border-[var(--border)] pt-4">
+  const instructions = (
+    <div>
         <div className="mb-3 flex flex-wrap items-center justify-between gap-3">
           <div>
             <p className="text-[13.5px] font-semibold text-[var(--title)]">
@@ -280,6 +255,52 @@ export function PlatformConnect({
           </p>
         )}
       </div>
+  );
+
+  return (
+    <div className={cn('space-y-4', className)}>
+      <div className="flex flex-wrap gap-2" role="group" aria-label="Plataformas suportadas">
+        {PLATFORMS.map((p) => {
+          const active = selected === p.id;
+          const trigger = (
+            <button
+              key={p.id}
+              type="button"
+              aria-pressed={popover ? undefined : active}
+              onClick={() => setSelected(p.id)}
+              style={{
+                backgroundColor: p.bg,
+                color: p.fg,
+              }}
+              className={cn(
+                'group inline-flex min-h-11 border border-[var(--border-strong)] cursor-pointer items-center gap-2.5 rounded-[var(--radius-control)] px-3.5 text-[13px] font-medium transition-all focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-[var(--focus-ring)]',
+                'hover:underline underline-offset-4',
+                !popover && active && 'ring-2 ring-[var(--title)] ring-offset-2 ring-offset-[var(--background)]',
+              )}
+            >
+              <PlatformIcon platform={p} />
+              <span>{p.label}</span>
+              {!popover && <Check className={cn('size-3.5 shrink-0', !active && 'invisible')} aria-hidden="true" />}
+            </button>
+          );
+          if (!popover) return trigger;
+          return (
+            <Popover.Root key={p.id}>
+              <Popover.Trigger asChild>{trigger}</Popover.Trigger>
+              <Popover.Portal>
+                <Popover.Content side="top" align="start" sideOffset={8} collisionPadding={12}
+                  aria-label={"Conectar " + p.label}
+                  className="z-[75] max-h-[var(--radix-popover-content-available-height)] w-[min(34rem,calc(100vw-1.5rem))] overflow-y-auto overscroll-contain rounded-[var(--radius-card)] border border-[var(--border-strong)] bg-[var(--surface)] p-4 text-[var(--text)] shadow-[var(--shadow-modal)]">
+                  <Popover.Close aria-label="Fechar instruções" className="float-right ml-2 grid size-9 place-items-center rounded-md hover:bg-[var(--surface-muted)]"><X size={18} /></Popover.Close>
+                  {instructions}
+                </Popover.Content>
+              </Popover.Portal>
+            </Popover.Root>
+          );
+        })}
+      </div>
+
+      {!popover && <div className="border-t border-[var(--border)] pt-4">{instructions}</div>}
     </div>
   );
 }
