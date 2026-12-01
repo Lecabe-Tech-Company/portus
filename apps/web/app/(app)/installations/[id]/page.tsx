@@ -36,7 +36,8 @@ import { confirmAction } from '@/components/ui/confirm-dialog';
 import { DataTableSection, usePagination } from '@/components/ui/data-table';
 import { FormField } from '@/components/ui/form-field';
 import { Input } from '@/components/ui/input';
-import { Skeleton } from '@/components/ui/skeleton';
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
+import ConnectorLoading from '../loading';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { ApiError, api, errorMessage, fieldErrors } from '@/lib/api';
@@ -48,9 +49,6 @@ const OAUTH_CLIENT_REQUIRED = 'oauth_client_required';
 function isOAuthClientRequired(err: unknown) {
   return err instanceof ApiError && err.code === OAUTH_CLIENT_REQUIRED;
 }
-
-const SELECT_CLS =
-  'h-9 w-full rounded-[var(--radius-control)] border border-[var(--border)] bg-[var(--surface)] px-3 text-[13px] text-[var(--title)] outline-none focus-visible:border-[var(--accent)] focus-visible:ring-[3px] focus-visible:ring-[var(--focus-ring)]';
 
 type DiagnosticKind = 'needs_auth' | 'no_dcr' | 'unauthorized' | 'not_found' | 'network' | 'generic';
 
@@ -581,27 +579,27 @@ function ConfigSection({ inst, reload }: { inst: InstallationDetail; reload: () 
       {isCustomRemote && (
         <div className="grid gap-4 sm:grid-cols-2">
           <FormField id="transport" label="Transporte">
-            <select
-              id="transport"
-              className={SELECT_CLS}
-              value={transport}
-              onChange={(e) => setTransport(e.target.value as 'http' | 'sse')}
-            >
-              <option value="http">Streamable HTTP (padrão)</option>
-              <option value="sse">SSE (legado)</option>
-            </select>
+            {(control) => (
+              <Select value={transport} onValueChange={(value) => setTransport(value as typeof transport)}>
+                <SelectTrigger {...control}><SelectValue /></SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="http">Streamable HTTP (padrão)</SelectItem>
+                  <SelectItem value="sse">SSE (legado)</SelectItem>
+                </SelectContent>
+              </Select>
+            )}
           </FormField>
           <FormField id="upstream-auth" label="Autenticação">
-            <select
-              id="upstream-auth"
-              className={SELECT_CLS}
-              value={upstreamAuth}
-              onChange={(e) => setUpstreamAuth(e.target.value as 'none' | 'headers' | 'oauth')}
-            >
-              <option value="none">Sem autenticação</option>
-              <option value="headers">Headers HTTP (API Key / Bearer)</option>
-              <option value="oauth">OAuth 2.0 (login no provedor)</option>
-            </select>
+            {(control) => (
+              <Select value={upstreamAuth} onValueChange={(value) => setUpstreamAuth(value as typeof upstreamAuth)}>
+                <SelectTrigger {...control}><SelectValue /></SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="none">Sem autenticação</SelectItem>
+                  <SelectItem value="headers">Token ou chave de API</SelectItem>
+                  <SelectItem value="oauth">OAuth 2.0 (login no provedor)</SelectItem>
+                </SelectContent>
+              </Select>
+            )}
           </FormField>
         </div>
       )}
@@ -813,7 +811,7 @@ export default function InstallationDetailPage({ params }: { params: Promise<{ i
   }
 
   if (error) return <ErrorState message={error} onRetry={reload} />;
-  if (loading || !inst) return <Skeleton className="h-96 w-full" />;
+  if (loading || !inst) return <ConnectorLoading />;
 
   const tools = inst.tools.filter((t) => !q || `${t.name} ${t.description ?? ''}`.toLowerCase().includes(q.toLowerCase()));
   const defaultTab: 'tools' | 'config' | 'calls' =
