@@ -28,7 +28,7 @@ with sync_playwright() as playwright:
     page.goto(args.origin + "/installations")
     expect(page.locator("article").first).to_be_visible()
     rail = page.get_by_role("complementary", name="Categorias do catálogo")
-    for width, height in [(2287, 1379), (1920, 1080), (1547, 900), (1366, 768), (1280, 600)]:
+    for width, height in [(2287, 1379), (1920, 1080), (1547, 900), (1366, 768), (1280, 600), (1366, 540)]:
         page.set_viewport_size({"width": width, "height": height})
         expect(rail.get_by_role("button")).to_have_count(5)
         # ResizeObserver adjusts the page size after the browser computes the new grid.
@@ -60,4 +60,4 @@ with sync_playwright() as playwright:
     page.keyboard.press("Escape")
     assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
     browser.close()
-    print("PASS: 138 connectors, 100 categories, five desktop sizes, keyboard, empty results and mobile")
+    print("PASS: 138 connectors, 100 categories, six desktop sizes, keyboard, empty results and mobile")

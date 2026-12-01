@@ -443,8 +443,8 @@ export default function ConnectorsPage() {
                                   </Link>
                                 </h3>
                                 <p
-                                  className="mt-1 [overflow-wrap:anywhere] text-xs text-[var(--muted)]"
-                                  title={builtin ? 'nativo · APIs REST via Plugway' : (t.packageRef ?? t.url ?? undefined)}
+                                  className="mt-1 truncate text-xs text-[var(--muted)]"
+                                  title={[t.category, t.packageRef ?? t.url].filter(Boolean).join(' · ')}
                                 >
                                   {t.category || TRANSPORT_LABEL[t.transport]}
                                 </p>

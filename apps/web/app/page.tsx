@@ -26,7 +26,7 @@ function Section({
 }) {
   return (
     <section id={id} className="border-t border-[var(--border)] py-20 sm:py-24">
-      <div className={`mx-auto grid max-w-6xl items-center gap-12 px-4 sm:px-6 lg:grid-cols-2 lg:gap-16 ${reverse ? 'lg:[&>div:first-child]:order-2' : ''}`}>
+      <div className={`mx-auto grid max-w-6xl grid-cols-1 items-center gap-12 px-4 sm:px-6 lg:grid-cols-2 lg:gap-16 ${reverse ? 'lg:[&>div:first-child]:order-2' : ''}`}>
         <div>
           <p className="eyebrow text-[var(--accent)]">{eyebrow}</p>
           <h2 className="section-title mt-3">{title}</h2>
@@ -42,7 +42,7 @@ function Section({
             </ul>
           )}
         </div>
-        <div>{children}</div>
+        <div className="min-w-0">{children}</div>
       </div>
     </section>
   );
