@@ -396,7 +396,11 @@ export class RestEndpointsService {
       where: { userId: user.id, serviceId, enabled: false },
       data: { enabled: true },
     });
-    if (result.count) await refreshUserBuiltinInstallations(user.id).catch(() => undefined);
+    try {
+      await refreshUserBuiltinInstallations(user.id);
+    } catch {
+      throw new HttpException('Endpoints ativos. Repita a ação para atualizar o catálogo do conector REST.', 503);
+    }
     return result;
   }
 
