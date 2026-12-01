@@ -390,6 +390,16 @@ export class RestEndpointsService {
     return this.detail(updated);
   }
 
+  async activateDrafts(user: User, serviceId: string | null) {
+    await this.assertOwnService(user, serviceId);
+    const result = await prisma.restEndpoint.updateMany({
+      where: { userId: user.id, serviceId, enabled: false },
+      data: { enabled: true },
+    });
+    if (result.count) await refreshUserBuiltinInstallations(user.id).catch(() => undefined);
+    return result;
+  }
+
   async remove(user: User, id: string) {
     await this.owned(user, id);
     await prisma.restEndpoint.delete({ where: { id } });

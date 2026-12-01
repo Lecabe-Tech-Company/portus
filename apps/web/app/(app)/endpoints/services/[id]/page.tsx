@@ -3,6 +3,7 @@
 import { SearchSelect } from '@/components/ui/search-select';
 
 import Link from 'next/link';
+import { toast } from 'react-toastify';
 import styles from '../../endpoint-list.module.css';
 import { use, useMemo, useState } from 'react';
 import { GitBranch, KeyRound, Pencil, Plus, Search, Webhook } from 'lucide-react';
@@ -16,6 +17,7 @@ import { DataTableSection, usePagination } from '@/components/ui/data-table';
 import { Input } from '@/components/ui/input';
 import { Skeleton } from '@/components/ui/skeleton';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
+import { api, errorMessage } from '@/lib/api';
 import { relativeTime, useApi } from '@/lib/hooks';
 import type { HttpMethod, RestEndpointSummary, RestServiceSummary } from '@/lib/types';
 import { cn } from '@/lib/utils';
@@ -33,6 +35,7 @@ export default function ApiEndpointsPage({ params }: { params: Promise<{ id: str
   const [method, setMethod] = useState<HttpMethod | 'all'>('all');
   const [statusFilter, setStatusFilter] = useState<'all' | 'enabled' | 'draft'>('all');
   const [editOpen, setEditOpen] = useState(false);
+  const [activating, setActivating] = useState(false);
 
   const service = useMemo(
     () => (isUnassigned ? null : (servicesApi.data ?? []).find((s) => s.id === id) ?? null),
@@ -67,6 +70,22 @@ export default function ApiEndpointsPage({ params }: { params: Promise<{ id: str
   });
 
   const loading = servicesApi.loading || endpointsApi.loading;
+  const draftCount = serviceEndpoints.filter((endpoint) => !endpoint.enabled).length;
+
+  async function activateDrafts() {
+    setActivating(true);
+    try {
+      const { count } = await api.post<{ count: number }>('/rest-endpoints/activate-drafts', {
+        serviceId: isUnassigned ? null : id,
+      });
+      toast.success(count === 1 ? '1 endpoint ativado.' : `${count} endpoints ativados.`);
+      await endpointsApi.reload();
+    } catch (err) {
+      toast.error(errorMessage(err));
+    } finally {
+      setActivating(false);
+    }
+  }
   const error = servicesApi.error ?? endpointsApi.error;
 
   if (error) {
@@ -119,6 +138,11 @@ export default function ApiEndpointsPage({ params }: { params: Promise<{ id: str
               <Pencil className="h-3.5 w-3.5" /> Editar API
             </Button>
           </>
+        )}
+        {draftCount > 0 && (
+          <Button variant="outline" loading={activating} onClick={activateDrafts}>
+            Ativar todos os rascunhos ({draftCount})
+          </Button>
         )}
         <Button asChild>
           <Link href={isUnassigned ? '/endpoints/new' : `/endpoints/new?serviceId=${id}`}>
