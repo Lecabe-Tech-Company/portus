@@ -58,7 +58,7 @@ function navGroups(user: Me): NavGroup[] {
     {
       label: 'Segurança & Acesso',
       items: [
-        { href: '/stored-values', label: 'Secrets & Variables', icon: LockKeyhole },
+        { href: '/stored-values', label: 'Segredos e variáveis', icon: LockKeyhole },
         { href: '/credentials', label: 'Credenciais', icon: KeyRound },
       ],
     },

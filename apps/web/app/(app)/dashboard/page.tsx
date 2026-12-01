@@ -245,6 +245,10 @@ export default function DashboardPage() {
     return `/stats/usage?${qs.toString()}`;
   }, [preset, from, to, installationId, grantId]);
 
+  const logFilters = new URLSearchParams();
+  if (installationId) logFilters.set('installationId', installationId);
+  if (grantId) logFilters.set('grantId', grantId);
+
   const usage = useApi<DashboardUsage>(usagePath);
   const firstName = me.name.split(' ')[0];
   const nInst = installs.data?.length ?? 0;
@@ -415,11 +419,11 @@ export default function DashboardPage() {
             <div className="min-w-0 lg:pr-8">
               <div className="flex items-baseline justify-between gap-2">
                 <div>
-                  <h2 className="text-[14.5px] font-semibold text-[var(--title)]">Chamadas totais por dia</h2>
+                  <h2 className="text-base font-semibold text-[var(--title)]">Chamadas totais por dia</h2>
                   <p className="text-[12.5px] text-[var(--muted)]">Volume diário de execuções e erros no período selecionado.</p>
                 </div>
-                <Link href="/logs" className="shrink-0 text-[12px] font-medium text-[var(--accent)] hover:underline">
-                  Ver log completo
+                <Link href={logFilters.size ? `/logs?${logFilters}` : "/logs"} className="shrink-0 text-[12px] font-medium text-[var(--accent)] hover:underline">
+                  Histórico de 30 dias
                 </Link>
               </div>
               <DailyCallsChart data={usage.data.byDay} />
@@ -428,7 +432,7 @@ export default function DashboardPage() {
             <div className="min-w-0 lg:pl-8">
               <div className="flex items-baseline justify-between gap-2">
                 <div>
-                  <h2 className="text-[14.5px] font-semibold text-[var(--title)]">Chamadas por credencial</h2>
+                  <h2 className="text-base font-semibold text-[var(--title)]">Chamadas por credencial</h2>
                   <p className="text-[12.5px] text-[var(--muted)]">Distribuição por chave/OAuth. Clique em uma barra para filtrar.</p>
                 </div>
                 <Link href="/credentials" className="shrink-0 text-[12px] font-medium text-[var(--accent)] hover:underline">

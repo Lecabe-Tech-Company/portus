@@ -289,8 +289,8 @@ export default function StoredValuesPage() {
   return (
     <>
       <PageHeader
-        title="Secrets & Variables"
-        description="Gerencie valores reutilizáveis dos seus endpoints. Secrets são cifrados e nunca revelados aos agentes."
+        title="Segredos e variáveis"
+        description="Reutilize valores nos seus endpoints. Os segredos ficam cifrados e ocultos para os agentes."
       >
         <Button onClick={() => setEditor(null)}>
           <Plus /> Novo valor
@@ -303,7 +303,7 @@ export default function StoredValuesPage() {
       {!loading && !error && (data?.length ?? 0) === 0 && (
         <EmptyState
           icon={LockKeyhole}
-          title="Nenhum secret ou variable cadastrado"
+          title="Nenhum valor cadastrado"
           description="Cadastre credenciais criptografadas ou variáveis reutilizáveis para usar nos seus endpoints."
           action={
             <Button onClick={() => setEditor(null)}>
@@ -321,8 +321,8 @@ export default function StoredValuesPage() {
               <Tabs value={filter} onValueChange={(v) => setFilter(v as 'all' | Kind)}>
                 <TabsList>
                   <TabsTrigger value="all">Todos ({counts.all})</TabsTrigger>
-                  <TabsTrigger value="secret">Secrets ({counts.secret})</TabsTrigger>
-                  <TabsTrigger value="variable">Variables ({counts.variable})</TabsTrigger>
+                  <TabsTrigger value="secret">Segredos ({counts.secret})</TabsTrigger>
+                  <TabsTrigger value="variable">Variáveis ({counts.variable})</TabsTrigger>
                 </TabsList>
               </Tabs>
 

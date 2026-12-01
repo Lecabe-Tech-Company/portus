@@ -31,8 +31,8 @@ export function PageHeader({
   children?: ReactNode;
 }) {
   return (
-    <header className="mb-6 flex flex-col gap-3 border-b border-[var(--border)] pb-4 sm:flex-row sm:items-end sm:justify-between">
-      <div className="min-w-0">
+    <header className="mb-6 flex flex-col gap-3 border-b border-[var(--border)] pb-4 lg:flex-row lg:flex-wrap lg:items-end lg:justify-between">
+      <div className="min-w-0 lg:flex-[1_1_21rem]">
         {breadcrumbs && breadcrumbs.length > 0 && (
           <nav aria-label="Navegação estrutural" className="mb-1.5 flex flex-wrap items-center gap-1 text-[12px] text-[var(--muted)]">
             {breadcrumbs.map((b, idx) => (
@@ -65,11 +65,11 @@ export function PageHeader({
         <h1
           id={titleId}
           tabIndex={titleId ? -1 : undefined}
-          className="text-[22px] font-semibold leading-7 tracking-[-0.02em] text-[var(--title)] outline-none"
+          className="break-words text-[clamp(1.5rem,2.2vw,2rem)] font-semibold leading-tight tracking-[-0.03em] text-[var(--title)] outline-none"
         >
           {title}
         </h1>
-        {description && <p className="mt-1 max-w-3xl text-[13px] leading-5 text-[var(--muted)]">{description}</p>}
+        {description && <p className="mt-1.5 max-w-[68ch] text-sm leading-relaxed text-[var(--muted)]">{description}</p>}
       </div>
       {(children || action) && (
         <div className="flex flex-wrap items-center gap-2 sm:shrink-0 sm:justify-end">

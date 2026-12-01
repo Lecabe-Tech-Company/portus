@@ -75,10 +75,10 @@ export default function Landing() {
             <a href="#faq" className="transition-colors hover:text-white">FAQ</a>
           </nav>
           <div className="flex items-center gap-2">
-            <Link href="/login" className="hidden h-9 items-center rounded-[10px] px-3 text-[13.5px] text-white/80 transition-colors hover:text-white sm:inline-flex">
+            <Link href="/login" className="inline-flex h-10 items-center rounded-[10px] px-3 text-[13.5px] text-white/80 transition-colors hover:text-white">
               Entrar
             </Link>
-            <Link href="/register" className="inline-flex h-9 items-center rounded-[10px] bg-white px-3.5 text-[13.5px] font-medium text-[#0B0A1A] transition-colors hover:bg-white/90">
+            <Link href="/register" className="inline-flex h-10 items-center rounded-[10px] bg-white px-3.5 text-[13.5px] font-medium text-[#0B0A1A] transition-colors hover:bg-white/90">
               Começar
             </Link>
           </div>

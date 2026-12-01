@@ -276,7 +276,8 @@ export default function CredentialsPage() {
                   {rows.length === 0 && (
                     <TableRow>
                       <TableCell colSpan={8} className="py-8 text-center text-[13px] text-[var(--muted)]">
-                        Nenhuma credencial encontrada com o filtro atual.
+                        <p>Nenhuma credencial com esses filtros.</p>
+                        <Button variant="link" className="mt-2" onClick={() => { setQ(''); setShowRevoked(true); }}>Mostrar todas as credenciais</Button>
                       </TableCell>
                     </TableRow>
                   )}

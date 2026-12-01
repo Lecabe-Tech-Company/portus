@@ -11,7 +11,7 @@ export default function UsagePage() {
   const [days, setDays] = useState<number>(7);
   return (
     <>
-      <PageHeader title="Uso" description="Métricas a partir dos metadados das chamadas. Guardamos 30 dias, sem conteúdo.">
+      <PageHeader title="Uso" description="Consulte o volume e os erros das chamadas nos últimos 30 dias.">
         <div role="group" aria-label="Período" className="inline-flex rounded-[var(--radius-control)] border border-[var(--border)] p-0.5">
           {RANGES.map((d) => (
             <button
@@ -20,7 +20,7 @@ export default function UsagePage() {
               aria-pressed={days === d}
               onClick={() => setDays(d)}
               className={cn(
-                'h-7 cursor-pointer rounded-md px-3 text-[12.5px] font-medium transition-colors',
+                'min-h-10 cursor-pointer rounded-md px-3 text-sm font-medium transition-colors',
                 days === d ? 'bg-[var(--accent-soft)] text-[var(--accent-strong)]' : 'text-[var(--muted)] hover:text-[var(--title)]',
               )}
             >

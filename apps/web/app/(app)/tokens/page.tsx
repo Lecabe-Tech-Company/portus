@@ -159,7 +159,7 @@ export default function TokensPage() {
   const t = data?.totals;
   return (
     <>
-      <PageHeader title="Tokens" description="Quanto contexto transita entre o agente e os MCPs. Entrada = o que o agente envia; saída = o que ele recebe.">
+      <PageHeader title="Tokens" description="Compare os tokens enviados e recebidos por conector e ferramenta.">
         <select
           aria-label="Filtrar por MCP"
           className="h-8 rounded-[var(--radius-control)] border border-[var(--border)] bg-[var(--surface)] px-2.5 text-[13px] text-[var(--title)]"
@@ -179,7 +179,7 @@ export default function TokensPage() {
               aria-pressed={days === d}
               onClick={() => setDays(d)}
               className={cn(
-                'h-7 cursor-pointer rounded-md px-3 text-[12.5px] font-medium transition-colors',
+                'min-h-10 cursor-pointer rounded-md px-3 text-sm font-medium transition-colors',
                 days === d ? 'bg-[var(--accent-soft)] text-[var(--accent-strong)]' : 'text-[var(--muted)] hover:text-[var(--title)]',
               )}
             >
@@ -225,7 +225,7 @@ export default function TokensPage() {
           </Panel>
 
           <Panel>
-            <PanelHead title="Por MCP" description="Clique numa coluna para ordenar." />
+            <PanelHead title="Por MCP" description="Selecione um cabeçalho para ordenar os resultados." />
             <MetricTable
               rows={data.byMcp}
               sort={mcpSort}
