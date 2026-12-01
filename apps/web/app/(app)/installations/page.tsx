@@ -31,6 +31,7 @@ import { CardFooter } from '@/components/ui/card';
 import { confirmAction } from '@/components/ui/confirm-dialog';
 import { DataTablePagination, usePagination } from '@/components/ui/data-table';
 import { Input } from '@/components/ui/input';
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Skeleton } from '@/components/ui/skeleton';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { api, errorMessage } from '@/lib/api';
@@ -55,9 +56,6 @@ const REVIEW_STATUS = {
   approved: ['positive', 'Aprovado'],
   rejected: ['destructive', 'Recusado'],
 } as const;
-
-const selectCls =
-  'h-11 min-w-0 w-full sm:h-9 sm:w-auto rounded-[var(--radius-control)] border border-[var(--border)] bg-[var(--surface)] px-2.5 text-[12.5px] text-[var(--title)] outline-none focus-visible:border-[var(--accent)] focus-visible:ring-[3px] focus-visible:ring-[var(--focus-ring)]';
 
 function installedOf(installs: InstallationSummary[] | null | undefined, t: Template) {
   return installs?.find((i) => i.template && (i.template.id === t.id || i.template.slug === t.slug)) ?? null;
@@ -121,7 +119,11 @@ function MosaicSkeleton({ cols, count, measured }: { cols: number; count: number
       style={measured ? { gridTemplateColumns: `repeat(${cols}, minmax(0, 1fr))` } : undefined}
     >
       {Array.from({ length: count }).map((_, idx) => (
-        <Skeleton key={idx} className="h-[192px] w-full rounded-[var(--radius-card)]" />
+        <div key={idx} className="grid min-h-48 content-start gap-4 rounded-xl border border-[var(--border)] bg-[var(--surface)] p-4">
+          <div className="flex items-center gap-3"><Skeleton className="size-10" /><Skeleton className="h-5 w-1/2" /></div>
+          <Skeleton className="h-3 w-full" /><Skeleton className="h-3 w-3/4" />
+          <Skeleton className="mt-3 h-7 w-20 justify-self-end" />
+        </div>
       ))}
     </div>
   );
@@ -205,10 +207,15 @@ export default function ConnectorsPage() {
 
   const categoryCounts = useMemo(() => {
     const counts = new Map<string, number>();
-    for (const { t } of matchingCatalog) counts.set(t.category, (counts.get(t.category) ?? 0) + 1);
+    for (const { t } of matchingCatalog) {
+      const name = t.category || 'Sem categoria';
+      counts.set(name, (counts.get(name) ?? 0) + 1);
+    }
+    if (category && !counts.has(category)) counts.set(category, 0);
     return [...counts].sort(([a], [b]) => a.localeCompare(b, 'pt-BR'));
-  }, [matchingCatalog]);
-  const filteredCatalog = category === null ? matchingCatalog : matchingCatalog.filter(({ t }) => t.category === category);
+  }, [matchingCatalog, category]);
+  const categories: [string | null, number][] = [[null, matchingCatalog.length], ...categoryCounts];
+  const filteredCatalog = category === null ? matchingCatalog : matchingCatalog.filter(({ t }) => (t.category || 'Sem categoria') === category);
   const hasFilters = Boolean(q || kind !== 'all' || category !== null);
   const showCategories = tab === 'all' || tab === 'available';
 
@@ -300,40 +307,32 @@ export default function ConnectorsPage() {
                   type="search"
                   aria-label="Buscar conector"
                   placeholder={showCategories ? "Buscar por nome, categoria ou pacote" : "Buscar conector instalado"}
-                  className="h-11 pl-8 sm:h-9"
+                  className="h-11 pl-8 sm:h-10"
                   value={q}
                   onChange={(e) => setQ(e.target.value)}
                 />
               </div>
 
-              {(tab === 'all' || tab === 'available') && (
-                <select
-                  aria-label="Filtrar por tipo"
-                  className={selectCls}
-                  value={kind}
-                  onChange={(e) => setKind(e.target.value as typeof kind)}
-                >
-                  <option value="all">Todos os tipos</option>
-                  <option value="builtin">Nativo Plugway</option>
-                  <option value="stdio">Pacotes (stdio)</option>
-                  <option value="remote">Remotos (HTTP/SSE)</option>
-                </select>
-              )}
               {showCategories && (
-                <select
-                  aria-label="Filtrar por categoria"
-                  className={selectCls}
-                  value={category ?? ''}
-                  onChange={(e) => setCategory(e.target.value || null)}
-                >
-                  <option value="">Todas as categorias</option>
-                  {category && !categoryCounts.some(([name]) => name === category) && (
-                    <option value={category}>{category} (0)</option>
-                  )}
-                  {categoryCounts.map(([name, count]) => (
-                    <option key={name} value={name}>{name} ({count})</option>
-                  ))}
-                </select>
+                <>
+                  <Select value={kind} onValueChange={(value) => setKind(value as typeof kind)}>
+                    <SelectTrigger aria-label="Filtrar por tipo" className="h-11 min-w-0 sm:h-10 sm:w-48"><SelectValue /></SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="all">Todos os tipos</SelectItem>
+                      <SelectItem value="builtin">Nativo Plugway</SelectItem>
+                      <SelectItem value="stdio">Pacotes (stdio)</SelectItem>
+                      <SelectItem value="remote">Remotos (HTTP/SSE)</SelectItem>
+                    </SelectContent>
+                  </Select>
+                  <Select value={category === null ? '*' : 'cat:' + category} onValueChange={(value) => setCategory(value === '*' ? null : value.slice(4))}>
+                    <SelectTrigger aria-label="Filtrar por categoria" className="h-11 min-w-0 sm:h-10 sm:w-52 xl:hidden"><SelectValue /></SelectTrigger>
+                    <SelectContent>
+                      {categories.map(([name, count]) => (
+                        <SelectItem key={name ?? '*'} value={name === null ? '*' : 'cat:' + name}>{name ?? 'Todas as categorias'} ({count})</SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                </>
               )}
             </div>
           )}
@@ -361,7 +360,24 @@ export default function ConnectorsPage() {
           </div>
         )}
 
-        <div className="min-w-0" ref={mosaicAnchorRef}>
+        <div className={cn(showCategories && 'xl:grid xl:grid-cols-[12rem_minmax(0,1fr)] xl:items-start xl:gap-6')}>
+          {showCategories && (
+            <aside aria-label="Categorias do catálogo" className="hidden min-w-0 xl:block">
+              <h2 className="mb-2 px-2.5 text-sm font-semibold text-[var(--title)]">Categorias</h2>
+              <ul className="grid gap-1">
+                {categories.map(([name, count]) => (
+                  <li key={name ?? '*'}>
+                    <button type="button" aria-pressed={category === name} onClick={() => setCategory(name)}
+                      className="flex w-full items-center justify-between gap-2 rounded-lg px-2.5 py-2 text-left text-sm leading-5 text-[var(--text)] transition-colors hover:bg-[var(--surface-muted)] focus-visible:outline-[var(--accent)] aria-pressed:bg-[var(--accent)] aria-pressed:text-[var(--on-accent)]">
+                      <span className="min-w-0 break-words">{name ?? 'Todas'}</span>
+                      <span className="min-w-6 shrink-0 rounded-full bg-current/10 px-1.5 text-center text-xs font-semibold leading-5 tabular-nums">{count}</span>
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            </aside>
+          )}
+          <div className="min-w-0" ref={mosaicAnchorRef}>
           {/* Catálogo completo e Não instalados */}
           {(tab === 'all' || tab === 'available') && (
             <TabsContent key={tab} value={tab}>
@@ -415,7 +431,7 @@ export default function ConnectorsPage() {
                                 size="md"
                               />
                               <div className="min-w-0 flex-1">
-                                <h3 className="break-words text-[15px] font-semibold leading-5 text-[var(--title)]">
+                                <h3 className="break-words text-base font-semibold leading-snug tracking-[-0.015em] text-[var(--title)]">
                                   <Link
                                     href={installed ? `/installations/${installed.id}` : `/installations/new?template=${t.id}`}
                                     className="rounded-sm underline-offset-4 hover:underline focus-visible:outline-2 focus-visible:outline-[var(--accent)]"
@@ -432,7 +448,7 @@ export default function ConnectorsPage() {
                               </div>
                             </div>
 
-                            <p className="mt-3 line-clamp-2 min-h-10 text-[13px] leading-5 text-[var(--muted)]">
+                            <p className="mt-3 line-clamp-2 min-h-11 text-sm leading-[1.375rem] text-[var(--muted)]">
                               {t.description || 'Sem descrição.'}
                             </p>
 
@@ -575,7 +591,7 @@ export default function ConnectorsPage() {
                               <div className="flex items-start justify-between gap-1.5">
                                 <Link
                                   href={`/installations/${i.id}`}
-                                  className="min-w-0 break-words text-[15px] font-semibold leading-5 text-[var(--title)] hover:underline"
+                                  className="min-w-0 break-words text-base font-semibold leading-snug tracking-[-0.015em] text-[var(--title)] hover:underline"
                                 >
                                   {i.name}
                                 </Link>
@@ -656,7 +672,7 @@ export default function ConnectorsPage() {
                             />
                             <div className="min-w-0 flex-1">
                               <div className="flex items-start justify-between gap-1.5">
-                                <h3 className="min-w-0 break-words text-[15px] font-semibold leading-5 text-[var(--title)]">
+                                <h3 className="min-w-0 break-words text-base font-semibold leading-snug tracking-[-0.015em] text-[var(--title)]">
                                   {t.name}
                                 </h3>
                                 <div className="shrink-0">
@@ -669,7 +685,7 @@ export default function ConnectorsPage() {
                             </div>
                           </div>
 
-                          <p className="mt-3 line-clamp-2 min-h-10 text-[13px] leading-5 text-[var(--muted)]">
+                          <p className="mt-3 line-clamp-2 min-h-11 text-sm leading-[1.375rem] text-[var(--muted)]">
                             {t.reviewNote ? `Nota: ${t.reviewNote}` : t.description || 'Sem descrição.'}
                           </p>
                         </div>
@@ -689,6 +705,7 @@ export default function ConnectorsPage() {
               </section>
             )}
           </TabsContent>
+          </div>
         </div>
       </Tabs>
 

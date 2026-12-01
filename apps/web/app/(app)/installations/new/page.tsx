@@ -16,7 +16,7 @@ import { Button } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
 import { FormField } from '@/components/ui/form-field';
 import { Input } from '@/components/ui/input';
-import { Skeleton } from '@/components/ui/skeleton';
+import ConnectorLoading from '../loading';
 import { api, errorMessage, fieldErrors } from '@/lib/api';
 import { slugify, useApi } from '@/lib/hooks';
 import type { OAuthRegistrationInfo, RestEndpointSummary, Template } from '@/lib/types';
@@ -115,9 +115,9 @@ function ConfigureCatalogConnector() {
     setSaving(false);
   }
 
-  if (!templateId || sourceParam === 'remote') return <Skeleton className="h-72 w-full" />;
+  if (!templateId || sourceParam === 'remote') return <ConnectorLoading />;
   if (catalog.error) return <ErrorState message={catalog.error} onRetry={catalog.reload} />;
-  if (catalog.loading) return <Skeleton className="h-72 w-full" />;
+  if (catalog.loading) return <ConnectorLoading />;
   if (!template) {
     return (
       <ErrorState
@@ -284,7 +284,7 @@ function ConfigureCatalogConnector() {
 
 export default function NewCatalogInstallationPage() {
   return (
-    <Suspense fallback={<Skeleton className="h-72 w-full" />}>
+    <Suspense fallback={<ConnectorLoading />}>
       <ConfigureCatalogConnector />
     </Suspense>
   );
