@@ -32,7 +32,7 @@ export default function ForgotPasswordPage() {
   return (
     <AuthLayout
       title="Redefinir senha"
-      description="Informe o email da conta. Se ele existir, enviamos um link que vale por 1 hora."
+      description={sent ? undefined : "Informe o email da conta para receber um link de redefinição."}
       footer={
         <Link href="/login" className="font-medium text-[var(--accent)] hover:underline">
           Voltar para o login
@@ -40,7 +40,7 @@ export default function ForgotPasswordPage() {
       }
     >
       {sent ? (
-        <FormAlert tone="success">Se houver uma conta com esse email, o link já está a caminho.</FormAlert>
+        <FormAlert tone="success">Se houver uma conta com esse email, você receberá um link válido por uma hora.</FormAlert>
       ) : (
         <form onSubmit={submit} className="grid gap-5" noValidate>
           {error && !fields.email && <FormAlert>{error}</FormAlert>}
