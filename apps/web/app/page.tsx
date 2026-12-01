@@ -83,10 +83,10 @@ export default function Landing() {
         <div className="relative z-10 mx-auto grid max-w-6xl items-center gap-10 px-4 py-14 sm:px-6 sm:py-20 lg:grid-cols-[1.05fr_1fr]">
           <div>
             <h1 className="max-w-[18ch] text-balance text-[clamp(2.65rem,5.2vw,4.8rem)] font-semibold leading-[1.02] tracking-[-0.04em] text-white">
-              Seus agentes conectados às ferramentas da sua equipe.
+              Um endereço para conectar seus agentes a MCPs e APIs.
             </h1>
             <p className="mt-6 max-w-lg text-[1.08rem] leading-7 text-white/80">
-              Reúna conectores MCP e APIs REST em um único endereço. Escolha o que cada agente pode usar e acompanhe as chamadas em um só lugar.
+              Transforme endpoints REST em ferramentas e reúna seus servidores MCP. Escolha o que cada agente pode usar e acompanhe cada chamada no Plugway.
             </p>
             <div className="mt-8 flex flex-wrap gap-3">
               <Link href="/register" className={`${cta} bg-[var(--golden)] text-[#191711] hover:bg-[#ffd185]`}>
@@ -157,7 +157,7 @@ export default function Landing() {
         id="observabilidade"
         eyebrow="Observabilidade"
         title="Saiba o que seus agentes fazem."
-        sub="Cada chamada vira uma linha: tool, status, duração e tamanho. Sem guardar conteúdo."
+        sub="Compare o volume de chamadas, encontre as ferramentas com mais erros e abra os detalhes de uma execução. O histórico guarda metadados por 30 dias."
         bullets={['Taxa de erro, p50 e p95 por período', 'Ranking de tools e MCPs mais usados', 'Retenção de 30 dias, só metadados']}
         reverse
       >
@@ -205,8 +205,6 @@ export default function Landing() {
 
       <section className="px-4 pb-20 sm:px-6">
         <div className="ink relative mx-auto max-w-6xl overflow-hidden rounded-[20px] px-6 py-16 text-center">
-          <div className="dot-grid absolute inset-0 opacity-70" aria-hidden="true" />
-
           <div className="relative">
             <Boxes className="mx-auto h-8 w-8 text-[var(--golden)]" aria-hidden="true" strokeWidth={1.5} />
             <h2 className="mt-4 text-[clamp(26px,3.4vw,38px)] font-semibold tracking-[-0.03em] text-white">Qual ferramenta seu agente precisa acessar primeiro?</h2>

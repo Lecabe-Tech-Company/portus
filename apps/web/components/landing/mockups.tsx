@@ -46,12 +46,12 @@ export function AgentTerminal() {
           <i className="h-2.5 w-2.5 rounded-full bg-white/15" />
           <i className="h-2.5 w-2.5 rounded-full bg-white/15" />
         </span>
-        <span className="code-block text-[11px] text-white/45">agente → plugway.lecabe.com.br/mcp</span>
+        <span className="code-block text-[11px] text-white/65">agente → plugway.lecabe.com.br/mcp</span>
         <span className="inline-flex items-center gap-1 text-[11px] text-emerald-300">
           <span className="h-1.5 w-1.5 rounded-full bg-emerald-300" aria-hidden="true" /> conectado
         </span>
       </div>
-      <pre className="code-block overflow-x-auto px-5 py-4 text-[12px] leading-[1.75] text-white/80">
+      <pre className="code-block whitespace-pre-wrap [overflow-wrap:anywhere] px-5 py-4 text-[12px] leading-[1.75] text-white/80">
         <span className="text-[#f5c77e]">→ list_mcp_tools</span>()
         {'\n'}
         <span className="text-white/65">{'{'} mcps: [</span>
