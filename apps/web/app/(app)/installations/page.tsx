@@ -1,6 +1,7 @@
 'use client';
 
 import Link from 'next/link';
+import { MotionConfig } from 'motion/react';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Check,
@@ -26,7 +27,7 @@ import {
 import { TemplateDialog } from '@/components/template-form';
 import { Badge, StatusBadge } from '@/components/ui/badge';
 import { Button, IconButton } from '@/components/ui/button';
-import { Card, CardFooter } from '@/components/ui/card';
+import { CardFooter } from '@/components/ui/card';
 import { confirmAction } from '@/components/ui/confirm-dialog';
 import { DataTablePagination, usePagination } from '@/components/ui/data-table';
 import { Input } from '@/components/ui/input';
@@ -43,7 +44,7 @@ type TabKey = 'all' | 'installed' | 'available' | 'mine';
 const DEFAULT_COLS = 4;
 const DEFAULT_PAGE_SIZE = 8;
 /** Altura conservadora de cada card compacto + folga para garantir zero barra de rolagem vertical. */
-const ESTIMATED_CARD_HEIGHT = 204;
+const ESTIMATED_CARD_HEIGHT = 212;
 const GRID_GAP_PX = 14;
 /** Espaço reservado abaixo do grid: margem + barra de paginação + padding inferior do shell. */
 const RESERVED_BOTTOM_PX = 92;
@@ -56,7 +57,7 @@ const REVIEW_STATUS = {
 } as const;
 
 const selectCls =
-  'h-8 rounded-[var(--radius-control)] border border-[var(--border)] bg-[var(--surface)] px-2.5 text-[12.5px] text-[var(--title)] outline-none focus-visible:border-[var(--accent)] focus-visible:ring-[3px] focus-visible:ring-[var(--focus-ring)]';
+  'h-11 min-w-0 w-full sm:h-9 sm:w-auto rounded-[var(--radius-control)] border border-[var(--border)] bg-[var(--surface)] px-2.5 text-[12.5px] text-[var(--title)] outline-none focus-visible:border-[var(--accent)] focus-visible:ring-[3px] focus-visible:ring-[var(--focus-ring)]';
 
 function installedOf(installs: InstallationSummary[] | null | undefined, t: Template) {
   return installs?.find((i) => i.template && (i.template.id === t.id || i.template.slug === t.slug)) ?? null;
@@ -64,8 +65,7 @@ function installedOf(installs: InstallationSummary[] | null | undefined, t: Temp
 
 /**
  * Calcula colunas e quantidade de cards por página conforme a largura útil do container
- * e a altura disponível na viewport, evitando barra de rolagem vertical tanto em tela cheia
- * (ex.: 2K 27" -> 4×2 = 8 cards) quanto em meia tela (3×2 = 6 ou 2×2 = 4 cards).
+ * e a altura disponível. Em coluna única, prioriza a rolagem entre conectores.
  */
 function useViewportMosaicLayout(containerRef: React.RefObject<HTMLDivElement | null>, recalcKey: string) {
   const [layout, setLayout] = useState<{ cols: number; pageSize: number; measured: boolean }>({
@@ -84,16 +84,16 @@ function useViewportMosaicLayout(containerRef: React.RefObject<HTMLDivElement | 
       if (width <= 0) return;
 
       let cols = 1;
-      if (width >= 1120) cols = 4;
-      else if (width >= 780) cols = 3;
-      else if (width >= 520) cols = 2;
+      if (width >= 1220) cols = 4;
+      else if (width >= 900) cols = 3;
+      else if (width >= 580) cols = 2;
 
-      const maxRows = cols >= 3 ? 2 : cols === 2 ? 3 : 3;
+      const maxRows = 4;
       const documentTop = rect.top + window.scrollY;
       const availableHeight = Math.max(ESTIMATED_CARD_HEIGHT, window.innerHeight - documentTop - RESERVED_BOTTOM_PX);
       const fitRows = Math.max(1, Math.floor((availableHeight + GRID_GAP_PX) / (ESTIMATED_CARD_HEIGHT + GRID_GAP_PX)));
       const rows = Math.min(maxRows, fitRows);
-      const pageSize = Math.max(1, cols * rows);
+      const pageSize = cols === 1 ? 6 : cols * rows;
 
       setLayout((prev) =>
         prev.measured && prev.cols === cols && prev.pageSize === pageSize ? prev : { cols, pageSize, measured: true },
@@ -199,7 +199,7 @@ export default function ConnectorsPage() {
       if (kind === 'stdio' && t.transport !== 'stdio') return false;
       if (kind === 'remote' && t.transport !== 'http' && t.transport !== 'sse') return false;
       if (!term) return true;
-      return `${t.name} ${t.slug} ${t.description} ${t.packageRef ?? ''} ${t.url ?? ''}`.toLowerCase().includes(term);
+      return `${t.name} ${t.slug} ${t.category ?? ''} ${t.description} ${t.packageRef ?? ''} ${t.url ?? ''}`.toLowerCase().includes(term);
     });
   }, [catalogWithInstall, tab, kind, q]);
 
@@ -209,6 +209,7 @@ export default function ConnectorsPage() {
     return [...counts].sort(([a], [b]) => a.localeCompare(b, 'pt-BR'));
   }, [matchingCatalog]);
   const filteredCatalog = category === null ? matchingCatalog : matchingCatalog.filter(({ t }) => t.category === category);
+  const hasFilters = Boolean(q || kind !== 'all' || category !== null);
   const showCategories = tab === 'all' || tab === 'available';
 
   const statusCounts = useMemo(() => {
@@ -230,7 +231,7 @@ export default function ConnectorsPage() {
     mosaicAnchorRef,
     `${tab}|${installedList.length > 0 ? 1 : 0}`,
   );
-  const gridClass = cn('grid gap-3.5', !measured && 'grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4');
+  const gridClass = cn('grid gap-3.5 motion-safe:animate-[fade-in_160ms_ease-out]', !measured && 'grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4');
   const gridStyle = measured ? { gridTemplateColumns: `repeat(${cols}, minmax(0, 1fr))` } : undefined;
 
   const catalogPager = usePagination(filteredCatalog, {
@@ -252,17 +253,17 @@ export default function ConnectorsPage() {
   const error = catalog.error ?? installs.error;
 
   return (
-    <>
+    <MotionConfig reducedMotion="user">
       <PageHeader
         title="Conectores"
         description="Explore o catálogo de conectores, gerencie os já instalados e conecte servidores remotos por URL."
       >
-        <Button variant="outline" onClick={() => setDialog({ base: null })}>
-          <Upload className="h-3.5 w-3.5" /> Publicar no Catálogo
+        <Button variant="outline" className="max-sm:min-h-11" onClick={() => setDialog({ base: null })}>
+          <Upload className="h-3.5 w-3.5" /> Publicar conector
         </Button>
-        <Button asChild>
+        <Button asChild className="max-sm:min-h-11">
           <Link href="/installations/remote">
-            <Plus className="h-3.5 w-3.5" /> Conector Personalizado
+            <Plus className="h-3.5 w-3.5" /> Conectar por URL
           </Link>
         </Button>
       </PageHeader>
@@ -278,8 +279,8 @@ export default function ConnectorsPage() {
       )}
 
       <Tabs value={tab} onValueChange={(v) => setTab(v as TabKey)}>
-        <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
-          <TabsList>
+        <div className="mb-5 flex flex-col items-start gap-3">
+          <TabsList aria-label="Visualização de conectores" className="grid h-auto w-full grid-cols-2 rounded-lg p-1 sm:flex sm:w-fit sm:rounded-full [&>button]:h-11 sm:[&>button]:h-8 [&>button]:rounded-md sm:[&>button]:rounded-full">
             <TabsTrigger value="all">Catálogo ({catalogWithInstall.length})</TabsTrigger>
             <TabsTrigger value="installed">Instalados ({installedList.length})</TabsTrigger>
             <TabsTrigger value="available">Não instalados ({availableCount})</TabsTrigger>
@@ -289,8 +290,8 @@ export default function ConnectorsPage() {
           </TabsList>
 
           {tab !== 'mine' && (
-            <div className="flex flex-wrap items-center gap-2">
-              <div className="relative w-full sm:w-64">
+            <div className="grid w-full grid-cols-2 gap-2 sm:flex sm:items-center">
+              <div className="relative col-span-2 sm:min-w-40 sm:flex-1">
                 <Search
                   className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-[var(--placeholder)]"
                   aria-hidden="true"
@@ -298,8 +299,8 @@ export default function ConnectorsPage() {
                 <Input
                   type="search"
                   aria-label="Buscar conector"
-                  placeholder="Buscar por nome, slug ou pacote"
-                  className="pl-8"
+                  placeholder={showCategories ? "Buscar por nome, categoria ou pacote" : "Buscar conector instalado"}
+                  className="h-11 pl-8 sm:h-9"
                   value={q}
                   onChange={(e) => setQ(e.target.value)}
                 />
@@ -318,21 +319,36 @@ export default function ConnectorsPage() {
                   <option value="remote">Remotos (HTTP/SSE)</option>
                 </select>
               )}
+              {showCategories && (
+                <select
+                  aria-label="Filtrar por categoria"
+                  className={selectCls}
+                  value={category ?? ''}
+                  onChange={(e) => setCategory(e.target.value || null)}
+                >
+                  <option value="">Todas as categorias</option>
+                  {category && !categoryCounts.some(([name]) => name === category) && (
+                    <option value={category}>{category} (0)</option>
+                  )}
+                  {categoryCounts.map(([name, count]) => (
+                    <option key={name} value={name}>{name} ({count})</option>
+                  ))}
+                </select>
+              )}
             </div>
           )}
         </div>
 
         {tab === 'installed' && installedList.length > 0 && (
-          <div role="radiogroup" aria-label="Filtrar por status" className="mb-3.5 flex flex-wrap gap-1.5">
+          <div role="group" aria-label="Filtrar por status" className="mb-3.5 flex flex-wrap gap-1.5">
             {STATUS_FILTERS.filter((f) => f === 'all' || statusCounts[f]).map((f) => (
               <button
                 key={f}
                 type="button"
-                role="radio"
-                aria-checked={statusFilter === f}
+                aria-pressed={statusFilter === f}
                 onClick={() => setStatusFilter(f)}
                 className={cn(
-                  'h-7.5 cursor-pointer rounded-md border px-2.5 text-[12px] font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--focus-ring)]',
+                  'min-h-11 sm:min-h-8 cursor-pointer rounded-md border px-2.5 text-[12px] font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--focus-ring)]',
                   statusFilter === f
                     ? 'border-[var(--accent)] bg-[var(--accent)] text-[var(--on-accent)]'
                     : 'border-[var(--border)] bg-[var(--surface)] text-[var(--text)] hover:bg-[var(--surface-muted)]',
@@ -345,47 +361,35 @@ export default function ConnectorsPage() {
           </div>
         )}
 
-        {/* Âncora medida pelo ResizeObserver para ajustar o mosaico à viewport sem rolagem vertical */}
-        <div className={showCategories ? 'grid items-start gap-4 md:grid-cols-[10rem_minmax(0,1fr)]' : undefined}>
-          {showCategories && (
-            <nav aria-label="Categorias" className="grid max-h-44 gap-1 overflow-y-auto rounded-lg border border-[var(--border)] p-2 md:max-h-[65vh]">
-              <h2 className="px-2 py-1 text-sm font-semibold">Categorias</h2>
-              {([[null, matchingCatalog.length], ...categoryCounts] as [string | null, number][]).map(([name, count]) => (
-                <button key={name ?? ''} type="button" aria-pressed={category === name} onClick={() => setCategory(name)}
-                  className={cn('flex items-center justify-between gap-2 rounded px-2 py-1.5 text-left text-sm', category === name && 'bg-[var(--accent)] text-[var(--on-accent)]')}>
-                  <span className="min-w-0 break-words">{name ?? 'Todas'}</span><span className="tabular-nums">{count}</span>
-                </button>
-              ))}
-            </nav>
-          )}
-          <div className="min-w-0" ref={mosaicAnchorRef}>
+        <div className="min-w-0" ref={mosaicAnchorRef}>
           {/* Catálogo completo e Não instalados */}
           {(tab === 'all' || tab === 'available') && (
-            <TabsContent value={tab}>
+            <TabsContent key={tab} value={tab}>
               {loading && <MosaicSkeleton cols={cols} count={pageSize} measured={measured} />}
-              {!loading && !filteredCatalog.length && (
+              {!error && !loading && !filteredCatalog.length && (
                 <EmptyState
                   icon={Plug}
-                  title={q || kind !== 'all' ? 'Nenhum conector encontrado' : 'Nenhum conector disponível nesta aba'}
+                  title={hasFilters ? 'Nenhum conector encontrado' : 'Nenhum conector disponível nesta aba'}
                   description={
-                    q || kind !== 'all'
+                    hasFilters
                       ? 'Tente ajustar os filtros ou adicione um conector personalizado por URL.'
-                      : 'Todos os conectores do catálogo já estão instalados.'
+                      : tab === 'available' ? 'Todos os conectores do catálogo já estão instalados.' : 'Adicione um conector personalizado por URL para começar.'
                   }
                   action={
-                    q || kind !== 'all' ? (
+                    hasFilters ? (
                       <Button
                         variant="outline"
                         onClick={() => {
                           setQ('');
                           setKind('all');
+                          setCategory(null);
                         }}
                       >
                         Limpar filtros
                       </Button>
                     ) : (
                       <Button asChild>
-                        <Link href="/installations/remote">Conector Personalizado</Link>
+                        <Link href="/installations/remote">Conector personalizado</Link>
                       </Button>
                     )
                   }
@@ -393,16 +397,16 @@ export default function ConnectorsPage() {
               )}
               {!loading && filteredCatalog.length > 0 && (
                 <section className="space-y-3.5">
-                  <div className={gridClass} style={gridStyle}>
+                  <div key={catalogPager.pagination.page} className={gridClass} style={gridStyle}>
                     {catalogPager.pageItems.map(({ t, installed }) => {
                       const builtin = t.transport === 'builtin';
                       const required = t.configSchema.filter((c) => c.required).length;
                       return (
-                        <Card
+                        <article
                           key={t.id}
-                          className="flex h-full flex-col justify-between transition-colors hover:border-[var(--border-strong)]"
+                          className="flex h-full min-w-0 flex-col justify-between rounded-xl border border-[var(--border)] bg-[var(--surface)] transition-colors hover:border-[var(--border-strong)] focus-within:border-[var(--accent)]"
                         >
-                          <div className="flex flex-1 flex-col p-3.5 pb-3">
+                          <div className="flex flex-1 flex-col p-4 pb-3">
                             <div className="flex items-start gap-3">
                               <ConnectorLogo
                                 logoUrl={t.logoUrl}
@@ -411,31 +415,34 @@ export default function ConnectorsPage() {
                                 size="md"
                               />
                               <div className="min-w-0 flex-1">
-                                <div className="flex items-start justify-between gap-1.5">
-                                  <h3 className="truncate text-[14px] font-semibold leading-5 text-[var(--title)]">
+                                <h3 className="break-words text-[15px] font-semibold leading-5 text-[var(--title)]">
+                                  <Link
+                                    href={installed ? `/installations/${installed.id}` : `/installations/new?template=${t.id}`}
+                                    className="rounded-sm underline-offset-4 hover:underline focus-visible:outline-2 focus-visible:outline-[var(--accent)]"
+                                  >
                                     {t.name}
-                                  </h3>
-                                  {installed && (
-                                    <Badge variant="positive" className="shrink-0 gap-1">
-                                      <Check className="h-3 w-3" aria-hidden="true" strokeWidth={2.5} /> Instalado
-                                    </Badge>
-                                  )}
-                                </div>
+                                  </Link>
+                                </h3>
                                 <p
-                                  className="code-block mt-0.5 truncate text-[11px] text-[var(--muted)]"
+                                  className="mt-1 break-words text-xs text-[var(--muted)]"
                                   title={builtin ? 'nativo · APIs REST via Plugway' : (t.packageRef ?? t.url ?? undefined)}
                                 >
-                                  {builtin ? 'nativo · APIs REST via Plugway' : (t.packageRef ?? t.url)}
+                                  {t.category || TRANSPORT_LABEL[t.transport]}
                                 </p>
                               </div>
                             </div>
 
-                            <p className="mt-2.5 line-clamp-2 h-[36px] text-[12.5px] leading-[18px] text-[var(--muted)]">
+                            <p className="mt-3 line-clamp-2 min-h-10 text-[13px] leading-5 text-[var(--muted)]">
                               {t.description || 'Sem descrição.'}
                             </p>
 
                             <div className="mt-2.5 flex flex-wrap items-center gap-1.5">
                               <Badge variant={builtin ? 'info' : 'outline'}>{TRANSPORT_LABEL[t.transport]}</Badge>
+                              {installed && (
+                                <Badge variant="positive" className="shrink-0 gap-1">
+                                  <Check className="h-3 w-3" aria-hidden="true" strokeWidth={2.5} /> Instalado
+                                </Badge>
+                              )}
                               {t.upstreamAuth === 'oauth' && <Badge variant="golden">OAuth</Badge>}
                               {t.visibility === 'private' && <Badge variant="neutral">Privado</Badge>}
                               {required > 0 && (
@@ -446,7 +453,7 @@ export default function ConnectorsPage() {
                             </div>
                           </div>
 
-                          <CardFooter className="justify-between gap-2 px-3.5 py-2.5">
+                          <CardFooter className="flex-wrap justify-between gap-2 rounded-b-xl bg-transparent px-4 py-2.5">
                             <div className="flex items-center gap-1">
                               <span
                                 className="tabular inline-flex items-center gap-1 text-[11.5px] text-[var(--muted)]"
@@ -487,7 +494,7 @@ export default function ConnectorsPage() {
                                       href={`/installations/new?template=${t.id}`}
                                       title="Instalar uma nova instância com outra configuração"
                                     >
-                                      Outra
+                                      Nova instância
                                     </Link>
                                   </Button>
                                   <Button asChild size="sm" variant="outline">
@@ -501,7 +508,7 @@ export default function ConnectorsPage() {
                               )}
                             </div>
                           </CardFooter>
-                        </Card>
+                        </article>
                       );
                     })}
                   </div>
@@ -515,7 +522,7 @@ export default function ConnectorsPage() {
           {/* Conectores instalados (catálogo + personalizados remotos) */}
           <TabsContent value="installed">
             {loading && <MosaicSkeleton cols={cols} count={pageSize} measured={measured} />}
-            {!loading && !installedList.length && (
+            {!error && !loading && !installedList.length && (
               <EmptyState
                 icon={Plug}
                 title="Nenhum conector instalado ainda"
@@ -526,7 +533,7 @@ export default function ConnectorsPage() {
                       Explorar catálogo
                     </Button>
                     <Button asChild>
-                      <Link href="/installations/remote">Conector Personalizado</Link>
+                      <Link href="/installations/remote">Conector personalizado</Link>
                     </Button>
                   </div>
                 }
@@ -541,16 +548,16 @@ export default function ConnectorsPage() {
 
             {!loading && filteredInstalled.length > 0 && (
               <section className="space-y-3.5">
-                <div className={gridClass} style={gridStyle}>
+                <div key={installedPager.pagination.page} className={gridClass} style={gridStyle}>
                   {installedPager.pageItems.map((i) => {
                     const failing = Boolean(i.lastError) && i.status !== 'ok';
                     const builtin = i.transport === 'builtin';
                     return (
-                      <Card
+                      <article
                         key={i.id}
-                        className="flex h-full flex-col justify-between transition-colors hover:border-[var(--border-strong)]"
+                        className="flex h-full min-w-0 flex-col justify-between rounded-xl border border-[var(--border)] bg-[var(--surface)] transition-colors hover:border-[var(--border-strong)] focus-within:border-[var(--accent)]"
                       >
-                        <div className="flex flex-1 flex-col p-3.5 pb-3">
+                        <div className="flex flex-1 flex-col p-4 pb-3">
                           <div className="flex items-start gap-3">
                             <Link
                               href={`/installations/${i.id}`}
@@ -568,7 +575,7 @@ export default function ConnectorsPage() {
                               <div className="flex items-start justify-between gap-1.5">
                                 <Link
                                   href={`/installations/${i.id}`}
-                                  className="truncate text-[14px] font-semibold leading-5 text-[var(--title)] hover:underline"
+                                  className="min-w-0 break-words text-[15px] font-semibold leading-5 text-[var(--title)] hover:underline"
                                 >
                                   {i.name}
                                 </Link>
@@ -611,13 +618,13 @@ export default function ConnectorsPage() {
                           </div>
                         </div>
 
-                        <CardFooter className="justify-between gap-2 px-3.5 py-2.5">
+                        <CardFooter className="flex-wrap justify-between gap-2 rounded-b-xl bg-transparent px-4 py-2.5">
                           <Badge variant={builtin ? 'info' : 'outline'}>{TRANSPORT_LABEL[i.transport]}</Badge>
                           <Button asChild size="sm" variant="outline">
                             <Link href={`/installations/${i.id}`}>Abrir</Link>
                           </Button>
                         </CardFooter>
-                      </Card>
+                      </article>
                     );
                   })}
                 </div>
@@ -631,15 +638,15 @@ export default function ConnectorsPage() {
           <TabsContent value="mine">
             {mine.data && mine.data.length > 0 && (
               <section className="space-y-3.5">
-                <div className={gridClass} style={gridStyle}>
+                <div key={minePager.pagination.page} className={gridClass} style={gridStyle}>
                   {minePager.pageItems.map((t) => {
                     const [tone, label] = REVIEW_STATUS[t.status];
                     return (
-                      <Card
+                      <article
                         key={t.id}
-                        className="flex h-full flex-col justify-between transition-colors hover:border-[var(--border-strong)]"
+                        className="flex h-full min-w-0 flex-col justify-between rounded-xl border border-[var(--border)] bg-[var(--surface)] transition-colors hover:border-[var(--border-strong)] focus-within:border-[var(--accent)]"
                       >
-                        <div className="flex flex-1 flex-col p-3.5 pb-3">
+                        <div className="flex flex-1 flex-col p-4 pb-3">
                           <div className="flex items-start gap-3">
                             <ConnectorLogo
                               logoUrl={t.logoUrl}
@@ -649,7 +656,7 @@ export default function ConnectorsPage() {
                             />
                             <div className="min-w-0 flex-1">
                               <div className="flex items-start justify-between gap-1.5">
-                                <h3 className="truncate text-[14px] font-semibold leading-5 text-[var(--title)]">
+                                <h3 className="min-w-0 break-words text-[15px] font-semibold leading-5 text-[var(--title)]">
                                   {t.name}
                                 </h3>
                                 <div className="shrink-0">
@@ -662,18 +669,18 @@ export default function ConnectorsPage() {
                             </div>
                           </div>
 
-                          <p className="mt-2.5 line-clamp-2 h-[36px] text-[12.5px] leading-[18px] text-[var(--muted)]">
+                          <p className="mt-3 line-clamp-2 min-h-10 text-[13px] leading-5 text-[var(--muted)]">
                             {t.reviewNote ? `Nota: ${t.reviewNote}` : t.description || 'Sem descrição.'}
                           </p>
                         </div>
 
-                        <CardFooter className="justify-between gap-2 px-3.5 py-2.5">
+                        <CardFooter className="flex-wrap justify-between gap-2 rounded-b-xl bg-transparent px-4 py-2.5">
                           <span className="text-[11.5px] text-[var(--muted)]">Enviado em {formatDate(t.createdAt)}</span>
                           <Button size="sm" variant="outline" onClick={() => setDialog({ base: t })}>
                             Nova versão
                           </Button>
                         </CardFooter>
-                      </Card>
+                      </article>
                     );
                   })}
                 </div>
@@ -682,7 +689,6 @@ export default function ConnectorsPage() {
               </section>
             )}
           </TabsContent>
-          </div>
         </div>
       </Tabs>
 
@@ -712,6 +718,6 @@ export default function ConnectorsPage() {
           }}
         />
       )}
-    </>
+    </MotionConfig>
   );
 }
