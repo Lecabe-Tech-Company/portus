@@ -520,8 +520,8 @@ export default function ImportApiPage() {
         {(
           [
             { n: 1, label: 'Fonte da API', sub: 'URL ou arquivo (até 10 MiB)' },
-            { n: 2, label: 'Revisar & Selecionar', sub: 'API de destino e endpoints' },
-            { n: 3, label: 'Importação (SSE)', sub: 'Fila assíncrona em tempo real' },
+            { n: 2, label: 'Revisar endpoints', sub: 'API de destino e endpoints' },
+            { n: 3, label: 'Acompanhar importação', sub: 'Progresso e resultados' },
           ] as const
         ).map((s) => {
           const done = activeStep > s.n;
@@ -529,6 +529,7 @@ export default function ImportApiPage() {
           return (
             <li
               key={s.n}
+              aria-current={current ? 'step' : undefined}
               className={cn(
                 'flex items-center gap-3 rounded-[var(--radius-control)] px-3 py-2 transition-colors',
                 current && 'bg-[var(--surface-warm)]/70',
@@ -1087,6 +1088,7 @@ export default function ImportApiPage() {
                       <div className="flex flex-wrap items-start gap-3">
                         <Checkbox
                           className="mt-1"
+                          aria-label={`Selecionar ${op.method} ${op.path}`}
                           checked={checked}
                           disabled={!op.compatible || committing}
                           onCheckedChange={(v) => toggleOp(op, Boolean(v))}
@@ -1094,7 +1096,7 @@ export default function ImportApiPage() {
                         <HttpMethodBadge method={op.method} />
                         <div className="min-w-0 flex-1">
                           <div className="flex flex-wrap items-center gap-2">
-                            <span className="code-block text-[12.5px] font-medium text-[var(--title)]">{op.path}</span>
+                            <span className="code-block break-all text-[12.5px] font-medium text-[var(--title)]">{op.path}</span>
                             <span className="text-[12.5px] text-[var(--text)]">{op.name}</span>
                             {!op.compatible && <Badge variant="neutral">Incompatível</Badge>}
                             {op.urlParams.length > 0 && <Badge variant="outline">{op.urlParams.length} params</Badge>}

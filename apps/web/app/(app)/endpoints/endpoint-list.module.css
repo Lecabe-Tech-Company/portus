@@ -1,0 +1,51 @@
+@media (max-width: 48rem) {
+  .list,
+  .list tbody {
+    display: block;
+  }
+
+  .list thead {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+
+  .list tbody tr {
+    display: grid;
+    gap: 0.5rem;
+    padding: 1rem;
+  }
+
+  .list tbody td {
+    display: block;
+    min-width: 0;
+    max-width: 100%;
+    padding: 0;
+    text-align: start;
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+
+  .list td[data-label]::before {
+    display: block;
+    color: var(--muted);
+    font-size: 0.75rem;
+    content: attr(data-label);
+  }
+
+  .list td:has(a):first-child,
+  .list td:nth-child(2):has(a) {
+    order: -2;
+  }
+
+  .list td:last-child:has(a) {
+    order: -1;
+  }
+
+  .list td :global(.truncate) {
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+}

@@ -1,6 +1,7 @@
 'use client';
 
 import Link from 'next/link';
+import styles from './endpoint-list.module.css';
 import { useEffect, useMemo, useState } from 'react';
 import {
   ArrowRight,
@@ -153,17 +154,22 @@ export default function ApisPage() {
     <>
       <PageHeader
         title="APIs"
-        description="Gerencie suas APIs configuradas, importe especificações OpenAPI/Docs e exponha endpoints para os agentes."
+        description="Organize endpoints por API e configure a autenticação de cada serviço."
       >
-        <Button variant="outline" asChild>
-          <Link href="/endpoints/import">
-            <Download className="h-3.5 w-3.5" /> Importar API
-          </Link>
-        </Button>
         <Button asChild>
-          <Link href="/endpoints/new">
-            <Plus className="h-3.5 w-3.5" /> Configurar Novo Endpoint
-          </Link>
+          <Link href="/endpoints/import"><Download /> Importar API</Link>
+        </Button>
+        <Button
+          variant="outline"
+          onClick={() => {
+            setEditingService(null);
+            setServiceDialogOpen(true);
+          }}
+        >
+          <FolderPlus /> Criar API vazia
+        </Button>
+        <Button variant="ghost" asChild>
+          <Link href="/endpoints/new"><Plus /> Criar endpoint</Link>
         </Button>
       </PageHeader>
 
@@ -196,21 +202,7 @@ export default function ApisPage() {
         <EmptyState
           icon={Webhook}
           title="Nenhuma API configurada ainda"
-          description="Importe uma documentação OpenAPI, Swagger, Scribe, Postman ou URL de docs, ou configure seu primeiro endpoint manualmente."
-          action={
-            <div className="flex flex-wrap justify-center gap-2">
-              <Button variant="outline" asChild>
-                <Link href="/endpoints/import">
-                  <Download /> Importar API
-                </Link>
-              </Button>
-              <Button asChild>
-                <Link href="/endpoints/new">
-                  <Plus /> Configurar Novo Endpoint
-                </Link>
-              </Button>
-            </div>
-          }
+          description="Para começar, importe a documentação de uma API ou crie um endpoint manualmente."
         />
       )}
 
@@ -218,35 +210,23 @@ export default function ApisPage() {
         <DataTableSection
           pagination={servicesPager.pagination}
           toolbar={
-            <>
-              <div className="relative w-full sm:w-72">
-                <Search
-                  className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-[var(--placeholder)]"
-                  aria-hidden="true"
-                />
-                <Input
-                  type="search"
-                  aria-label="Buscar API"
-                  placeholder="Buscar API por nome, slug ou URL base…"
-                  className="pl-8"
-                  value={q}
-                  onChange={(e) => setQ(e.target.value)}
-                />
-              </div>
-              <Button
-                variant="ghost"
-                size="sm"
-                onClick={() => {
-                  setEditingService(null);
-                  setServiceDialogOpen(true);
-                }}
-              >
-                <FolderPlus className="h-3.5 w-3.5" /> Nova API vazia
-              </Button>
-            </>
+            <div className="relative w-full sm:w-72">
+              <Search
+                className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-[var(--placeholder)]"
+                aria-hidden="true"
+              />
+              <Input
+                type="search"
+                aria-label="Buscar API"
+                placeholder="Buscar API por nome, slug ou URL base…"
+                className="pl-8"
+                value={q}
+                onChange={(e) => setQ(e.target.value)}
+              />
+            </div>
           }
         >
-          <Table>
+          <Table className={styles.list}>
             <TableHeader>
               <TableRow>
                 <TableHead>API</TableHead>
@@ -264,7 +244,7 @@ export default function ApisPage() {
                   <TableCell className="min-w-[200px]">
                     <Link
                       href={`/endpoints/services/${svc.id}`}
-                      className="group flex items-center gap-3 focus-visible:outline-none"
+                      className="group flex items-center gap-3 rounded-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--focus-ring)]"
                     >
                       <span className="grid size-8 shrink-0 place-items-center rounded-[var(--radius-control)] bg-[var(--surface-warm)] text-[var(--title)]">
                         <Layers className="h-4 w-4" aria-hidden="true" />
@@ -277,12 +257,12 @@ export default function ApisPage() {
                       </span>
                     </Link>
                   </TableCell>
-                  <TableCell className="max-w-xs">
+                  <TableCell data-label="URL base" className="max-w-xs">
                     <span className="code-block block truncate text-[12px] text-[var(--muted)]">
                       {svc.baseUrl || '—'}
                     </span>
                   </TableCell>
-                  <TableCell className="whitespace-nowrap">
+                  <TableCell data-label="Autenticação" className="whitespace-nowrap">
                     <Link
                       href={`/endpoints/services/${svc.id}/auth`}
                       className="inline-flex rounded-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--focus-ring)]"
@@ -291,7 +271,7 @@ export default function ApisPage() {
                       {authBadge(svc)}
                     </Link>
                   </TableCell>
-                  <TableCell className="tabular whitespace-nowrap text-right text-[13px]">
+                  <TableCell data-label="Endpoints" className="tabular whitespace-nowrap text-right text-[13px]">
                     <Link
                       href={`/endpoints/services/${svc.id}`}
                       className="font-semibold text-[var(--title)] hover:underline"
@@ -302,12 +282,12 @@ export default function ApisPage() {
                       <span className="ml-1 text-[11.5px] text-[var(--muted)]">({svc.activeEndpointCount} ativos)</span>
                     )}
                   </TableCell>
-                  <TableCell className="whitespace-nowrap">
+                  <TableCell data-label="Origem" className="whitespace-nowrap">
                     <Badge variant="outline">
                       {SOURCE_FORMAT_LABELS[svc.sourceFormat ?? 'manual'] ?? svc.sourceFormat ?? 'Manual'}
                     </Badge>
                   </TableCell>
-                  <TableCell className="whitespace-nowrap text-right text-[12px] text-[var(--muted)]">
+                  <TableCell data-label="Atualizada" className="whitespace-nowrap text-right text-[12px] text-[var(--muted)]">
                     {relativeTime(svc.updatedAt)}
                   </TableCell>
                   <TableCell className="whitespace-nowrap text-right">
@@ -356,7 +336,7 @@ export default function ApisPage() {
                   <TableCell>
                     <Link
                       href="/endpoints/services/unassigned"
-                      className="group flex items-center gap-3 focus-visible:outline-none"
+                      className="group flex items-center gap-3 rounded-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--focus-ring)]"
                     >
                       <span className="grid size-8 shrink-0 place-items-center rounded-[var(--radius-control)] bg-[var(--surface-muted)] text-[var(--muted)]">
                         <Webhook className="h-4 w-4" aria-hidden="true" />
@@ -369,11 +349,11 @@ export default function ApisPage() {
                       </span>
                     </Link>
                   </TableCell>
-                  <TableCell className="text-[var(--muted)]">—</TableCell>
-                  <TableCell>
+                  <TableCell data-label="URL base" className="text-[var(--muted)]">—</TableCell>
+                  <TableCell data-label="Autenticação">
                     <Badge variant="neutral">Individual</Badge>
                   </TableCell>
-                  <TableCell className="tabular text-right font-semibold text-[var(--title)]">
+                  <TableCell data-label="Endpoints" className="tabular text-right font-semibold text-[var(--title)]">
                     {unassignedCount}
                     {unassignedActive !== unassignedCount && (
                       <span className="ml-1 text-[11.5px] font-normal text-[var(--muted)]">
@@ -381,10 +361,10 @@ export default function ApisPage() {
                       </span>
                     )}
                   </TableCell>
-                  <TableCell>
+                  <TableCell data-label="Origem">
                     <Badge variant="outline">Manual</Badge>
                   </TableCell>
-                  <TableCell className="text-right text-[var(--muted)]">—</TableCell>
+                  <TableCell data-label="Atualizada" className="text-right text-[var(--muted)]">—</TableCell>
                   <TableCell className="text-right">
                     <Button asChild size="sm" variant="outline">
                       <Link href="/endpoints/services/unassigned">Endpoints</Link>

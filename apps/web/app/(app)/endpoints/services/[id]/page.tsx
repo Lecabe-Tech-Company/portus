@@ -1,6 +1,7 @@
 'use client';
 
 import Link from 'next/link';
+import styles from '../../endpoint-list.module.css';
 import { use, useMemo, useState } from 'react';
 import { GitBranch, KeyRound, Pencil, Plus, Search, Webhook } from 'lucide-react';
 import { EmptyState, ErrorState } from '@/components/empty-state';
@@ -98,7 +99,7 @@ export default function ApiEndpointsPage({ params }: { params: Promise<{ id: str
             'Endpoints criados fora de uma API agrupada.'
           ) : (
             <span className="flex flex-wrap items-center gap-2">
-              {service!.baseUrl && <span className="code-block">{service!.baseUrl}</span>}
+              {service!.baseUrl && <span className="code-block break-all">{service!.baseUrl}</span>}
               {service!.description && <span>· {service!.description}</span>}
             </span>
           )
@@ -119,7 +120,7 @@ export default function ApiEndpointsPage({ params }: { params: Promise<{ id: str
         )}
         <Button asChild>
           <Link href={isUnassigned ? '/endpoints/new' : `/endpoints/new?serviceId=${id}`}>
-            <Plus className="h-3.5 w-3.5" /> Configurar Novo Endpoint
+            <Plus className="h-3.5 w-3.5" /> Criar endpoint
           </Link>
         </Button>
       </PageHeader>
@@ -128,11 +129,11 @@ export default function ApiEndpointsPage({ params }: { params: Promise<{ id: str
         <EmptyState
           icon={Webhook}
           title="Nenhum endpoint nesta API"
-          description="Configure o primeiro endpoint manualmente ou importe uma especificação."
+          description="Crie um endpoint para definir o método HTTP e a URL da chamada."
           action={
             <Button asChild>
               <Link href={isUnassigned ? '/endpoints/new' : `/endpoints/new?serviceId=${id}`}>
-                <Plus /> Configurar Novo Endpoint
+                <Plus /> Criar endpoint
               </Link>
             </Button>
           }
@@ -193,7 +194,7 @@ export default function ApiEndpointsPage({ params }: { params: Promise<{ id: str
           }
           pagination={endpointsPager.pagination}
         >
-          <Table>
+          <Table className={styles.list}>
             <TableHeader>
               <TableRow>
                 <TableHead>Método</TableHead>
@@ -211,13 +212,13 @@ export default function ApiEndpointsPage({ params }: { params: Promise<{ id: str
                 const postCount = ep.postHooksCount ?? 0;
                 return (
                   <TableRow key={ep.id}>
-                    <TableCell className="whitespace-nowrap">
+                    <TableCell data-label="Método" className="whitespace-nowrap">
                       <HttpMethodBadge method={ep.method} />
                     </TableCell>
                     <TableCell className="min-w-[200px]">
                       <Link
                         href={`/endpoints/${ep.id}`}
-                        className="group block focus-visible:outline-none"
+                        className="group block rounded-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--focus-ring)]"
                       >
                         <span className="block font-semibold text-[var(--title)] group-hover:underline">
                           {ep.name}
@@ -227,12 +228,12 @@ export default function ApiEndpointsPage({ params }: { params: Promise<{ id: str
                         </span>
                       </Link>
                     </TableCell>
-                    <TableCell className="max-w-sm">
+                    <TableCell data-label="URL" className="max-w-sm">
                       <span className="code-block block truncate text-[12px] text-[var(--muted)]" title={ep.url}>
                         {ep.url}
                       </span>
                     </TableCell>
-                    <TableCell className="whitespace-nowrap">
+                    <TableCell data-label="Fluxo / Parâmetros" className="whitespace-nowrap">
                       <div className="flex flex-wrap items-center gap-1.5">
                         {(preCount > 0 || postCount > 0) && (
                           <Badge variant="info" className="gap-1">
@@ -250,19 +251,19 @@ export default function ApiEndpointsPage({ params }: { params: Promise<{ id: str
                         )}
                       </div>
                     </TableCell>
-                    <TableCell className="whitespace-nowrap">
+                    <TableCell data-label="Status" className="whitespace-nowrap">
                       {ep.enabled ? (
                         <Badge variant="positive">Ativo</Badge>
                       ) : (
                         <Badge variant="neutral">Rascunho</Badge>
                       )}
                     </TableCell>
-                    <TableCell className="whitespace-nowrap text-right text-[12px] text-[var(--muted)]">
+                    <TableCell data-label="Atualizado" className="whitespace-nowrap text-right text-[12px] text-[var(--muted)]">
                       {relativeTime(ep.updatedAt)}
                     </TableCell>
                     <TableCell className="whitespace-nowrap text-right">
                       <Button asChild size="sm" variant="outline">
-                        <Link href={`/endpoints/${ep.id}`}>Verificar & Testar</Link>
+                        <Link href={`/endpoints/${ep.id}`}>Ver endpoint</Link>
                       </Button>
                     </TableCell>
                   </TableRow>

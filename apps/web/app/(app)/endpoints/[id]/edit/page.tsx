@@ -22,7 +22,7 @@ export default function EditRestEndpointPage({ params }: { params: Promise<{ id:
   return (
     <>
       <PageHeader
-        title={`Editar ${ep.name}`}
+        title="Editar endpoint"
         breadcrumbs={[
           { label: 'APIs', href: '/endpoints' },
           ep.service
