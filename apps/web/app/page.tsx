@@ -59,12 +59,8 @@ const FAQ = [
 
 export default function Landing() {
   return (
-    <div className="bg-white">
-      {/* Hero escuro com grade de pontos */}
+    <div className="bg-[var(--background)]">
       <div className="ink relative overflow-hidden">
-        <div className="dot-grid fade-bottom absolute inset-0" aria-hidden="true" />
-        <div className="glow-violet absolute inset-0" aria-hidden="true" />
-
         <header className="relative z-10 mx-auto flex h-16 max-w-6xl items-center justify-between px-4 sm:px-6">
           <Logo tone="light" />
           <nav aria-label="Seções" className="hidden items-center gap-7 text-[13.5px] text-white/70 md:flex">
@@ -84,37 +80,34 @@ export default function Landing() {
           </div>
         </header>
 
-        <div className="relative z-10 mx-auto max-w-6xl px-4 pb-20 pt-16 text-center sm:px-6 sm:pt-24">
-          <span className="inline-flex items-center gap-2 rounded-full border border-white/15 bg-white/5 px-3 py-1 text-[12px] text-white/75">
-            <span className="h-1.5 w-1.5 rounded-full bg-[#22D3EE]" aria-hidden="true" /> 2 tools no agente. Todos os MCPs atrás delas.
-          </span>
-          <h1 className="mx-auto mt-6 max-w-3xl text-[clamp(36px,6vw,64px)] font-semibold leading-[1.04] tracking-[-0.04em] text-white">
-            Todos os seus MCPs.
-            <br />
-            <span className="bg-gradient-to-r from-[#B7AEFF] to-[#7EE7F5] bg-clip-text text-transparent">Um endpoint só.</span>
-          </h1>
-          <p className="mx-auto mt-6 max-w-xl text-[16.5px] leading-7 text-white/65">
-            Instale MCPs de npm, PyPI, GitHub ou remotos. Libere por credencial. Conecte qualquer agente com <code className="code-block text-white/85">list_mcp_tools</code> e{' '}
-            <code className="code-block text-white/85">call_mcp_tool</code>, sem lotar o contexto.
-          </p>
-          <div className="mt-9 flex flex-col justify-center gap-3 sm:flex-row">
-            <Link href="/register" className={`${cta} bg-[var(--accent)] text-white hover:bg-[var(--accent-hover)]`}>
-              Criar meu hub <ArrowRight className="h-4 w-4" aria-hidden="true" />
-            </Link>
-            <a href="#clientes" className={`${cta} border border-white/15 text-white hover:bg-white/5`}>
-              <Terminal className="h-4 w-4" aria-hidden="true" /> Ver como conectar
-            </a>
+        <div className="relative z-10 mx-auto grid max-w-6xl items-center gap-10 px-4 py-14 sm:px-6 sm:py-20 lg:grid-cols-[1.05fr_1fr]">
+          <div>
+            <h1 className="max-w-[18ch] text-balance text-[clamp(2.65rem,5.2vw,4.8rem)] font-semibold leading-[1.02] tracking-[-0.04em] text-white">
+              Seus agentes conectados às ferramentas da sua equipe.
+            </h1>
+            <p className="mt-6 max-w-lg text-[1.08rem] leading-7 text-white/80">
+              Reúna conectores MCP e APIs REST em um único endereço. Escolha o que cada agente pode usar e acompanhe as chamadas em um só lugar.
+            </p>
+            <div className="mt-8 flex flex-wrap gap-3">
+              <Link href="/register" className={`${cta} bg-[var(--golden)] text-[#191711] hover:bg-[#ffd185]`}>
+                Criar meu hub <ArrowRight className="h-4 w-4" aria-hidden="true" />
+              </Link>
+              <a href="#clientes" className={`${cta} border border-white/30 text-white hover:bg-white/10`}>
+                Ver como conectar
+              </a>
+            </div>
           </div>
-          <div className="mx-auto mt-16 max-w-3xl">
+          <figure className="min-w-0">
+            <figcaption className="mb-3 flex items-center gap-2 text-sm text-white/75"><Terminal size={16} aria-hidden="true" /> Exemplo de chamada pelo agente</figcaption>
             <AgentTerminal />
-          </div>
+          </figure>
         </div>
       </div>
 
       {/* Faixa de recursos */}
       <div className="mx-auto grid max-w-6xl grid-cols-2 gap-px overflow-hidden px-4 py-12 sm:px-6 md:grid-cols-4">
         {[
-          [Layers, 'Descoberta progressiva', 'O agente vê 2 tools, não 200.'],
+          [Layers, 'Descoberta progressiva', 'O agente encontra a ferramenta quando precisa.'],
           [KeyRound, 'Escopo por credencial', 'Cada token libera só o que você escolher.'],
           [ShieldCheck, 'Sandbox e cifragem', 'nsjail, AES-256-GCM e versões fixadas.'],
           [Gauge, 'Observabilidade', 'Chamadas, erros e latência por MCP.'],
@@ -133,8 +126,8 @@ export default function Landing() {
       <Section
         id="mcps"
         eyebrow="MCPs"
-        title="Instale uma vez. Use em todo lugar."
-        sub="Escolha no catálogo ou aponte para um MCP remoto. O Plugway descobre as tools, mostra o que é obrigatório e mantém tudo saudável."
+        title="Monte o catálogo que seus agentes podem usar."
+        sub="Instale um conector do catálogo, conecte um servidor MCP por URL ou cadastre endpoints da sua API REST."
         bullets={['Pacotes npm e PyPI com versão fixada e revisão', 'MCPs remotos via HTTP ou SSE', 'Campos obrigatórios e segredos claramente marcados', 'Status ao vivo: saudável, com erro ou aguardando autorização']}
       >
         <InstallationMockup />
@@ -179,12 +172,12 @@ export default function Landing() {
         <div className="mx-auto max-w-4xl px-4 sm:px-6">
           <div className="text-center">
             <p className="eyebrow text-[var(--accent)]">Clientes</p>
-            <h2 className="section-title mt-3">Um comando. Todo cliente.</h2>
+            <h2 className="section-title mt-3">Conecte o cliente que você já usa.</h2>
             <p className="mx-auto mt-4 max-w-lg text-[16px] leading-7 text-[var(--muted)]">
               Copie a configuração do seu cliente. Com OAuth, nem precisa de token: o cliente abre o Plugway e você escolhe os MCPs.
             </p>
           </div>
-          <div className="mt-10 rounded-[16px] border border-[var(--border)] bg-white p-4 sm:p-6">
+          <div className="mt-10 rounded-[16px] border border-[var(--border)] bg-[var(--surface)] p-4 sm:p-6">
             <ClientSnippets />
           </div>
         </div>
@@ -213,13 +206,13 @@ export default function Landing() {
       <section className="px-4 pb-20 sm:px-6">
         <div className="ink relative mx-auto max-w-6xl overflow-hidden rounded-[20px] px-6 py-16 text-center">
           <div className="dot-grid absolute inset-0 opacity-70" aria-hidden="true" />
-          <div className="glow-violet absolute inset-0" aria-hidden="true" />
+
           <div className="relative">
-            <Boxes className="mx-auto h-8 w-8 text-[#B7AEFF]" aria-hidden="true" strokeWidth={1.5} />
-            <h2 className="mt-4 text-[clamp(26px,3.4vw,38px)] font-semibold tracking-[-0.03em] text-white">Seu hub de MCPs em um minuto.</h2>
+            <Boxes className="mx-auto h-8 w-8 text-[var(--golden)]" aria-hidden="true" strokeWidth={1.5} />
+            <h2 className="mt-4 text-[clamp(26px,3.4vw,38px)] font-semibold tracking-[-0.03em] text-white">Qual ferramenta seu agente precisa acessar primeiro?</h2>
             <p className="mx-auto mt-3 max-w-md text-[15px] text-white/65">Crie a conta, instale o primeiro MCP e conecte seu agente.</p>
             <Link href="/register" className={`${cta} mt-8 bg-white text-[#0B0A1A] hover:bg-white/90`}>
-              Começar grátis <ArrowRight className="h-4 w-4" aria-hidden="true" />
+              Criar minha conta <ArrowRight className="h-4 w-4" aria-hidden="true" />
             </Link>
           </div>
         </div>
@@ -228,7 +221,7 @@ export default function Landing() {
       <footer className="border-t border-[var(--border)]">
         <div className="mx-auto flex max-w-6xl flex-col items-center justify-between gap-4 px-4 py-8 text-[13px] text-[var(--muted)] sm:flex-row sm:px-6">
           <Logo />
-          <p>© {new Date().getFullYear()} Lecabe. Plugway é um hub de MCPs.</p>
+          <p>© {new Date().getFullYear()} Lecabe. Plugway · Conectores MCP e APIs REST.</p>
           <div className="flex gap-5">
             <Link href="/login" className="hover:text-[var(--title)]">Entrar</Link>
             <Link href="/register" className="hover:text-[var(--title)]">Criar conta</Link>

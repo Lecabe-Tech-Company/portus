@@ -5,7 +5,7 @@ import { cn } from '@/lib/utils';
 
 function Frame({ children, className, url }: { children: React.ReactNode; className?: string; url?: string }) {
   return (
-    <div className={cn('overflow-hidden rounded-[14px] border border-[var(--border)] bg-white', className)}>
+    <div className={cn('overflow-hidden rounded-[14px] border border-[var(--border)] bg-[var(--surface)]', className)}>
       {url && (
         <div className="flex items-center gap-2 border-b border-[var(--border)] bg-[var(--surface-footer)] px-3 py-2">
           <span className="flex gap-1" aria-hidden="true">
@@ -13,7 +13,7 @@ function Frame({ children, className, url }: { children: React.ReactNode; classN
             <i className="h-2 w-2 rounded-full bg-[#e4e4e7]" />
             <i className="h-2 w-2 rounded-full bg-[#e4e4e7]" />
           </span>
-          <span className="truncate rounded-md bg-white px-2 py-0.5 text-[11px] text-[var(--muted)] ring-1 ring-[var(--border)]">{url}</span>
+          <span className="truncate rounded-md bg-[var(--surface)] px-2 py-0.5 text-[11px] text-[var(--muted)] ring-1 ring-[var(--border)]">{url}</span>
         </div>
       )}
       {children}
@@ -39,7 +39,7 @@ function Pill({ tone, children }: { tone: 'ok' | 'warn' | 'violet' | 'muted'; ch
 /** Hero: conversa do agente com o hub. */
 export function AgentTerminal() {
   return (
-    <div className="overflow-hidden rounded-[16px] border border-white/10 bg-[#100e24]/90 text-left backdrop-blur">
+    <div className="overflow-hidden rounded-[16px] border border-white/10 bg-[#121415] text-left backdrop-blur">
       <div className="flex items-center justify-between border-b border-white/10 px-4 py-2.5">
         <span className="flex gap-1.5" aria-hidden="true">
           <i className="h-2.5 w-2.5 rounded-full bg-white/15" />
@@ -52,21 +52,21 @@ export function AgentTerminal() {
         </span>
       </div>
       <pre className="code-block overflow-x-auto px-5 py-4 text-[12px] leading-[1.75] text-white/80">
-        <span className="text-[#a79fff]">→ list_mcp_tools</span>()
+        <span className="text-[#f5c77e]">→ list_mcp_tools</span>()
         {'\n'}
-        <span className="text-white/40">{'{'} mcps: [</span>
+        <span className="text-white/65">{'{'} mcps: [</span>
         {'\n'}
-        <span className="text-white/40">{'  { '}</span>mcp: <span className="text-[#7ee7f5]">&quot;github&quot;</span>, tools: [create_issue, search_code, …] <span className="text-white/40">{'},'}</span>
+        <span className="text-white/65">{'  { '}</span>mcp: <span className="text-[#7ee7f5]">&quot;github&quot;</span>, tools: [create_issue, search_code, …] <span className="text-white/65">{'},'}</span>
         {'\n'}
-        <span className="text-white/40">{'  { '}</span>mcp: <span className="text-[#7ee7f5]">&quot;postgres&quot;</span>, tools: [query, list_tables] <span className="text-white/40">{'},'}</span>
+        <span className="text-white/65">{'  { '}</span>mcp: <span className="text-[#7ee7f5]">&quot;postgres&quot;</span>, tools: [query, list_tables] <span className="text-white/65">{'},'}</span>
         {'\n'}
-        <span className="text-white/40">{'  { '}</span>mcp: <span className="text-[#7ee7f5]">&quot;notion&quot;</span>, tools: [search, create_page, …] <span className="text-white/40">{'}'}</span>
+        <span className="text-white/65">{'  { '}</span>mcp: <span className="text-[#7ee7f5]">&quot;notion&quot;</span>, tools: [search, create_page, …] <span className="text-white/65">{'}'}</span>
         {'\n'}
-        <span className="text-white/40">{'] }'}</span>
+        <span className="text-white/65">{'] }'}</span>
         {'\n\n'}
-        <span className="text-[#a79fff]">→ call_mcp_tool</span>({'{'} mcp: <span className="text-[#7ee7f5]">&quot;github&quot;</span>, tool: <span className="text-[#7ee7f5]">&quot;create_issue&quot;</span>, arguments: {'{ … }'} {'}'})
+        <span className="text-[#f5c77e]">→ call_mcp_tool</span>({'{'} mcp: <span className="text-[#7ee7f5]">&quot;github&quot;</span>, tool: <span className="text-[#7ee7f5]">&quot;create_issue&quot;</span>, arguments: {'{ … }'} {'}'})
         {'\n'}
-        <span className="text-emerald-300">✓ issue #482 criada</span> <span className="text-white/35">· 412 ms</span>
+        <span className="text-emerald-300">✓ issue #482 criada</span> <span className="text-white/65">· 412 ms</span>
       </pre>
     </div>
   );
@@ -233,7 +233,7 @@ export function SandboxMockup() {
       ].map(([Icon, t, d]) => {
         const I = Icon as typeof ShieldCheck;
         return (
-          <div key={t as string} className="rounded-[12px] border border-[var(--border)] bg-white p-4">
+          <div key={t as string} className="rounded-[12px] border border-[var(--border)] bg-[var(--surface)] p-4">
             <I className="h-4 w-4 text-[var(--accent)]" aria-hidden="true" />
             <p className="mt-3 text-[13.5px] font-semibold text-[var(--title)]">{t as string}</p>
             <p className="mt-1 text-[12.5px] leading-5 text-[var(--muted)]">{d as string}</p>
