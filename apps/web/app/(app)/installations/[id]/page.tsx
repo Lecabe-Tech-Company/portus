@@ -1,6 +1,7 @@
 'use client';
 
 import Link from 'next/link';
+import { MotionConfig } from 'motion/react';
 import { use, useEffect, useMemo, useState } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
 import {
@@ -100,14 +101,14 @@ function ConnectionDiagnosticBanner({
   const providerName = registration?.guide?.name;
 
   let title = 'Não foi possível conectar';
-  let explanation = 'Confira os dados de conexão na aba Configuração & Auth e tente novamente.';
+  let explanation = 'Confira os dados de conexão na aba Configuração e tente novamente.';
   let steps: string[] = [];
 
   if (kind === 'needs_auth' && needsClient) {
     title = providerName ? `Configure seu app OAuth do ${providerName}` : 'Configure seu app OAuth para conectar';
     explanation = `${providerName ? `O ${providerName}` : 'Este provedor'} não aceita registro automático de cliente. Antes de autorizar, informe o Client ID${
       registration?.guide?.requiresSecret ? ' e o Client Secret' : ''
-    } do seu app OAuth na aba Configuração & Auth (o passo a passo está lá).`;
+    } do seu app OAuth na aba Configuração (o passo a passo está lá).`;
   } else if (kind === 'needs_auth') {
     title = 'Autorização OAuth necessária';
     explanation =
@@ -129,11 +130,11 @@ function ConnectionDiagnosticBanner({
         'O servidor recusou a conexão sem credenciais (HTTP 401/403). Escolha abaixo se ele usa login OAuth no navegador ou uma API Key / token via header HTTP.';
     } else if (inst.upstreamAuth === 'oauth') {
       title = 'A autorização OAuth expirou ou foi recusada';
-      explanation = 'Refaça a autorização com sua conta do provedor ou revise os escopos / Client ID em Configuração & Auth.';
+      explanation = 'Refaça a autorização com sua conta do provedor ou revise os escopos / Client ID em Configuração.';
     } else {
       title = 'Credenciais recusadas pelo servidor MCP';
       explanation =
-        'Verifique se a API Key, o token Bearer ou o nome do header configurado em Configuração & Auth está correto e ativo.';
+        'Verifique se a API Key, o token Bearer ou o nome do header configurado em Configuração está correto e ativo.';
     }
   } else if (kind === 'not_found') {
     title = 'Endpoint MCP não encontrado ou transporte incompatível';
@@ -233,7 +234,7 @@ function ConnectionDiagnosticBanner({
               kind === 'generic' ||
               (kind === 'unauthorized' && inst.upstreamAuth === 'headers')) && (
               <Button size="sm" variant="outline" onClick={onOpenConfig}>
-                <Settings2 className="h-3.5 w-3.5" /> Abrir Configuração & Auth
+                <Settings2 className="h-3.5 w-3.5" /> Abrir Configuração
               </Button>
             )}
 
@@ -411,7 +412,7 @@ function OAuthSection({
     <section className="border-b border-[var(--border)] pb-6">
       <div className="mb-3 flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h2 className="text-[14.5px] font-semibold text-[var(--title)]">Autenticação OAuth</h2>
+          <h2 className="text-base leading-6 font-semibold text-[var(--title)]">Autenticação OAuth</h2>
           <p className="text-[12.5px] text-[var(--muted)]">
             {o.connected
               ? `Conectado${o.expiresAt ? ` · renova automaticamente (expira ${formatDate(o.expiresAt)})` : ''}`
@@ -545,7 +546,7 @@ function ConfigSection({ inst, reload }: { inst: InstallationDetail; reload: () 
   return (
     <form onSubmit={save} className="grid max-w-3xl gap-5" noValidate>
       <div>
-        <h2 className="text-[14.5px] font-semibold text-[var(--title)]">Configuração geral</h2>
+        <h2 className="text-base leading-6 font-semibold text-[var(--title)]">Configuração geral</h2>
         <p className="mt-0.5 text-[12.5px] text-[var(--muted)]">
           Segredos ficam cifrados (AES-256-GCM) e nunca voltam para a interface.
         </p>
@@ -651,7 +652,7 @@ function RestEndpointsScopeSection({ inst, reload }: { inst: InstallationDetail;
     <section className="grid max-w-3xl gap-4 border-b border-[var(--border)] pb-6">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div>
-          <h2 className="text-[14.5px] font-semibold text-[var(--title)]">Endpoints expostos por este conector</h2>
+          <h2 className="text-base leading-6 font-semibold text-[var(--title)]">Endpoints expostos por este conector</h2>
           <p className="text-[12.5px] text-[var(--muted)]">
             Expõe os endpoints das suas APIs para os agentes.
           </p>
@@ -796,15 +797,15 @@ export default function InstallationDetailPage({ params }: { params: Promise<{ i
 
   async function remove() {
     const ok = await confirmAction({
-      title: `Remover ${inst?.name}?`,
+      title: `Desinstalar ${inst?.name}?`,
       description: 'Este conector sai de todas as credenciais. Agentes que chamam este slug passam a receber erro.',
       destructive: true,
-      confirmLabel: 'Remover',
+      confirmLabel: 'Desinstalar',
     });
     if (!ok) return;
     try {
       await api.del(`/installations/${id}`);
-      toast.success('Conector removido.');
+      toast.success('Conector desinstalado.');
       router.push('/installations');
     } catch (err) {
       toast.error(errorMessage(err));
@@ -820,17 +821,17 @@ export default function InstallationDetailPage({ params }: { params: Promise<{ i
   const currentTab = activeTab ?? defaultTab;
 
   return (
-    <>
+    <MotionConfig reducedMotion="user">
       <PageHeader
         title={
-          <span className="inline-flex items-center gap-3">
+          <span className="inline-flex max-w-full items-center gap-3">
             <ConnectorLogo
               logoUrl={inst.logoUrl ?? inst.template?.logoUrl}
               name={inst.name}
               transport={inst.transport}
               size="md"
             />
-            <span className="truncate">{inst.name}</span>
+            <span className="min-w-0 break-words">{inst.name}</span>
           </span>
         }
         breadcrumbs={[
@@ -849,9 +850,6 @@ export default function InstallationDetailPage({ params }: { params: Promise<{ i
       >
         <Button variant="outline" onClick={() => run('refresh')} loading={busy === 'refresh'}>
           <RefreshCw /> Atualizar ferramentas
-        </Button>
-        <Button variant="destructive-outline" onClick={remove}>
-          <Trash2 /> Remover
         </Button>
       </PageHeader>
 
@@ -892,10 +890,10 @@ export default function InstallationDetailPage({ params }: { params: Promise<{ i
       </div>
 
       <Tabs value={currentTab} onValueChange={(v) => setActiveTab(v as 'tools' | 'config' | 'calls')}>
-        <TabsList className="mb-5">
-          <TabsTrigger value="tools">Ferramentas ({inst.tools.length})</TabsTrigger>
-          <TabsTrigger value="config">Configuração & Auth</TabsTrigger>
-          <TabsTrigger value="calls">Chamadas recentes ({logs.data?.items.length ?? 0})</TabsTrigger>
+        <TabsList aria-label="Seções do conector" className="mb-5 grid h-auto w-full grid-cols-3 rounded-lg p-1 sm:inline-flex sm:w-fit [&>button]:h-11 [&>button]:rounded-md [&>button]:px-1 sm:[&>button]:h-8 sm:[&>button]:px-3">
+          <TabsTrigger value="tools">Ferramentas</TabsTrigger>
+          <TabsTrigger value="config">Configuração</TabsTrigger>
+          <TabsTrigger value="calls">Chamadas</TabsTrigger>
         </TabsList>
 
         <TabsContent value="tools">
@@ -945,7 +943,7 @@ export default function InstallationDetailPage({ params }: { params: Promise<{ i
           )}
         </TabsContent>
 
-        <TabsContent value="config" className="space-y-6">
+        <TabsContent value="config" className="max-w-3xl [&>div]:space-y-6">
           {inst.oauth && (
             <OAuthSection
               inst={inst}
@@ -962,10 +960,11 @@ export default function InstallationDetailPage({ params }: { params: Promise<{ i
             <span>ID do conector:</span>
             <CodeCopyField value={inst.id} ariaLabel="Copiar ID do conector" />
           </div>
+          <Button variant="destructive-outline" onClick={remove}><Trash2 /> Desinstalar conector</Button>
         </TabsContent>
 
         <TabsContent value="calls">
-          <div className="mb-3 flex items-center justify-between">
+          <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
             <p className="text-[12.5px] text-[var(--muted)]">Últimas chamadas recebidas por este conector.</p>
             <Link
               href={`/logs?installationId=${inst.id}`}
@@ -1008,6 +1007,6 @@ export default function InstallationDetailPage({ params }: { params: Promise<{ i
           )}
         </TabsContent>
       </Tabs>
-    </>
+    </MotionConfig>
   );
 }

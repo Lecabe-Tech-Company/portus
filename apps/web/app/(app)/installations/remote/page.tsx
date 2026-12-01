@@ -95,12 +95,12 @@ export default function CustomRemoteConnectorPage() {
   return (
     <>
       <PageHeader
-        title="Conector Personalizado"
+        title="Conectar por URL"
         breadcrumbs={[
           { label: 'Conectores', href: '/installations' },
-          { label: 'Conector Personalizado' },
+          { label: 'Conectar por URL' },
         ]}
-        description="Conecte qualquer servidor MCP remoto por URL usando Streamable HTTP ou SSE."
+        description="Informe o endereço do servidor MCP e escolha como o Plugway vai se autenticar."
       />
 
       <form onSubmit={submit} className="grid max-w-3xl gap-6" noValidate>
@@ -113,21 +113,13 @@ export default function CustomRemoteConnectorPage() {
           </div>
         )}
 
-        <ConnectorLogoField
-          value={logoUrl}
-          name={name || 'conector'}
-          transport={transport}
-          onChange={setLogoUrl}
-          error={errors.logoUrl}
-        />
-
         <section className="grid gap-4 sm:grid-cols-2">
           <FormField id="remote-name" label="Nome" required error={errors.name} hint="Ex.: Linear da Equipe">
-            <Input value={name} onChange={(e) => onName(e.target.value)} autoFocus />
+            <Input value={name} onChange={(e) => onName(e.target.value)} />
           </FormField>
           <FormField
             id="remote-slug"
-            label="Slug"
+            label="Identificador do agente (slug)"
             required
             error={errors.slug}
             hint="Usado pelos agentes para identificar este conector."
@@ -149,7 +141,7 @@ export default function CustomRemoteConnectorPage() {
             label="URL do servidor MCP"
             required
             error={errors.url}
-            hint="Precisa ser HTTPS público (ex.: https://mcp.provedor.com/mcp)."
+            hint="Use o endereço HTTPS público fornecido pelo serviço."
           >
             <Input
               className="code-block"
@@ -166,6 +158,7 @@ export default function CustomRemoteConnectorPage() {
                 <button
                   key={t}
                   type="button"
+                  aria-pressed={transport === t}
                   onClick={() => setTransport(t)}
                   className={cn(
                     'flex-1 cursor-pointer rounded-[6px] text-[12px] font-medium uppercase transition-colors',
@@ -181,9 +174,9 @@ export default function CustomRemoteConnectorPage() {
 
         <section className="grid gap-4 border-t border-[var(--border)] pt-5">
           <div>
-            <h2 className="text-[14px] font-semibold text-[var(--title)]">Autenticação</h2>
-            <p className="mt-0.5 text-[12.5px] text-[var(--muted)]">
-              Como o Plugway deve se autenticar ao chamar este servidor remoto.
+            <h2 className="text-base leading-6 font-semibold text-[var(--title)]">Autenticação</h2>
+            <p className="mt-0.5 text-sm leading-5 text-[var(--muted)]">
+              Escolha o método aceito pelo servidor.
             </p>
           </div>
 
@@ -191,7 +184,7 @@ export default function CustomRemoteConnectorPage() {
             {(
               [
                 ['none', 'Sem autenticação', 'Servidor público ou aberto'],
-                ['headers', 'Headers fixos', 'Bearer token ou API key'],
+                ['headers', 'Token ou chave de API', 'Enviados nos cabeçalhos HTTP'],
                 ['oauth', 'OAuth 2.0', 'Autorização via navegador'],
               ] as const
             ).map(([val, title, desc]) => (
@@ -217,7 +210,7 @@ export default function CustomRemoteConnectorPage() {
             ))}
           </div>
 
-          {auth === 'headers' && <HeaderFields rows={headers} onChange={setHeaders} />}
+          {auth === 'headers' && <div className="motion-safe:animate-[fade-in_160ms_ease-out]"><HeaderFields rows={headers} onChange={setHeaders} /></div>}
           {auth === 'oauth' && (
             <OAuthClientFields
               value={oauth}
@@ -229,6 +222,19 @@ export default function CustomRemoteConnectorPage() {
             />
           )}
         </section>
+
+        <details className="border-t border-[var(--border)] pt-4" open={errors.logoUrl ? true : undefined}>
+          <summary className="cursor-pointer rounded-sm py-2 text-sm font-medium text-[var(--title)]">Personalizar ícone</summary>
+          <div className="mt-2 motion-safe:animate-[fade-in_160ms_ease-out]">
+            <ConnectorLogoField
+              value={logoUrl}
+              name={name || 'conector'}
+              transport={transport}
+              onChange={setLogoUrl}
+              error={errors.logoUrl}
+            />
+          </div>
+        </details>
 
         <div className="flex items-center justify-end gap-2 border-t border-[var(--border)] pt-4">
           <Button type="button" variant="outline" asChild>
