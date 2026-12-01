@@ -329,7 +329,7 @@ export default function ConnectorsPage() {
                   </Select>
                   <Select value={category === null ? '*' : 'cat:' + category} onValueChange={(value) => setCategory(value === '*' ? null : value.slice(4))}>
                     <SelectTrigger aria-label="Filtrar por categoria" className="h-11 min-w-0 sm:h-10 sm:w-56"><SelectValue /></SelectTrigger>
-                    <SelectContent>
+                    <SelectContent className="w-[min(22rem,var(--radix-select-content-available-width))] min-w-0 [&_[role=option]]:[overflow-wrap:anywhere]">
                       {categories.map(([name, count]) => (
                         <SelectItem key={name ?? '*'} value={name === null ? '*' : 'cat:' + name}>{name ?? 'Todas as categorias'} ({count})</SelectItem>
                       ))}
@@ -367,7 +367,7 @@ export default function ConnectorsPage() {
           {showCategories && (
             <aside aria-label="Categorias do catálogo" className="hidden min-w-0 xl:block">
               <h2 className="mb-2 px-2.5 text-sm font-semibold text-[var(--title)]">Atalhos de categoria</h2>
-              <ul className="grid gap-1">
+              <ul className="grid grid-cols-1 gap-1">
                 {sidebarCategories.map(([name, count]) => (
                   <li key={name ?? '*'}>
                     <button type="button" aria-pressed={category === name} onClick={() => setCategory(name)}
@@ -443,7 +443,7 @@ export default function ConnectorsPage() {
                                   </Link>
                                 </h3>
                                 <p
-                                  className="mt-1 break-words text-xs text-[var(--muted)]"
+                                  className="mt-1 [overflow-wrap:anywhere] text-xs text-[var(--muted)]"
                                   title={builtin ? 'nativo · APIs REST via Plugway' : (t.packageRef ?? t.url ?? undefined)}
                                 >
                                   {t.category || TRANSPORT_LABEL[t.transport]}

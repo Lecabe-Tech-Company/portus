@@ -8,6 +8,7 @@ parser.add_argument("--origin", default="http://127.0.0.1:8080")
 parser.add_argument("--channel", default="msedge")
 args = parser.parse_args()
 categories = [f"Área de integração e documentação {i:03}" for i in range(100)]
+categories[-1] = "Z" * 80
 catalog = [
     dict(id=str(i), name=f"Conector {i}", slug=f"conector-{i}", category=categories[i % len(categories)],
          description="Integra documentos e ferramentas.", transport="http", installCount=0, configSchema=[])
@@ -43,6 +44,7 @@ with sync_playwright() as playwright:
     page.keyboard.press("Enter")
     expect(page.locator("article")).to_have_count(1)
     expect(rail.get_by_role("button", pressed=True)).to_contain_text(categories[-1])
+    assert rail.evaluate("(rail) => [...rail.querySelectorAll('button')].every(b => b.getBoundingClientRect().right <= rail.getBoundingClientRect().right + 1)")
     assert page.evaluate("document.documentElement.scrollHeight <= innerHeight")
     page.get_by_role("searchbox").fill("sem correspondência")
     expect(page.get_by_text("Nenhum conector encontrado")).to_be_visible()
@@ -51,6 +53,11 @@ with sync_playwright() as playwright:
     page.set_viewport_size({"width": 390, "height": 844})
     expect(rail).to_be_hidden()
     expect(chooser).to_be_visible()
+    chooser.click()
+    menu = page.get_by_role("listbox")
+    expect(menu).to_be_visible()
+    assert menu.evaluate("(el) => el.getBoundingClientRect().right <= innerWidth && el.getBoundingClientRect().left >= 0")
+    page.keyboard.press("Escape")
     assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
     browser.close()
     print("PASS: 138 connectors, 100 categories, five desktop sizes, keyboard, empty results and mobile")
