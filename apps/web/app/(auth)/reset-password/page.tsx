@@ -1,5 +1,6 @@
 'use client';
 
+import Link from 'next/link';
 import { Suspense, useState } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { AuthLayout } from '@/components/auth/auth-layout';
@@ -29,9 +30,11 @@ function ResetForm() {
     }
   }
 
+  if (!token) return <FormAlert>O link está incompleto. <Link className="font-medium underline" href="/forgot-password">Pedir outro link</Link></FormAlert>;
+
   return (
     <form onSubmit={submit} className="grid gap-5" noValidate>
-      {error && !fields.password && <FormAlert>{error}</FormAlert>}
+      {error && !fields.password && <FormAlert>{error} <Link className="font-medium underline" href="/forgot-password">Pedir outro link</Link></FormAlert>}
       <AuthField
         id="password"
         label="Nova senha"

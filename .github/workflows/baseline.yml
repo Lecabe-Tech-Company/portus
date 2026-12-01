@@ -67,3 +67,11 @@ jobs:
         env:
           NODE_ENV: test
         run: npm test
+      - name: Connector layout at desktop and mobile sizes
+        run: |
+          python3 -m venv "$RUNNER_TEMP/browser-tests"
+          "$RUNNER_TEMP/browser-tests/bin/pip" install --quiet playwright==1.64.1
+          npm run start -w @plugway/web > "$RUNNER_TEMP/plugway-web.log" 2>&1 &
+          trap 'kill $! 2>/dev/null || true' EXIT
+          curl -fsS --retry 15 --retry-connrefused --retry-delay 1 http://127.0.0.1:3000/installations -o /dev/null
+          "$RUNNER_TEMP/browser-tests/bin/python" tests/connector-layout.browser.py --origin http://127.0.0.1:3000 --channel chrome

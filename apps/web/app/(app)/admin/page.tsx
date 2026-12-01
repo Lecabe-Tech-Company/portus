@@ -266,7 +266,7 @@ export default function AdminPage() {
   if (!me.mfaEnabled) {
     return (
       <>
-        <PageHeader title="Admin" />
+        <PageHeader title="Administração" />
         <Panel className="flex flex-wrap items-center gap-3 p-5 text-[13.5px]">
           <ShieldAlert className="h-5 w-5 text-[var(--warning)]" aria-hidden="true" />
           <span className="flex-1">Ative a verificação em duas etapas para acessar o painel admin.</span>
@@ -278,7 +278,7 @@ export default function AdminPage() {
 
   return (
     <>
-      <PageHeader title="Admin" description="Moderação do catálogo e gestão de usuários." />
+      <PageHeader title="Administração" description="Revise conectores enviados ao catálogo e gerencie o acesso dos usuários." />
       {stats.data && (
         <Panel className="mb-5">
           <div className="grid grid-cols-2 md:grid-cols-4 md:divide-x divide-[var(--border)]">
@@ -290,8 +290,8 @@ export default function AdminPage() {
         </Panel>
       )}
       <Tabs defaultValue="templates">
-        <TabsList>
-          <TabsTrigger value="templates">Templates</TabsTrigger>
+        <TabsList aria-label="Áreas da administração">
+          <TabsTrigger value="templates">Catálogo</TabsTrigger>
           <TabsTrigger value="users">Usuários</TabsTrigger>
         </TabsList>
         <TabsContent value="templates" className="mt-5"><Templates onChanged={() => void stats.reload()} /></TabsContent>

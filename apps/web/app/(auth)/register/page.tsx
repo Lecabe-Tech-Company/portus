@@ -35,7 +35,7 @@ export default function RegisterPage() {
   if (done) {
     return (
       <AuthLayout title="Confira seu email" description={<>Enviamos um link de confirmação para <strong className="text-[var(--title)]">{form.email}</strong>. Ele vale por 24 horas.</>}>
-        <div className="grid place-items-center rounded-[var(--radius-card)] border border-[var(--border)] px-6 py-8 text-center">
+        <div role="status" className="grid place-items-center rounded-[var(--radius-card)] border border-[var(--border)] px-6 py-8 text-center">
           <MailCheck className="h-8 w-8 text-[var(--accent)]" aria-hidden="true" />
           <p className="mt-3 text-[13.5px] text-[var(--muted)]">Não chegou? Veja o spam ou tente entrar para reenviar o link.</p>
           <Link href="/login" className="mt-4 text-[13.5px] font-medium text-[var(--accent)] hover:underline">
@@ -49,7 +49,6 @@ export default function RegisterPage() {
   return (
     <AuthLayout
       title="Crie sua conta"
-      description="Grátis. Você conecta o primeiro MCP em menos de um minuto."
       footer={
         <>
           Já tem conta?{' '}

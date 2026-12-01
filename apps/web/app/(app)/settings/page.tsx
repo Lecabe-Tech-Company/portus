@@ -302,7 +302,7 @@ export default function SettingsPage() {
   return (
     <>
       <PageHeader title="Configurações" />
-      <div className="grid gap-5">
+      <div className="grid max-w-4xl gap-8">
         <Profile />
         <Password />
         <Mfa />

@@ -26,7 +26,7 @@ function Section({
 }) {
   return (
     <section id={id} className="border-t border-[var(--border)] py-20 sm:py-24">
-      <div className={`mx-auto grid max-w-6xl items-center gap-12 px-4 sm:px-6 lg:grid-cols-2 lg:gap-16 ${reverse ? 'lg:[&>div:first-child]:order-2' : ''}`}>
+      <div className={`mx-auto grid max-w-6xl grid-cols-1 items-center gap-12 px-4 sm:px-6 lg:grid-cols-2 lg:gap-16 ${reverse ? 'lg:[&>div:first-child]:order-2' : ''}`}>
         <div>
           <p className="eyebrow text-[var(--accent)]">{eyebrow}</p>
           <h2 className="section-title mt-3">{title}</h2>
@@ -42,7 +42,7 @@ function Section({
             </ul>
           )}
         </div>
-        <div>{children}</div>
+        <div className="min-w-0">{children}</div>
       </div>
     </section>
   );
@@ -75,10 +75,10 @@ export default function Landing() {
             <a href="#faq" className="transition-colors hover:text-white">FAQ</a>
           </nav>
           <div className="flex items-center gap-2">
-            <Link href="/login" className="hidden h-9 items-center rounded-[10px] px-3 text-[13.5px] text-white/80 transition-colors hover:text-white sm:inline-flex">
+            <Link href="/login" className="inline-flex h-10 items-center rounded-[10px] px-3 text-[13.5px] text-white/80 transition-colors hover:text-white">
               Entrar
             </Link>
-            <Link href="/register" className="inline-flex h-9 items-center rounded-[10px] bg-white px-3.5 text-[13.5px] font-medium text-[#0B0A1A] transition-colors hover:bg-white/90">
+            <Link href="/register" className="inline-flex h-10 items-center rounded-[10px] bg-white px-3.5 text-[13.5px] font-medium text-[#0B0A1A] transition-colors hover:bg-white/90">
               Começar
             </Link>
           </div>

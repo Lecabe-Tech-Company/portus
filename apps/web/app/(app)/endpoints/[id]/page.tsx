@@ -158,7 +158,7 @@ export default function EndpointInspectAndTestPage({ params }: { params: Promise
         title={
           <span className="inline-flex flex-wrap items-center gap-2.5">
             <HttpMethodBadge method={ep.method} />
-            <span>{ep.name}</span>
+            <span className="min-w-0 [overflow-wrap:anywhere]">{ep.name}</span>
             {ep.enabled ? <Badge variant="positive">Ativo</Badge> : <Badge variant="neutral">Rascunho</Badge>}
           </span>
         }
@@ -176,7 +176,7 @@ export default function EndpointInspectAndTestPage({ params }: { params: Promise
         </Button>
         <Button asChild>
           <Link href={`/endpoints/${ep.id}/edit`}>
-            <Pencil /> Editar
+            <Pencil /> Editar endpoint
           </Link>
         </Button>
       </PageHeader>
@@ -313,7 +313,7 @@ export default function EndpointInspectAndTestPage({ params }: { params: Promise
       {/* Playground de Teste ao Vivo (esquerda: inputs, direita: resposta + trace) */}
       <section className="mb-8 grid gap-8 border-b border-[var(--border)] pb-8 lg:grid-cols-2 lg:gap-0 lg:divide-x lg:divide-[var(--border)]">
         <form onSubmit={runTest} className="space-y-4 lg:pr-8">
-          <div className="flex items-center justify-between gap-2">
+          <div className="flex flex-wrap items-center justify-between gap-2">
             <div>
               <h2 className="text-[15px] font-semibold text-[var(--title)]">Testar endpoint</h2>
               <p className="text-[12.5px] text-[var(--muted)]">

@@ -28,9 +28,8 @@ export function AuthFormInput({ className, type, showToggle, ...props }: AuthFor
       {isPassword && showToggle && (
         <button
           type="button"
-          tabIndex={-1}
           aria-label={visible ? 'Ocultar senha' : 'Mostrar senha'}
-          className="absolute right-3 top-1/2 -translate-y-1/2 rounded-md p-1 text-[var(--placeholder)] transition-colors hover:text-[var(--muted)]"
+          className="absolute inset-y-0 right-0 grid w-11 place-items-center rounded-md focus-visible:outline-2 focus-visible:outline-[var(--accent)] text-[var(--placeholder)] transition-colors hover:text-[var(--muted)]"
           onClick={() => setVisible((v) => !v)}
         >
           {visible ? <EyeOff className="h-5 w-5" /> : <Eye className="h-5 w-5" />}

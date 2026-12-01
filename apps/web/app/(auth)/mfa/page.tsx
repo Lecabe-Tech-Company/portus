@@ -34,8 +34,9 @@ function MfaForm() {
     <form onSubmit={submit} className="grid gap-5" noValidate>
       {error && <FormAlert>{error}</FormAlert>}
       <AuthField
+        key={recovery ? 'recovery' : 'totp'}
         id="code"
-        label={recovery ? 'Código de recuperação' : 'Código de 6 dígitos'}
+        label={recovery ? 'Código de recuperação' : 'Código de 6 dígitos do app'}
         inputMode={recovery ? 'text' : 'numeric'}
         autoComplete="one-time-code"
         autoFocus
@@ -44,7 +45,7 @@ function MfaForm() {
         onChange={(e) => setCode(e.target.value)}
         className="code-block tracking-[0.2em]"
         aside={
-          <button type="button" onClick={() => { setRecovery((v) => !v); setCode(''); }} className="cursor-pointer text-[12.5px] font-medium text-[var(--accent)] hover:underline">
+          <button type="button" onClick={() => { setRecovery((v) => !v); setCode(''); setError(null); }} className="cursor-pointer text-[12.5px] font-medium text-[var(--accent)] hover:underline">
             {recovery ? 'Usar o app autenticador' : 'Usar código de recuperação'}
           </button>
         }
@@ -63,7 +64,7 @@ function MfaForm() {
 
 export default function MfaPage() {
   return (
-    <AuthLayout title="Verificação em duas etapas" description="Abra seu app autenticador e digite o código do Plugway.">
+    <AuthLayout title="Verificação em duas etapas">
       <Suspense>
         <MfaForm />
       </Suspense>

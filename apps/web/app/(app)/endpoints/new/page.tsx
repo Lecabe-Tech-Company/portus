@@ -14,10 +14,10 @@ function NewEndpointInner() {
   return (
     <>
       <PageHeader
-        title="Configurar Novo Endpoint"
+        title="Criar endpoint"
         breadcrumbs={[
           { label: 'APIs', href: '/endpoints' },
-          { label: 'Configurar Novo Endpoint' },
+          { label: 'Criar endpoint' },
         ]}
         description="Configure método, URL, parâmetros, cabeçalhos protegidos, chamadas prévias/posteriores e schemas."
       />

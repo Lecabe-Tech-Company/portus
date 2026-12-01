@@ -1,11 +1,11 @@
 'use client';
 
-import { Suspense, useEffect, useState } from 'react';
+import { Suspense, useEffect, useRef, useState } from 'react';
 import { useSearchParams } from 'next/navigation';
 import { ShieldCheck } from 'lucide-react';
 import { Logo } from '@/components/brand';
 import { McpPicker } from '@/components/mcp-picker';
-import { Badge } from '@/components/ui/badge';
+import { FormAlert } from '@/components/auth/auth-field';
 import { Button } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
 import { FormField } from '@/components/ui/form-field';
@@ -33,6 +33,16 @@ type Request = {
 
 function Consent() {
   const id = useSearchParams().get('req') ?? '';
+  return <ConsentRequest key={id} id={id} />;
+}
+
+function isCurrent(id: string, signal: AbortSignal) {
+  return !signal.aborted && window.location.pathname === '/oauth/consent'
+    && (new URLSearchParams(window.location.search).get('req') ?? '') === id;
+}
+
+function ConsentRequest({ id }: { id: string }) {
+  const lifetime = useRef<AbortController | null>(null);
   const [req, setReq] = useState<Request | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [scope, setScope] = useState<GrantScopeMap>({});
@@ -41,13 +51,17 @@ function Consent() {
   const [busy, setBusy] = useState<'approve' | 'deny' | null>(null);
 
   useEffect(() => {
+    const controller = new AbortController();
+    lifetime.current = controller;
     (async () => {
       const me = await fetchMe();
+      if (!isCurrent(id, controller.signal)) return;
       const here = encodeURIComponent(window.location.pathname + window.location.search);
       if (me.mfaPending) return void (window.location.href = `/mfa?next=${here}`);
       if (!me.user) return void (window.location.href = `/login?next=${here}`);
       try {
         const r = await api.get<Request>(`/oauth/requests/${encodeURIComponent(id)}`);
+        if (!isCurrent(id, controller.signal)) return;
         setReq(r);
         setName(r.clientName);
         const initial: GrantScopeMap = {};
@@ -56,13 +70,18 @@ function Consent() {
         }
         setScope(initial);
       } catch (err) {
+        if (!isCurrent(id, controller.signal)) return;
         setError(err instanceof ApiError && err.status === 404 ? 'Este pedido de autorização expirou. Volte ao seu cliente e conecte de novo.' : errorMessage(err));
       }
     })();
+    return () => controller.abort();
   }, [id]);
 
   async function decide(kind: 'approve' | 'deny') {
+    const signal = lifetime.current?.signal;
+    if (!signal || !isCurrent(id, signal)) return;
     setBusy(kind);
+    setError(null);
     try {
       const installations = Object.entries(scope).map(([installationId, entry]) => ({
         installationId,
@@ -73,14 +92,15 @@ function Consent() {
         `/oauth/requests/${encodeURIComponent(id)}/${kind}`,
         kind === 'approve' ? { installations, name, ...(req?.canGrantAdminTools ? { allowAdminTools } : {}) } : {},
       );
-      window.location.href = res.redirectUrl;
+      if (isCurrent(id, signal)) window.location.href = res.redirectUrl;
     } catch (err) {
+      if (!isCurrent(id, signal)) return;
       setError(errorMessage(err));
       setBusy(null);
     }
   }
 
-  if (error) return <p role="alert" className="rounded-[var(--radius-control)] border border-[var(--danger-border)] bg-[var(--danger-soft)] px-4 py-3 text-[13.5px] text-[var(--danger)]">{error}</p>;
+  if (error && !req) return <FormAlert>{error}</FormAlert>;
   if (!req) return <Skeleton className="h-80" />;
 
   return (
@@ -106,13 +126,9 @@ function Consent() {
               <span className="text-[13.5px] font-semibold text-[var(--title)]">
                 Administração do Plugway via MCP
               </span>
-              <Badge variant="golden">Somente admins</Badge>
             </div>
             <p className="mt-1 text-[12.5px] leading-5 text-[var(--muted)]">
-              Libera o MCP <code className="code-block text-[var(--title)]">plugway-admin</code> (via{' '}
-              <code className="code-block text-[var(--title)]">list_mcp_tools</code> /{' '}
-              <code className="code-block text-[var(--title)]">call_mcp_tool</code>) para publicar MCPs no catálogo,
-              cadastrar conectores e importar APIs por URL.
+              Permite que o cliente publique MCPs no catálogo, cadastre conectores e importe APIs por URL.
             </p>
           </div>
         </label>
@@ -121,16 +137,17 @@ function Consent() {
       <McpPicker items={req.installations} value={scope} onChange={setScope} />
 
       <div className="max-w-md">
-        <FormField id="cname" label="Nome desta credencial" hint="Aparece em Credenciais. Você pode revogar quando quiser.">
+        <FormField id="cname" label="Nome desta credencial" hint="Use um nome que ajude a reconhecer este cliente.">
           <Input value={name} onChange={(e) => setName(e.target.value)} />
         </FormField>
       </div>
 
       <p className="flex items-start gap-2 text-[12.5px] text-[var(--muted)]">
         <ShieldCheck className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[var(--positive)]" aria-hidden="true" />
-        O cliente recebe um token temporário renovável. Seus secrets e credenciais nunca saem do Plugway.
+        O cliente recebe um token temporário renovável. Você pode revogar esse acesso em Credenciais.
       </p>
 
+      {error && <FormAlert>{error}</FormAlert>}
       <div className="flex justify-end gap-2 border-t border-[var(--border)] pt-4">
         <Button variant="outline" size="lg" onClick={() => decide('deny')} loading={busy === 'deny'} disabled={Boolean(busy)}>
           Negar
@@ -145,7 +162,7 @@ function Consent() {
 
 export default function ConsentPage() {
   return (
-    <div className="min-h-screen bg-[var(--background)] px-4 py-10">
+    <main className="min-h-screen bg-[var(--background)] px-4 py-10">
       <div className="mx-auto max-w-4xl">
         <div className="mb-6 flex justify-center">
           <Logo href={null} />
@@ -156,6 +173,6 @@ export default function ConsentPage() {
           </Suspense>
         </div>
       </div>
-    </div>
+    </main>
   );
 }

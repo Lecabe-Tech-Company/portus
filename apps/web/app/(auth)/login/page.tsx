@@ -17,7 +17,7 @@ function LoginForm() {
   const [error, setError] = useState<string | null>(null);
   const [fields, setFields] = useState<Record<string, string>>({});
   const [unverified, setUnverified] = useState(false);
-  const [resent, setResent] = useState(false);
+  const [resendStatus, setResendStatus] = useState<'idle' | 'sending' | 'sent'>('idle');
   const [loading, setLoading] = useState(false);
 
   async function submit(e: React.FormEvent) {
@@ -26,6 +26,7 @@ function LoginForm() {
     setError(null);
     setFields({});
     setUnverified(false);
+    setResendStatus('idle');
     try {
       const res = await api.post<{ mfaRequired: boolean }>('/auth/login', { email, password });
       router.replace(res.mfaRequired ? `/mfa?next=${encodeURIComponent(next)}` : next);
@@ -38,32 +39,33 @@ function LoginForm() {
   }
 
   async function resend() {
-    await api.post('/auth/resend-verification', { email }).catch(() => undefined);
-    setResent(true);
+    setResendStatus('sending');
+    try {
+      await api.post('/auth/resend-verification', { email });
+      setResendStatus('sent');
+      setError(null);
+    } catch (err) {
+      setResendStatus('idle');
+      setError(errorMessage(err));
+    }
   }
 
   return (
     <form onSubmit={submit} className="grid gap-5" noValidate>
       {params.get('verified') && <FormAlert tone="success">Email confirmado. Agora é só entrar.</FormAlert>}
       {params.get('reset') && <FormAlert tone="success">Senha redefinida. Entre com a nova senha.</FormAlert>}
+      {resendStatus === 'sent' && <FormAlert tone="success">Confira seu email para confirmar a conta.</FormAlert>}
       {error && (
         <FormAlert>
           {error}
           {unverified && (
-            <>
-              {' '}
-              {resent ? (
-                'Enviamos um novo link.'
-              ) : (
-                <button type="button" onClick={resend} className="cursor-pointer font-medium underline underline-offset-2">
-                  Reenviar link
-                </button>
-              )}
-            </>
+            <button type="button" disabled={resendStatus === 'sending'} onClick={resend} className="ml-1 rounded-sm font-medium underline underline-offset-2">
+              {resendStatus === 'sending' ? 'Reenviando…' : 'Reenviar link'}
+            </button>
           )}
         </FormAlert>
       )}
-      <AuthField id="email" label="Email" type="email" autoComplete="email" required value={email} onChange={(e) => setEmail(e.target.value)} error={fields.email} placeholder="voce@empresa.com" />
+      <AuthField id="email" label="Email" type="email" autoComplete="email" required value={email} disabled={resendStatus === 'sending'} onChange={(e) => { setEmail(e.target.value); setUnverified(false); setResendStatus('idle'); setError(null); }} error={fields.email} placeholder="voce@empresa.com" />
       <AuthField
         id="password"
         label="Senha"
@@ -80,7 +82,7 @@ function LoginForm() {
           </Link>
         }
       />
-      <SubmitButton loading={loading}>Entrar</SubmitButton>
+      <SubmitButton loading={loading || resendStatus === 'sending'}>Entrar</SubmitButton>
     </form>
   );
 }
@@ -88,8 +90,7 @@ function LoginForm() {
 export default function LoginPage() {
   return (
     <AuthLayout
-      title="Bem-vindo de volta"
-      description="Entre para gerenciar seus MCPs e credenciais."
+      title="Entrar no Plugway"
       footer={
         <>
           Novo no Plugway?{' '}

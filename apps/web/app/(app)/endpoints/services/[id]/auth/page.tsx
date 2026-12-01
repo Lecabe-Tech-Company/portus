@@ -66,13 +66,13 @@ export default function ApiServiceAuthPage({ params }: { params: Promise<{ id: s
   return (
     <>
       <PageHeader
-        title={`Autenticação · ${service.name}`}
+        title="Autenticação da API"
         breadcrumbs={[
           { label: 'APIs', href: '/endpoints' },
           { label: service.name, href: `/endpoints/services/${service.id}` },
           { label: 'Autenticação' },
         ]}
-        description="Configure OAuth 2.0 ou um endpoint de geração de token uma única vez. Todos os endpoints desta API herdam e renovam o token automaticamente."
+        description="Configure OAuth 2.0 ou um endpoint de geração de token uma única vez. Os endpoints que usam a autenticação da API compartilham esse token."
       >
         <Button variant="outline" asChild>
           <Link href={`/endpoints/services/${service.id}`}>

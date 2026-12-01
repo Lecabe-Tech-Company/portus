@@ -1,6 +1,7 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useSearchParams } from 'next/navigation';
 import { ScrollText } from 'lucide-react';
 import { EmptyState, ErrorState } from '@/components/empty-state';
 import { PageHeader } from '@/components/page-header';
@@ -27,41 +28,61 @@ function tokens(count: number | null | undefined, bytesCount: number) {
   return count == null ? <span className="text-[var(--muted)]" title="Estimado pelo tamanho">~{nf.format(Math.ceil(bytesCount / 4))}</span> : nf.format(count);
 }
 
-export default function LogsPage() {
+function Logs() {
   const installs = useApi<InstallationSummary[]>('/installations');
   const grants = useApi<Grant[]>('/grants');
-  const [filters, setFilters] = useState({ installationId: '', grantId: '', status: '' });
+  const params = useSearchParams();
+  const filters = useMemo(() => ({
+    installationId: params.get('installationId') ?? '',
+    grantId: params.get('grantId') ?? '',
+    status: params.get('status') ?? '',
+  }), [params]);
   const [items, setItems] = useState<CallLog[] | null>(null);
   const [next, setNext] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [loadingMore, setLoadingMore] = useState(false);
 
-  useEffect(() => {
-    const p = new URLSearchParams(window.location.search);
-    if (p.get('installationId')) setFilters((f) => ({ ...f, installationId: p.get('installationId')! }));
-  }, []);
+  const request = useRef(0);
+  const filtered = Boolean(filters.installationId || filters.grantId || filters.status);
 
-  async function load(before?: string) {
-    const qs = new URLSearchParams(Object.entries(filters).filter(([, v]) => v));
+  const load = useCallback(async (before?: string) => {
+    const current = ++request.current;
+    const qs = new URLSearchParams(Object.entries(filters).filter(([, value]) => value));
     if (before) qs.set('before', before);
     qs.set('limit', '50');
+    setLoadingMore(Boolean(before));
     try {
       const page = await api.get<Page>(`/logs?${qs}`);
-      setItems((cur) => (before ? [...(cur ?? []), ...page.items] : page.items));
+      if (current !== request.current) return;
+      setItems((prev) => before ? [...(prev ?? []), ...page.items] : page.items);
       setNext(page.nextBefore);
       setError(null);
     } catch (err) {
-      setError(errorMessage(err));
+      if (current === request.current) setError(errorMessage(err));
+    } finally {
+      if (current === request.current) setLoadingMore(false);
     }
-  }
+  }, [filters]);
 
   useEffect(() => {
     setItems(null);
+    setNext(null);
+    setError(null);
     void load();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [filters]);
+    return () => { request.current++; };
+  }, [load]);
 
-  const set = (k: keyof typeof filters) => (e: React.ChangeEvent<HTMLSelectElement>) => setFilters((f) => ({ ...f, [k]: e.target.value }));
+  function updateFilters(value: typeof filters) {
+    const url = new URL(window.location.href);
+    for (const [key, item] of Object.entries(value)) {
+      if (item) url.searchParams.set(key, item);
+      else url.searchParams.delete(key);
+    }
+    window.history.replaceState(null, '', url);
+  }
+  const set = (key: keyof typeof filters) => (e: React.ChangeEvent<HTMLSelectElement>) =>
+    updateFilters({ ...filters, [key]: e.target.value });
+  const clear = () => updateFilters({ installationId: '', grantId: '', status: '' });
 
   return (
     <>
@@ -84,14 +105,14 @@ export default function LogsPage() {
           <option value="denied">Negado</option>
         </select>
         {(filters.installationId || filters.grantId || filters.status) && (
-          <Button variant="ghost" onClick={() => setFilters({ installationId: '', grantId: '', status: '' })}>Limpar filtros</Button>
+          <Button variant="ghost" onClick={clear}>Limpar filtros</Button>
         )}
       </div>
       {error && <ErrorState message={error} onRetry={() => load()} />}
       {!items && !error && <Skeleton className="h-72 w-full" />}
       {items && !items.length && (
         <Panel>
-          <EmptyState icon={ScrollText} title="Nenhuma chamada" description="Quando um agente usar call_mcp_tool, a chamada aparece aqui." />
+          <EmptyState icon={ScrollText} title={filtered ? "Nenhuma chamada com esses filtros" : "Nenhuma chamada registrada"} description={filtered ? "Altere os filtros para consultar outras chamadas." : "As chamadas aparecem aqui quando um agente usa uma ferramenta."} />
         </Panel>
       )}
       {items && items.length > 0 && (
@@ -100,7 +121,7 @@ export default function LogsPage() {
             <TableHeader>
               <TableRow>
                 <TableHead>Quando</TableHead>
-                <TableHead>Tool</TableHead>
+                <TableHead>Ferramenta</TableHead>
                 <TableHead>Credencial</TableHead>
                 <TableHead className="text-right">Duração</TableHead>
                 <TableHead className="text-right" title="Tokens enviados pelo agente">Tokens entrada</TableHead>
@@ -118,7 +139,12 @@ export default function LogsPage() {
                       <span className="text-[var(--muted)]">{l.mcp === '*' ? 'plugway' : l.mcp}.</span>{l.tool}
                     </span>
                     {l.discovery && <span className="ml-1.5 text-[11px] text-[var(--muted)]">descoberta</span>}
-                    {l.error && <span className="mt-0.5 block max-w-md truncate text-[12px] text-[var(--danger)]" title={l.error}>{l.error}</span>}
+                    {l.error && (
+                      <details className="mt-1 max-w-md text-xs text-[var(--danger)]">
+                        <summary className="cursor-pointer py-1">Ver erro</summary>
+                        <p className="whitespace-pre-wrap break-words py-1">{l.error}</p>
+                      </details>
+                    )}
                   </TableCell>
                   <TableCell className="text-[var(--muted)]">{l.grantName ?? '—'}</TableCell>
                   <TableCell className="tabular text-right">{l.durationMs} ms</TableCell>
@@ -132,7 +158,7 @@ export default function LogsPage() {
           </Table>
           {next && (
             <div className="border-t border-[var(--border)] p-3 text-center">
-              <Button variant="outline" loading={loadingMore} onClick={async () => { setLoadingMore(true); await load(next); setLoadingMore(false); }}>
+              <Button variant="outline" loading={loadingMore} onClick={() => void load(next)}>
                 Carregar mais
               </Button>
             </div>
@@ -141,4 +167,8 @@ export default function LogsPage() {
       )}
     </>
   );
+}
+
+export default function LogsPage() {
+  return <Suspense fallback={<Skeleton className="h-72 w-full" />}><Logs /></Suspense>;
 }

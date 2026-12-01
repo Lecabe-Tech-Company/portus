@@ -8,29 +8,31 @@ export function useApi<T>(path: string | null, opts: { pollMs?: number } = {}) {
   const [data, setData] = useState<T | undefined>(undefined);
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(Boolean(path));
-  const alive = useRef(true);
+  const latest = useRef(0);
 
   const reload = useCallback(async () => {
     if (!path) return;
+    const request = ++latest.current;
     try {
       const value = await api.get<T>(path);
-      if (alive.current) {
+      if (request === latest.current) {
         setData(value);
         setError(null);
       }
     } catch (err) {
-      if (alive.current) setError(errorMessage(err));
+      if (request === latest.current) setError(errorMessage(err));
     } finally {
-      if (alive.current) setLoading(false);
+      if (request === latest.current) setLoading(false);
     }
   }, [path]);
 
   useEffect(() => {
-    alive.current = true;
+    setError(null);
+    setData(undefined);
     setLoading(Boolean(path));
     void reload();
     return () => {
-      alive.current = false;
+      latest.current++;
     };
   }, [reload, path]);
 

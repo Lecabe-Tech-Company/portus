@@ -1,7 +1,7 @@
 'use client';
 
 import { useEffect, useState } from 'react';
-import { ExternalLink, Terminal } from 'lucide-react';
+import { Check, ExternalLink, Terminal } from 'lucide-react';
 import { CodeBlock } from '@/components/copy-button';
 import { cn } from '@/lib/utils';
 
@@ -35,49 +35,13 @@ function vscodeDeepLink(url: string, token?: string) {
   return `vscode:mcp/install?${encodeURIComponent(JSON.stringify(cfg))}`;
 }
 
-function CursorLogo({ className }: { className?: string }) {
-  return (
-    <svg viewBox="0 0 24 24" aria-hidden="true" className={className} fill="none">
-      <path d="M12 2L20.5 7V17L12 22L3.5 17V7L12 2Z" stroke="currentColor" strokeWidth="1.75" strokeLinejoin="round" />
-      <path d="M12 2V12M12 12L20.5 7M12 12L3.5 7M12 12V22" stroke="currentColor" strokeWidth="1.5" opacity="0.7" />
-      <path d="M12 6.5L17 9.5L12 17.5L10.5 12.2L6.5 9.5L12 6.5Z" fill="currentColor" />
-    </svg>
-  );
-}
-
-function VsCodeLogo({ className }: { className?: string }) {
-  return (
-    <svg viewBox="0 0 24 24" aria-hidden="true" className={className} fill="currentColor">
-      <path d="M17.5 2.5L21.5 4.4V19.6L17.5 21.5L9.2 14.3L4.4 18L2.5 16.9V7.1L4.4 6L9.2 9.7L17.5 2.5ZM17.5 6.8L11.5 12L17.5 17.2V6.8ZM4.7 9.1V14.9L7.6 12L4.7 9.1Z" />
-    </svg>
-  );
-}
-
-function ClaudeLogo({ className }: { className?: string }) {
-  return (
-    <svg viewBox="0 0 24 24" aria-hidden="true" className={className} fill="currentColor">
-      <path d="M12 2.5L13.8 8.7L19.4 5.4L15.7 10.7L22 12L15.7 13.3L19.4 18.6L13.8 15.3L12 21.5L10.2 15.3L4.6 18.6L8.3 13.3L2 12L8.3 10.7L4.6 5.4L10.2 8.7L12 2.5Z" />
-    </svg>
-  );
-}
-
-function OpenAiLogo({ className }: { className?: string }) {
-  return (
-    <svg viewBox="0 0 24 24" aria-hidden="true" className={className} fill="none" stroke="currentColor" strokeWidth="1.7">
-      <circle cx="12" cy="12" r="3.2" />
-      <path d="M12 3.2A4.4 4.4 0 0 1 16.2 7.5L14.5 10.5M19.6 7.6A4.4 4.4 0 0 1 17.9 13.4L14.8 13.4M19.6 16.4A4.4 4.4 0 0 1 13.8 17.8L12 15.2M12 20.8A4.4 4.4 0 0 1 7.8 16.5L9.5 13.5M4.4 16.4A4.4 4.4 0 0 1 6.1 10.6L9.2 10.6M4.4 7.6A4.4 4.4 0 0 1 10.2 6.2L12 8.8" strokeLinecap="round" />
-    </svg>
-  );
-}
-
 interface PlatformMeta {
   id: ClientId;
   label: string;
   subtitle: string;
   bg: string;
-  hoverBg: string;
   fg: string;
-  logo: (props: { className?: string }) => React.ReactNode;
+  icon?: string;
   deepLink?: (url: string, token?: string) => string;
   deepLinkLabel?: string;
 }
@@ -87,10 +51,9 @@ const PLATFORMS: PlatformMeta[] = [
     id: 'cursor',
     label: 'Cursor',
     subtitle: 'Instalação em 1 clique',
-    bg: '#18181B',
-    hoverBg: '#27272A',
-    fg: '#FFFFFF',
-    logo: CursorLogo,
+    bg: '#14120B',
+    fg: '#EDECEC',
+    icon: '/platforms/cursor.svg',
     deepLink: cursorDeepLink,
     deepLinkLabel: 'Abrir no Cursor',
   },
@@ -98,10 +61,9 @@ const PLATFORMS: PlatformMeta[] = [
     id: 'vscode',
     label: 'VS Code',
     subtitle: 'Instalação em 1 clique',
-    bg: '#007ACC',
-    hoverBg: '#0062A3',
+    bg: '#0065A9',
     fg: '#FFFFFF',
-    logo: VsCodeLogo,
+    icon: '/platforms/vscode.svg',
     deepLink: vscodeDeepLink,
     deepLinkLabel: 'Abrir no VS Code',
   },
@@ -109,39 +71,47 @@ const PLATFORMS: PlatformMeta[] = [
     id: 'claude',
     label: 'Claude',
     subtitle: 'App / Web via OAuth',
-    bg: '#D97757',
-    hoverBg: '#C46445',
-    fg: '#FFFFFF',
-    logo: ClaudeLogo,
+    bg: '#FAF9F5',
+    fg: '#141413',
+    icon: '/platforms/claude.svg',
   },
   {
     id: 'claude-code',
     label: 'Claude Code',
     subtitle: 'CLI via terminal',
-    bg: '#B85A3A',
-    hoverBg: '#A14D30',
-    fg: '#FFFFFF',
-    logo: ClaudeLogo,
+    bg: '#D97757',
+    fg: '#141413',
+    icon: '/platforms/claude-code.png',
   },
   {
     id: 'codex',
     label: 'Codex',
     subtitle: 'OpenAI Codex CLI',
-    bg: '#10A37F',
-    hoverBg: '#0D8A6B',
+    bg: '#000000',
     fg: '#FFFFFF',
-    logo: OpenAiLogo,
+    icon: '/platforms/codex.png',
   },
   {
     id: 'other',
     label: 'Outro cliente',
     subtitle: 'HTTP / mcp-remote',
-    bg: '#0F3D3A',
-    hoverBg: '#0B2E2C',
-    fg: '#FAF7F2',
-    logo: ({ className }) => <Terminal className={className} aria-hidden="true" />,
+    bg: 'var(--surface-muted)',
+    fg: 'var(--title)',
   },
 ];
+
+function PlatformIcon({ platform }: { platform: PlatformMeta }) {
+  if (!platform.icon) return <Terminal aria-hidden="true" className="size-5 shrink-0" />;
+  return (
+    <img
+      src={platform.icon}
+      alt=""
+      width={20}
+      height={20}
+      className={cn('size-5 shrink-0 object-contain', platform.id === 'vscode' && 'rounded-sm bg-white p-0.5')}
+    />
+  );
+}
 
 const SCOPE_INFO: Record<Scope, { label: string; hint: string }> = {
   local: { label: 'Local', hint: 'Padrão. Só você, no projeto atual (~/.claude.json).' },
@@ -215,28 +185,28 @@ export function PlatformConnect({
 
   return (
     <div className={cn('space-y-4', className)}>
-      <div className="flex flex-wrap gap-2" role="tablist" aria-label="Plataformas suportadas">
+      <div className="flex flex-wrap gap-2" role="group" aria-label="Plataformas suportadas">
         {PLATFORMS.map((p) => {
-          const Logo = p.logo;
           const active = selected === p.id;
           return (
             <button
               key={p.id}
               type="button"
-              role="tab"
-              aria-selected={active}
+              aria-pressed={active}
               onClick={() => setSelected(p.id)}
               style={{
                 backgroundColor: p.bg,
                 color: p.fg,
               }}
               className={cn(
-                'group inline-flex h-10 cursor-pointer items-center gap-2.5 rounded-[var(--radius-control)] px-3.5 text-[13px] font-medium transition-all focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-[var(--focus-ring)]',
-                active ? 'ring-2 ring-[#F4B13B] ring-offset-2 ring-offset-[var(--background)]' : 'opacity-85 hover:opacity-100',
+                'group inline-flex min-h-11 border border-[var(--border-strong)] cursor-pointer items-center gap-2.5 rounded-[var(--radius-control)] px-3.5 text-[13px] font-medium transition-all focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-[var(--focus-ring)]',
+                'hover:underline underline-offset-4',
+                active && 'ring-2 ring-[var(--title)] ring-offset-2 ring-offset-[var(--background)]',
               )}
             >
-              <Logo className="h-4 w-4 shrink-0" />
+              <PlatformIcon platform={p} />
               <span>{p.label}</span>
+              <Check className={cn('size-3.5 shrink-0', !active && 'invisible')} aria-hidden="true" />
             </button>
           );
         })}
@@ -258,9 +228,9 @@ export function PlatformConnect({
             <a
               href={deepUrl}
               style={{ backgroundColor: current.bg, color: current.fg }}
-              className="inline-flex h-9 items-center gap-2 rounded-[var(--radius-control)] px-3.5 text-[13px] font-medium transition-opacity hover:opacity-90 focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-[var(--focus-ring)]"
+              className="inline-flex min-h-11 items-center gap-2 rounded-[var(--radius-control)] px-3.5 text-[13px] font-medium transition-opacity hover:underline underline-offset-4 focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-[var(--focus-ring)]"
             >
-              <current.logo className="h-4 w-4 shrink-0" />
+              <PlatformIcon platform={current} />
               <span>{current.deepLinkLabel}</span>
               <ExternalLink className="h-3.5 w-3.5 opacity-80" aria-hidden="true" />
             </a>
