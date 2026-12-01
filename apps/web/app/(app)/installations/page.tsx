@@ -45,7 +45,7 @@ type TabKey = 'all' | 'installed' | 'available' | 'mine';
 const DEFAULT_COLS = 4;
 const DEFAULT_PAGE_SIZE = 8;
 /** Altura conservadora de cada card compacto + folga para garantir zero barra de rolagem vertical. */
-const ESTIMATED_CARD_HEIGHT = 212;
+const ESTIMATED_CARD_HEIGHT = 228;
 const GRID_GAP_PX = 14;
 /** Espaço reservado abaixo do grid: margem + barra de paginação + padding inferior do shell. */
 const RESERVED_BOTTOM_PX = 92;
@@ -81,10 +81,7 @@ function useViewportMosaicLayout(containerRef: React.RefObject<HTMLDivElement | 
       const width = rect.width;
       if (width <= 0) return;
 
-      let cols = 1;
-      if (width >= 1220) cols = 4;
-      else if (width >= 900) cols = 3;
-      else if (width >= 580) cols = 2;
+      const cols = Math.max(1, Math.min(6, Math.floor((width + GRID_GAP_PX) / (290 + GRID_GAP_PX))));
 
       const maxRows = 4;
       const documentTop = rect.top + window.scrollY;
@@ -215,6 +212,12 @@ export default function ConnectorsPage() {
     return [...counts].sort(([a], [b]) => a.localeCompare(b, 'pt-BR'));
   }, [matchingCatalog, category]);
   const categories: [string | null, number][] = [[null, matchingCatalog.length], ...categoryCounts];
+  const shortcuts = [...categoryCounts].sort((a, b) => b[1] - a[1]).slice(0, 4);
+  const selectedCategory = categoryCounts.find(([name]) => name === category);
+  if (selectedCategory && !shortcuts.some(([name]) => name === category)) {
+    shortcuts.splice(3, 1, selectedCategory);
+  }
+  const sidebarCategories: typeof categories = [[null, matchingCatalog.length], ...shortcuts];
   const filteredCatalog = category === null ? matchingCatalog : matchingCatalog.filter(({ t }) => (t.category || 'Sem categoria') === category);
   const hasFilters = Boolean(q || kind !== 'all' || category !== null);
   const showCategories = tab === 'all' || tab === 'available';
@@ -325,8 +328,8 @@ export default function ConnectorsPage() {
                     </SelectContent>
                   </Select>
                   <Select value={category === null ? '*' : 'cat:' + category} onValueChange={(value) => setCategory(value === '*' ? null : value.slice(4))}>
-                    <SelectTrigger aria-label="Filtrar por categoria" className="h-11 min-w-0 sm:h-10 sm:w-52 xl:hidden"><SelectValue /></SelectTrigger>
-                    <SelectContent>
+                    <SelectTrigger aria-label="Filtrar por categoria" className="h-11 min-w-0 sm:h-10 sm:w-56"><SelectValue /></SelectTrigger>
+                    <SelectContent className="w-[min(22rem,var(--radix-select-content-available-width))] min-w-0 [&_[role=option]]:[overflow-wrap:anywhere]">
                       {categories.map(([name, count]) => (
                         <SelectItem key={name ?? '*'} value={name === null ? '*' : 'cat:' + name}>{name ?? 'Todas as categorias'} ({count})</SelectItem>
                       ))}
@@ -363,13 +366,13 @@ export default function ConnectorsPage() {
         <div className={cn(showCategories && 'xl:grid xl:grid-cols-[12rem_minmax(0,1fr)] xl:items-start xl:gap-6')}>
           {showCategories && (
             <aside aria-label="Categorias do catálogo" className="hidden min-w-0 xl:block">
-              <h2 className="mb-2 px-2.5 text-sm font-semibold text-[var(--title)]">Categorias</h2>
-              <ul className="grid gap-1">
-                {categories.map(([name, count]) => (
+              <h2 className="mb-2 px-2.5 text-sm font-semibold text-[var(--title)]">Atalhos de categoria</h2>
+              <ul className="grid grid-cols-1 gap-1">
+                {sidebarCategories.map(([name, count]) => (
                   <li key={name ?? '*'}>
                     <button type="button" aria-pressed={category === name} onClick={() => setCategory(name)}
                       className="flex w-full items-center justify-between gap-2 rounded-lg px-2.5 py-2 text-left text-sm leading-5 text-[var(--text)] transition-colors hover:bg-[var(--surface-muted)] focus-visible:outline-[var(--accent)] aria-pressed:bg-[var(--accent)] aria-pressed:text-[var(--on-accent)]">
-                      <span className="min-w-0 break-words">{name ?? 'Todas'}</span>
+                      <span className="min-w-0 truncate" title={name ?? undefined}>{name ?? 'Todas'}</span>
                       <span className="min-w-6 shrink-0 rounded-full bg-current/10 px-1.5 text-center text-xs font-semibold leading-5 tabular-nums">{count}</span>
                     </button>
                   </li>
@@ -440,7 +443,7 @@ export default function ConnectorsPage() {
                                   </Link>
                                 </h3>
                                 <p
-                                  className="mt-1 break-words text-xs text-[var(--muted)]"
+                                  className="mt-1 [overflow-wrap:anywhere] text-xs text-[var(--muted)]"
                                   title={builtin ? 'nativo · APIs REST via Plugway' : (t.packageRef ?? t.url ?? undefined)}
                                 >
                                   {t.category || TRANSPORT_LABEL[t.transport]}

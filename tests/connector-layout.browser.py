@@ -1,0 +1,63 @@
+"""Browser regression for the connector catalog. Run with Python Playwright against a local web build."""
+import argparse
+from urllib.parse import urlsplit
+from playwright.sync_api import expect, sync_playwright
+
+parser = argparse.ArgumentParser()
+parser.add_argument("--origin", default="http://127.0.0.1:8080")
+parser.add_argument("--channel", default="msedge")
+args = parser.parse_args()
+categories = [f"Área de integração e documentação {i:03}" for i in range(100)]
+categories[-1] = "Z" * 80
+catalog = [
+    dict(id=str(i), name=f"Conector {i}", slug=f"conector-{i}", category=categories[i % len(categories)],
+         description="Integra documentos e ferramentas.", transport="http", installCount=0, configSchema=[])
+    for i in range(138)
+]
+responses = {
+    "/api/auth/me": {"user": {"id": "local", "name": "Teste local", "role": "user", "email": "qa@example.test"}},
+    "/api/catalog": catalog,
+    "/api/installations": [],
+    "/api/templates/mine": [],
+}
+
+with sync_playwright() as playwright:
+    browser = playwright.chromium.launch(channel=args.channel)
+    page = browser.new_page(reduced_motion="reduce")
+    page.route("**/api/**", lambda route: route.fulfill(json=responses[urlsplit(route.request.url).path]))
+    page.goto(args.origin + "/installations")
+    expect(page.locator("article").first).to_be_visible()
+    rail = page.get_by_role("complementary", name="Categorias do catálogo")
+    for width, height in [(2287, 1379), (1920, 1080), (1547, 900), (1366, 768), (1280, 600)]:
+        page.set_viewport_size({"width": width, "height": height})
+        expect(rail.get_by_role("button")).to_have_count(5)
+        # ResizeObserver adjusts the page size after the browser computes the new grid.
+        page.wait_for_function("""() => document.documentElement.scrollHeight <= innerHeight
+            && document.documentElement.scrollWidth <= innerWidth
+            && document.querySelector('nav[aria-label="Paginação"]').getBoundingClientRect().bottom <= innerHeight""")
+    chooser = page.get_by_role("combobox", name="Filtrar por categoria")
+    chooser.focus()
+    page.keyboard.press("Enter")
+    expect(page.get_by_role("listbox")).to_be_visible()
+    page.keyboard.press("End")
+    expect(page.get_by_role("option").last).to_be_focused()
+    page.keyboard.press("Enter")
+    expect(page.locator("article")).to_have_count(1)
+    expect(rail.get_by_role("button", pressed=True)).to_contain_text(categories[-1])
+    assert rail.evaluate("(rail) => [...rail.querySelectorAll('button')].every(b => b.getBoundingClientRect().right <= rail.getBoundingClientRect().right + 1)")
+    assert page.evaluate("document.documentElement.scrollHeight <= innerHeight")
+    page.get_by_role("searchbox").fill("sem correspondência")
+    expect(page.get_by_text("Nenhum conector encontrado")).to_be_visible()
+    expect(rail.get_by_role("button", pressed=True)).to_contain_text(categories[-1])
+    page.get_by_role("button", name="Limpar filtros").click()
+    page.set_viewport_size({"width": 390, "height": 844})
+    expect(rail).to_be_hidden()
+    expect(chooser).to_be_visible()
+    chooser.click()
+    menu = page.get_by_role("listbox")
+    expect(menu).to_be_visible()
+    assert menu.evaluate("(el) => el.getBoundingClientRect().right <= innerWidth && el.getBoundingClientRect().left >= 0")
+    page.keyboard.press("Escape")
+    assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+    browser.close()
+    print("PASS: 138 connectors, 100 categories, five desktop sizes, keyboard, empty results and mobile")

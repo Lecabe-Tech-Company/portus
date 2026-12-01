@@ -424,7 +424,9 @@ function Shell({ children }: { children: React.ReactNode }) {
           collapsed ? 'lg:pl-[var(--sidebar-width-collapsed)]' : 'lg:pl-[var(--sidebar-width)]',
         )}
       >
-        <div ref={contentRef} className="mx-auto w-full max-w-[1360px] px-4 py-6 sm:px-6 lg:px-8 lg:py-7">{children}</div>
+        <div ref={contentRef} className={cn('mx-auto w-full px-4 py-6 sm:px-6 lg:px-8 lg:py-7', pathname === '/installations' ? 'max-w-[2160px]' : 'max-w-[1360px]')}>
+          {children}
+        </div>
       </main>
       <ConfirmDialogHost />
     </div>
