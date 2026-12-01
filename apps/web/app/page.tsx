@@ -48,6 +48,8 @@ function Section({
   );
 }
 
+const sections = [['mcps', 'Conectores'], ['credenciais', 'Credenciais'], ['observabilidade', 'Observabilidade'], ['clientes', 'Clientes'], ['faq', 'FAQ']];
+
 const FAQ = [
   ['O que são as duas tools?', 'list_mcp_tools mostra os MCPs e tools liberados para a credencial, com busca e detalhe sob demanda. call_mcp_tool executa qualquer uma delas. O agente descobre o que precisa na hora, sem carregar centenas de schemas no contexto.'],
   ['Que tipos de MCP posso instalar?', 'Pacotes npm (npx) e PyPI (uvx) do catálogo, inclusive os publicados a partir de repositórios do GitHub, e MCPs remotos por HTTP ou SSE com headers ou OAuth.'],
@@ -63,12 +65,8 @@ export default function Landing() {
       <div className="ink relative overflow-hidden">
         <header className="relative z-10 mx-auto flex h-16 max-w-6xl items-center justify-between px-4 sm:px-6">
           <Logo tone="light" />
-          <nav aria-label="Seções" className="hidden items-center gap-7 text-[13.5px] text-white/70 md:flex">
-            <a href="#mcps" className="transition-colors hover:text-white">MCPs</a>
-            <a href="#credenciais" className="transition-colors hover:text-white">Credenciais</a>
-            <a href="#observabilidade" className="transition-colors hover:text-white">Observabilidade</a>
-            <a href="#clientes" className="transition-colors hover:text-white">Clientes</a>
-            <a href="#faq" className="transition-colors hover:text-white">FAQ</a>
+          <nav aria-label="Seções" className="hidden items-center gap-7 text-[13.5px] text-white/80 md:flex">
+            {sections.map(([id, label]) => <a key={id} href={`#${id}`} className="transition-colors hover:text-white">{label}</a>)}
           </nav>
           <div className="flex items-center gap-2">
             <Link href="/login" className="inline-flex h-10 items-center rounded-[10px] px-3 text-[13.5px] text-white/80 transition-colors hover:text-white">
@@ -79,6 +77,12 @@ export default function Landing() {
             </Link>
           </div>
         </header>
+        <details className="relative z-10 mx-4 border-y border-white/20 text-sm text-white/85 md:hidden">
+          <summary className="cursor-pointer py-3">Explorar o Plugway</summary>
+          <nav aria-label="Seções da página" className="mb-2 grid grid-cols-2">
+            {sections.map(([id, label]) => <a key={id} href={`#${id}`} className="rounded px-2 py-3 hover:bg-white/10">{label}</a>)}
+          </nav>
+        </details>
 
         <div className="relative z-10 mx-auto grid max-w-6xl items-center gap-10 px-4 py-14 sm:px-6 sm:py-20 lg:grid-cols-[1.05fr_1fr]">
           <div>
