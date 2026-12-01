@@ -158,10 +158,10 @@ function Mfa() {
 
   return (
     <SettingsSection id="mfa" icon={ShieldCheck} open
-        title={<span className="flex items-center gap-2">Verificação em duas etapas {me.mfaEnabled ? <Badge variant="positive">Ativa</Badge> : <Badge variant="neutral">Desativada</Badge>}</span>}
-        description="Um código do app autenticador (Google Authenticator, 1Password, Authy…) a cada login."
-      >
-      <div className="px-5 py-4">
+      title={<span className="flex flex-wrap items-center gap-2">Verificação em duas etapas {me.mfaEnabled ? <Badge variant="positive">Ativa</Badge> : <Badge variant="neutral">Desativada</Badge>}</span>}
+      description="Um código do app autenticador (Google Authenticator, 1Password, Authy…) a cada login."
+    >
+      <div className="px-5 py-4 empty:hidden">
         {!me.mfaEnabled && !setup && <Button onClick={start} loading={busy}><ShieldCheck /> Ativar</Button>}
         {me.mfaEnabled && me.role !== 'admin' && !disable && <Button variant="outline" onClick={() => setDisable(true)}>Desativar</Button>}
       </div>

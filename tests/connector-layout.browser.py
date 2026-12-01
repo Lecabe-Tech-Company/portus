@@ -17,8 +17,11 @@ catalog = [
 responses = {
     "/api/auth/me": {"user": {"id": "local", "name": "Teste local", "role": "user", "email": "qa@example.test"}},
     "/api/catalog": catalog,
-    "/api/installations": [],
-    "/api/templates/mine": [],
+    "/api/installations": [
+        dict(id="inst-a", name="Equipe", slug="equipe", template=catalog[99], status="ok", transport="http", toolCount=0),
+        dict(id="inst-b", name="Personalizado", slug="personalizado", template=None, status="ok", transport="http", toolCount=0),
+    ],
+    "/api/templates/mine": [dict(catalog[i], status="approved", createdAt="2026-12-01") for i in (15, 99)],
 }
 
 with sync_playwright() as playwright:
@@ -81,5 +84,15 @@ with sync_playwright() as playwright:
     page.keyboard.press("Escape")
     expect(chosen).to_be_focused()
     assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+    page.set_viewport_size({"width": 1440, "height": 900})
+    for tab_name, query, result in [
+        ("Instalados (2)", "sem categoria", "Personalizado"),
+        ("Minhas publicações (2)", "documentacao 015", "Conector 15"),
+        ("Não instalados (137)", "documentacao 015", "Conector 15"),
+    ]:
+        page.get_by_role("tab", name=tab_name, exact=True).click()
+        category_search.fill(query)
+        category_list.get_by_role("button").first.click()
+        expect(page.locator("article").first).to_contain_text(result)
     browser.close()
     print("PASS: 138 connectors, 100 categories, six desktop sizes, keyboard, empty results and mobile")
