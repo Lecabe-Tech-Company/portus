@@ -1,11 +1,10 @@
 'use client';
 
 import { useState } from 'react';
-import { Download, Monitor, ShieldCheck } from 'lucide-react';
+import { ChevronDown, Database, Download, KeyRound, Monitor, ShieldCheck, UserRound, type LucideIcon } from 'lucide-react';
 import { toast } from 'react-toastify';
 import { CopyButton } from '@/components/copy-button';
 import { PageHeader } from '@/components/page-header';
-import { Panel, PanelHead } from '@/components/panel';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogBody, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
@@ -15,6 +14,24 @@ import { api, errorMessage, fieldErrors } from '@/lib/api';
 import { useAuth, useMe } from '@/lib/auth';
 import { formatDate, relativeTime, useApi } from '@/lib/hooks';
 import type { Me, Session } from '@/lib/types';
+
+function SettingsSection({ id, title, description, icon: Icon, open, children }: {
+  id?: string; title: React.ReactNode; description: string; icon: LucideIcon; open?: boolean; children: React.ReactNode;
+}) {
+  return (
+    <details id={id} open={open} className="group min-w-0 rounded-[var(--radius-card)] border border-[var(--border)] bg-[var(--surface)]">
+      <summary className="flex cursor-pointer list-none items-center gap-3 rounded-[inherit] px-4 py-4 hover:bg-[var(--surface-muted)] focus-visible:outline-2 focus-visible:outline-[var(--accent)] sm:px-5 [&::-webkit-details-marker]:hidden">
+        <Icon className="size-5 shrink-0 text-[var(--muted)]" aria-hidden="true" />
+        <span className="min-w-0 flex-1">
+          <span className="block text-base font-semibold text-[var(--title)]">{title}</span>
+          <span className="mt-0.5 block break-words text-sm text-[var(--muted)]">{description}</span>
+        </span>
+        <ChevronDown className="size-4 shrink-0 text-[var(--muted)] transition-transform group-open:rotate-180 motion-reduce:transition-none" aria-hidden="true" />
+      </summary>
+      <div className="border-t border-[var(--border)]">{children}</div>
+    </details>
+  );
+}
 
 function Profile() {
   const me = useMe();
@@ -36,8 +53,7 @@ function Profile() {
     setSaving(false);
   }
   return (
-    <Panel>
-      <PanelHead title="Perfil" />
+    <SettingsSection title="Perfil" description={me.email} icon={UserRound} open>
       <form onSubmit={save} className="grid gap-4 p-5 sm:grid-cols-2" noValidate>
         <FormField id="name" label="Nome" required error={errors.name}>
           <Input value={name} onChange={(e) => setName(e.target.value)} />
@@ -49,7 +65,7 @@ function Profile() {
           <Button type="submit" loading={saving}>Salvar</Button>
         </div>
       </form>
-    </Panel>
+    </SettingsSection>
   );
 }
 
@@ -72,8 +88,7 @@ function Password() {
     setSaving(false);
   }
   return (
-    <Panel>
-      <PanelHead title="Senha" />
+    <SettingsSection title="Senha" description="Altere a senha usada para entrar no Plugway." icon={KeyRound}>
       <form onSubmit={save} className="grid gap-4 p-5 sm:grid-cols-2" noValidate>
         <FormField id="cur" label="Senha atual" required error={errors.currentPassword}>
           <Input type="password" autoComplete="current-password" value={f.currentPassword} onChange={(e) => setF({ ...f, currentPassword: e.target.value })} />
@@ -85,7 +100,7 @@ function Password() {
           <Button type="submit" loading={saving}>Alterar senha</Button>
         </div>
       </form>
-    </Panel>
+    </SettingsSection>
   );
 }
 
@@ -142,14 +157,14 @@ function Mfa() {
   }
 
   return (
-    <Panel id="mfa">
-      <PanelHead
-        title={<span className="flex items-center gap-2">Verificação em duas etapas {me.mfaEnabled ? <Badge variant="positive">Ativa</Badge> : <Badge variant="neutral">Desativada</Badge>}</span>}
-        description="Um código do app autenticador (Google Authenticator, 1Password, Authy…) a cada login."
-      >
+    <SettingsSection id="mfa" icon={ShieldCheck} open
+      title={<span className="flex flex-wrap items-center gap-2">Verificação em duas etapas {me.mfaEnabled ? <Badge variant="positive">Ativa</Badge> : <Badge variant="neutral">Desativada</Badge>}</span>}
+      description="Um código do app autenticador (Google Authenticator, 1Password, Authy…) a cada login."
+    >
+      <div className="px-5 py-4 empty:hidden">
         {!me.mfaEnabled && !setup && <Button onClick={start} loading={busy}><ShieldCheck /> Ativar</Button>}
         {me.mfaEnabled && me.role !== 'admin' && !disable && <Button variant="outline" onClick={() => setDisable(true)}>Desativar</Button>}
-      </PanelHead>
+      </div>
       {setup && (
         <form onSubmit={enable} className="grid gap-5 p-5 sm:grid-cols-[220px_1fr]" noValidate>
           {/* eslint-disable-next-line @next/next/no-img-element */}
@@ -205,15 +220,14 @@ function Mfa() {
           </DialogFooter>
         </DialogContent>
       </Dialog>
-    </Panel>
+    </SettingsSection>
   );
 }
 
 function Sessions() {
   const { data } = useApi<Session[]>('/account/sessions');
   return (
-    <Panel>
-      <PanelHead title="Sessões ativas" description="Trocar a senha encerra todas as outras." />
+    <SettingsSection title="Sessões ativas" description="Dispositivos com acesso à sua conta." icon={Monitor}>
       <ul className="divide-y divide-[var(--border)]">
         {data?.map((s) => (
           <li key={s.id} className="flex items-center gap-3 px-5 py-3 text-[13px]">
@@ -224,7 +238,7 @@ function Sessions() {
           </li>
         ))}
       </ul>
-    </Panel>
+    </SettingsSection>
   );
 }
 
@@ -250,8 +264,7 @@ function Danger() {
   }
 
   return (
-    <Panel>
-      <PanelHead title="Seus dados" description={`Conta criada em ${formatDate(me.createdAt, false)}. Direitos da LGPD: acesso e exclusão.`} />
+    <SettingsSection title="Seus dados" description={`Conta criada em ${formatDate(me.createdAt, false)} · Exportação e exclusão de dados`} icon={Database}>
       <div className="divide-y divide-[var(--border)]">
         <div className="flex flex-wrap items-center justify-between gap-3 px-5 py-4">
           <div>
@@ -294,7 +307,7 @@ function Danger() {
           </form>
         </DialogContent>
       </Dialog>
-    </Panel>
+    </SettingsSection>
   );
 }
 
@@ -302,7 +315,7 @@ export default function SettingsPage() {
   return (
     <>
       <PageHeader title="Configurações" />
-      <div className="grid max-w-4xl gap-8">
+      <div className="grid gap-3">
         <Profile />
         <Password />
         <Mfa />

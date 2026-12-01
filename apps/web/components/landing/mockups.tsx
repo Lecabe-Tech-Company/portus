@@ -5,7 +5,7 @@ import { cn } from '@/lib/utils';
 
 function Frame({ children, className, url }: { children: React.ReactNode; className?: string; url?: string }) {
   return (
-    <div className={cn('overflow-hidden rounded-[14px] border border-[var(--border)] bg-white', className)}>
+    <div className={cn('overflow-hidden rounded-[14px] border border-[var(--border)] bg-[var(--surface)]', className)}>
       {url && (
         <div className="flex items-center gap-2 border-b border-[var(--border)] bg-[var(--surface-footer)] px-3 py-2">
           <span className="flex gap-1" aria-hidden="true">
@@ -13,7 +13,7 @@ function Frame({ children, className, url }: { children: React.ReactNode; classN
             <i className="h-2 w-2 rounded-full bg-[#e4e4e7]" />
             <i className="h-2 w-2 rounded-full bg-[#e4e4e7]" />
           </span>
-          <span className="truncate rounded-md bg-white px-2 py-0.5 text-[11px] text-[var(--muted)] ring-1 ring-[var(--border)]">{url}</span>
+          <span className="truncate rounded-md bg-[var(--surface)] px-2 py-0.5 text-[11px] text-[var(--muted)] ring-1 ring-[var(--border)]">{url}</span>
         </div>
       )}
       {children}
@@ -39,34 +39,34 @@ function Pill({ tone, children }: { tone: 'ok' | 'warn' | 'violet' | 'muted'; ch
 /** Hero: conversa do agente com o hub. */
 export function AgentTerminal() {
   return (
-    <div className="overflow-hidden rounded-[16px] border border-white/10 bg-[#100e24]/90 text-left backdrop-blur">
+    <div className="overflow-hidden rounded-[16px] border border-white/10 bg-[#121415] text-left backdrop-blur">
       <div className="flex items-center justify-between border-b border-white/10 px-4 py-2.5">
         <span className="flex gap-1.5" aria-hidden="true">
           <i className="h-2.5 w-2.5 rounded-full bg-white/15" />
           <i className="h-2.5 w-2.5 rounded-full bg-white/15" />
           <i className="h-2.5 w-2.5 rounded-full bg-white/15" />
         </span>
-        <span className="code-block text-[11px] text-white/45">agente → plugway.lecabe.com.br/mcp</span>
+        <span className="code-block text-[11px] text-white/65">agente → plugway.lecabe.com.br/mcp</span>
         <span className="inline-flex items-center gap-1 text-[11px] text-emerald-300">
           <span className="h-1.5 w-1.5 rounded-full bg-emerald-300" aria-hidden="true" /> conectado
         </span>
       </div>
-      <pre className="code-block overflow-x-auto px-5 py-4 text-[12px] leading-[1.75] text-white/80">
-        <span className="text-[#a79fff]">→ list_mcp_tools</span>()
+      <pre className="code-block whitespace-pre-wrap [overflow-wrap:anywhere] px-5 py-4 text-[12px] leading-[1.75] text-white/80">
+        <span className="text-[#f5c77e]">→ list_mcp_tools</span>()
         {'\n'}
-        <span className="text-white/40">{'{'} mcps: [</span>
+        <span className="text-white/65">{'{'} mcps: [</span>
         {'\n'}
-        <span className="text-white/40">{'  { '}</span>mcp: <span className="text-[#7ee7f5]">&quot;github&quot;</span>, tools: [create_issue, search_code, …] <span className="text-white/40">{'},'}</span>
+        <span className="text-white/65">{'  { '}</span>mcp: <span className="text-[#7ee7f5]">&quot;github&quot;</span>, tools: [create_issue, search_code, …] <span className="text-white/65">{'},'}</span>
         {'\n'}
-        <span className="text-white/40">{'  { '}</span>mcp: <span className="text-[#7ee7f5]">&quot;postgres&quot;</span>, tools: [query, list_tables] <span className="text-white/40">{'},'}</span>
+        <span className="text-white/65">{'  { '}</span>mcp: <span className="text-[#7ee7f5]">&quot;postgres&quot;</span>, tools: [query, list_tables] <span className="text-white/65">{'},'}</span>
         {'\n'}
-        <span className="text-white/40">{'  { '}</span>mcp: <span className="text-[#7ee7f5]">&quot;notion&quot;</span>, tools: [search, create_page, …] <span className="text-white/40">{'}'}</span>
+        <span className="text-white/65">{'  { '}</span>mcp: <span className="text-[#7ee7f5]">&quot;notion&quot;</span>, tools: [search, create_page, …] <span className="text-white/65">{'}'}</span>
         {'\n'}
-        <span className="text-white/40">{'] }'}</span>
+        <span className="text-white/65">{'] }'}</span>
         {'\n\n'}
-        <span className="text-[#a79fff]">→ call_mcp_tool</span>({'{'} mcp: <span className="text-[#7ee7f5]">&quot;github&quot;</span>, tool: <span className="text-[#7ee7f5]">&quot;create_issue&quot;</span>, arguments: {'{ … }'} {'}'})
+        <span className="text-[#f5c77e]">→ call_mcp_tool</span>({'{'} mcp: <span className="text-[#7ee7f5]">&quot;github&quot;</span>, tool: <span className="text-[#7ee7f5]">&quot;create_issue&quot;</span>, arguments: {'{ … }'} {'}'})
         {'\n'}
-        <span className="text-emerald-300">✓ issue #482 criada</span> <span className="text-white/35">· 412 ms</span>
+        <span className="text-emerald-300">✓ issue #482 criada</span> <span className="text-white/65">· 412 ms</span>
       </pre>
     </div>
   );
@@ -103,7 +103,7 @@ export function InstallationMockup() {
           </div>
         ))}
         <div className="flex gap-2 pt-1">
-          <span className="inline-flex h-8 items-center rounded-md bg-[var(--accent)] px-3 text-[12px] font-medium text-white">Salvar</span>
+          <span className="inline-flex h-8 items-center rounded-md bg-[var(--accent)] px-3 text-[12px] font-medium text-[var(--on-accent)]">Salvar</span>
           <span className="inline-flex h-8 items-center rounded-md border border-[var(--border)] px-3 text-[12px] font-medium text-[var(--title)]">
             Ver logs
           </span>
@@ -228,12 +228,12 @@ export function SandboxMockup() {
       {[
         [ShieldCheck, 'Sandbox nsjail', 'Cada MCP de pacote roda isolado, com uid próprio, FS somente leitura e limites de memória, PIDs e CPU.'],
         [Lock, 'Rede bloqueada para dentro', 'Os processos só saem para a internet pública. Rede interna, metadata de nuvem e o próprio Plugway ficam fora.'],
-        [KeyRound, 'Segredos cifrados', 'Tokens, headers e variáveis ficam cifrados com AES-256-GCM e nunca voltam para a tela.'],
+        [KeyRound, 'Segredos cifrados', 'As credenciais de integração ficam cifradas com AES-256-GCM.'],
         [Package, 'Versões fixadas e revisadas', 'Todo pacote do catálogo tem versão exata e passa por aprovação antes de rodar.'],
       ].map(([Icon, t, d]) => {
         const I = Icon as typeof ShieldCheck;
         return (
-          <div key={t as string} className="rounded-[12px] border border-[var(--border)] bg-white p-4">
+          <div key={t as string} className="rounded-[12px] border border-[var(--border)] bg-[var(--surface)] p-4">
             <I className="h-4 w-4 text-[var(--accent)]" aria-hidden="true" />
             <p className="mt-3 text-[13.5px] font-semibold text-[var(--title)]">{t as string}</p>
             <p className="mt-1 text-[12.5px] leading-5 text-[var(--muted)]">{d as string}</p>

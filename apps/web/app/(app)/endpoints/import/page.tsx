@@ -1,5 +1,7 @@
 'use client';
 
+import { SearchSelect } from '@/components/ui/search-select';
+
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import {
@@ -895,14 +897,14 @@ export default function ImportApiPage() {
                   required
                   hint={preview.matchedService ? `Encontramos o serviço "${preview.matchedService.name}" com o mesmo slug.` : undefined}
                 >
-                  <select className={SELECT_CLS} value={existingServiceId} onChange={(e) => setExistingServiceId(e.target.value)}>
+                  <SearchSelect className={SELECT_CLS} value={existingServiceId} onValueChange={(nextValue) => setExistingServiceId(nextValue)}>
                     <option value="">Selecione um serviço…</option>
                     {(servicesApi.data ?? []).map((s) => (
                       <option key={s.id} value={s.id}>
                         {s.name} ({s.slug})
                       </option>
                     ))}
-                  </select>
+                  </SearchSelect>
                 </FormField>
               )}
 
@@ -922,13 +924,13 @@ export default function ImportApiPage() {
                 </FormField>
                 {preview.servers.length > 1 && (
                   <FormField id="imp-server-pick" label="Servidores encontrados na spec" optional>
-                    <select className={SELECT_CLS} value={baseUrl} onChange={(e) => setBaseUrl(e.target.value)}>
+                    <SearchSelect className={SELECT_CLS} value={baseUrl} onValueChange={(nextValue) => setBaseUrl(nextValue)}>
                       {preview.servers.map((srv) => (
                         <option key={srv} value={srv}>
                           {srv}
                         </option>
                       ))}
-                    </select>
+                    </SearchSelect>
                   </FormField>
                 )}
               </div>

@@ -359,7 +359,7 @@ export interface InstallationSummary {
   upstreamAuth: UpstreamAuth;
   status: InstallationStatus;
   lastError: string | null;
-  template: Pick<Template, 'id' | 'name' | 'slug' | 'logoUrl' | 'transport' | 'runtime' | 'packageRef' | 'status'> | null;
+  template: Pick<Template, 'id' | 'name' | 'slug' | 'logoUrl' | 'transport' | 'runtime' | 'packageRef' | 'status' | 'category'> | null;
   toolCount: number;
   tools?: ToolSummary[];
   endpoints?: EndpointScopeSummary[];

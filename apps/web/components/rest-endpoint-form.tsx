@@ -1,5 +1,7 @@
 'use client';
 
+import { SearchSelect } from '@/components/ui/search-select';
+
 import { useMemo, useState, type ReactNode } from 'react';
 import { Lock, Plus, ShieldCheck, Sparkles, Trash2, Wand2 } from 'lucide-react';
 import { toast } from 'react-toastify';
@@ -458,11 +460,11 @@ export function RestEndpointForm({
               error={errors.serviceId}
             >
               <div className="flex flex-wrap items-center gap-2">
-                <select
+                <SearchSelect
                   id="ep-service"
                   className={`${SELECT_CLS} h-9 flex-1`}
                   value={serviceId}
-                  onChange={(e) => setServiceId(e.target.value)}
+                  onValueChange={(nextValue) => setServiceId(nextValue)}
                 >
                   <option value="">Sem API vinculada (Avulso)</option>
                   {(servicesApi.data ?? []).map((svc) => (
@@ -470,7 +472,7 @@ export function RestEndpointForm({
                       {svc.name} ({svc.slug})
                     </option>
                   ))}
-                </select>
+                </SearchSelect>
                 <Button type="button" variant="outline" size="sm" onClick={() => setServiceDialogOpen(true)}>
                   <Plus /> Nova API
                 </Button>
@@ -479,13 +481,13 @@ export function RestEndpointForm({
 
             <div className="grid gap-4 sm:grid-cols-[140px_1fr]">
               <FormField id="ep-method" label="Método HTTP" required error={errors.method}>
-                <select className={SELECT_CLS} value={method} onChange={(e) => setMethod(e.target.value as HttpMethod)}>
+                <SearchSelect className={SELECT_CLS} value={method} onValueChange={(nextValue) => setMethod(nextValue as HttpMethod)}>
                   {METHODS.map((m) => (
                     <option key={m} value={m}>
                       {m}
                     </option>
                   ))}
-                </select>
+                </SearchSelect>
               </FormField>
               <FormField
                 id="ep-url"
@@ -626,14 +628,14 @@ export function RestEndpointForm({
                   >
                     <div className="grid gap-2.5 sm:grid-cols-[120px_1fr_1fr_120px_auto]">
                       <FormField id={`p-in-${idx}`} label="Destino">
-                        <select
+                        <SearchSelect
                           className={SELECT_CLS}
                           value={p.in}
-                          onChange={(e) =>
+                          onValueChange={(nextValue) =>
                             setUrlParams((rows) =>
                               rows.map((r, j) =>
                                 j === idx
-                                  ? { ...r, in: e.target.value as 'path' | 'query', required: e.target.value === 'path' ? true : r.required }
+                                  ? { ...r, in: nextValue as 'path' | 'query', required: nextValue === 'path' ? true : r.required }
                                   : r,
                               ),
                             )
@@ -641,7 +643,7 @@ export function RestEndpointForm({
                         >
                           <option value="query">Query (?k=v)</option>
                           <option value="path">Path ({'{k}'})</option>
-                        </select>
+                        </SearchSelect>
                       </FormField>
                       <FormField id={`p-name-${idx}`} label="Nome na URL" required>
                         <Input
@@ -666,13 +668,13 @@ export function RestEndpointForm({
                         />
                       </FormField>
                       <FormField id={`p-type-${idx}`} label="Tipo">
-                        <select
+                        <SearchSelect
                           className={SELECT_CLS}
                           value={p.type}
-                          onChange={(e) =>
+                          onValueChange={(nextValue) =>
                             setUrlParams((rows) =>
                               rows.map((r, j) =>
-                                j === idx ? { ...r, type: e.target.value as UrlParamMapping['type'] } : r,
+                                j === idx ? { ...r, type: nextValue as UrlParamMapping['type'] } : r,
                               ),
                             )
                           }
@@ -681,7 +683,7 @@ export function RestEndpointForm({
                           <option value="integer">integer</option>
                           <option value="number">number</option>
                           <option value="boolean">boolean</option>
-                        </select>
+                        </SearchSelect>
                       </FormField>
                       <div className="flex items-end">
                         <IconButton
@@ -698,18 +700,18 @@ export function RestEndpointForm({
                       label="Variable protegida"
                       hint="Se selecionada, o agente não poderá informar nem sobrescrever este parâmetro."
                     >
-                      <select
+                      <SearchSelect
                         className={SELECT_CLS}
                         value={p.variableName ?? ''}
-                        onChange={(e) =>
+                        onValueChange={(nextValue) =>
                           setUrlParams((rows) =>
                             rows.map((r, j) =>
                               j === idx
                                 ? {
                                     ...r,
-                                    variableName: e.target.value || undefined,
-                                    defaultValue: e.target.value ? '' : r.defaultValue,
-                                    required: e.target.value ? false : r.required,
+                                    variableName: nextValue || undefined,
+                                    defaultValue: nextValue ? '' : r.defaultValue,
+                                    required: nextValue ? false : r.required,
                                   }
                                 : r,
                             ),
@@ -724,7 +726,7 @@ export function RestEndpointForm({
                               {v.name}
                             </option>
                           ))}
-                      </select>
+                      </SearchSelect>
                     </FormField>
 
                     <div className="grid gap-2.5 sm:grid-cols-[1fr_180px_auto]">
@@ -857,12 +859,12 @@ export function RestEndpointForm({
                     <Lock className="h-3 w-3 text-[var(--muted)]" aria-hidden="true" />
                     Segredo
                   </label>
-                  <select
+                  <SearchSelect
                     aria-label="Inserir Secret ou Variable"
                     className="h-8 max-w-56 rounded-[var(--radius-control)] border border-[var(--border)] bg-[var(--surface)] px-2 text-[12px] text-[var(--title)]"
                     value=""
-                    onChange={(e) => {
-                      const v = storedValues.data?.find((sv) => sv.id === e.target.value);
+                    onValueChange={(nextValue) => {
+                      const v = storedValues.data?.find((sv) => sv.id === nextValue);
                       if (v) {
                         setHeaders((rows) =>
                           rows.map((r, j) =>
@@ -891,7 +893,7 @@ export function RestEndpointForm({
                         {v.kind === 'secret' ? 'Secret' : 'Variable'} · {v.name}
                       </option>
                     ))}
-                  </select>
+                  </SearchSelect>
                   {h.template && (
                     <div className="flex w-full items-center gap-2 pl-1">
                       <Input

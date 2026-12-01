@@ -110,15 +110,16 @@ function AccountMenu({ user, collapsed, onLogout }: { user: Me; collapsed: boole
           </>
         )}
       </DropdownMenuTrigger>
-      <DropdownMenuContent align="start" className="w-64">
-        <DropdownMenuLabel>Conectado como</DropdownMenuLabel>
-        <div className="px-2.5 pb-2">
-          <p className="truncate text-[14px] font-medium text-[var(--title)]">{user.name}</p>
-          <p className="truncate text-[12px] text-[var(--muted)]">{user.email}</p>
-        </div>
-        <DropdownMenuSeparator />
+      <DropdownMenuContent align="start" collisionPadding={12} className="w-72 max-w-[var(--radix-dropdown-menu-content-available-width)]">
+        <DropdownMenuLabel className="mb-1.5 flex items-center gap-3 rounded-[var(--radius-control)] bg-[var(--surface-muted)] px-3 py-3 normal-case tracking-normal">
+          <span aria-hidden="true" className="grid size-9 shrink-0 place-items-center rounded-full border border-[var(--border)] bg-[var(--surface)] text-sm font-semibold text-[var(--title)]">{initials(user.name)}</span>
+          <span className="min-w-0">
+            <span className="block truncate text-sm font-semibold text-[var(--title)]">{user.name}</span>
+            <span className="block truncate text-xs font-normal text-[var(--muted)]">{user.email}</span>
+          </span>
+        </DropdownMenuLabel>
         <DropdownMenuItem onSelect={() => router.push('/settings')}>
-          <Settings /> Configurações
+          <Settings /> Configurações da conta
         </DropdownMenuItem>
         <DropdownMenuSeparator />
         <DropdownMenuItem destructive onSelect={onLogout}>
@@ -424,7 +425,7 @@ function Shell({ children }: { children: React.ReactNode }) {
           collapsed ? 'lg:pl-[var(--sidebar-width-collapsed)]' : 'lg:pl-[var(--sidebar-width)]',
         )}
       >
-        <div ref={contentRef} className={cn('mx-auto w-full px-4 py-6 sm:px-6 lg:px-8 lg:py-7', pathname === '/installations' ? 'max-w-[2160px]' : 'max-w-[1360px]')}>
+        <div ref={contentRef} className="mx-auto w-full max-w-[2160px] px-4 py-6 sm:px-6 lg:px-8 lg:py-7">
           {children}
         </div>
       </main>

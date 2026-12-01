@@ -73,7 +73,7 @@ export interface UpdateInstallation {
 }
 
 const listInclude = {
-  template: { select: { id: true, name: true, slug: true, logoUrl: true, transport: true, runtime: true, packageRef: true, status: true } },
+  template: { select: { id: true, name: true, slug: true, category: true, logoUrl: true, transport: true, runtime: true, packageRef: true, status: true } },
   toolCache: { select: { tools: true, refreshedAt: true } },
 } satisfies Prisma.InstallationInclude;
 

@@ -1,5 +1,7 @@
 'use client';
 
+import { SearchSelect } from '@/components/ui/search-select';
+
 import Link from 'next/link';
 import styles from '../../endpoint-list.module.css';
 import { use, useMemo, useState } from 'react';
@@ -180,16 +182,16 @@ export default function ApiEndpointsPage({ params }: { params: Promise<{ id: str
                   ))}
                 </div>
               </div>
-              <select
+              <SearchSelect
                 aria-label="Filtrar por status"
                 className="h-8 rounded-[var(--radius-control)] border border-[var(--border)] bg-[var(--surface)] px-2.5 text-[12.5px] text-[var(--title)]"
                 value={statusFilter}
-                onChange={(e) => setStatusFilter(e.target.value as typeof statusFilter)}
+                onValueChange={(nextValue) => setStatusFilter(nextValue as typeof statusFilter)}
               >
                 <option value="all">Todos os status</option>
                 <option value="enabled">Somente ativos</option>
                 <option value="draft">Somente rascunhos</option>
-              </select>
+              </SearchSelect>
             </>
           }
           pagination={endpointsPager.pagination}

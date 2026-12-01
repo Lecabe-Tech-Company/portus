@@ -1,7 +1,7 @@
 @import "tailwindcss";
 
 @theme {
-  --font-sans: var(--font-geist-sans), ui-sans-serif, system-ui, -apple-system, 'Segoe UI', sans-serif;
+  --font-sans: var(--font-plugway-sans), ui-sans-serif, system-ui, -apple-system, 'Segoe UI', sans-serif;
   --font-mono: var(--font-geist-mono), ui-monospace, 'SFMono-Regular', monospace;
 
   /* Nomes shadcn/ui (bg-primary, text-muted-foreground…). */
@@ -35,7 +35,7 @@
  *   Warm Sand       #F2E6D6
  *
  * Light-first quente (#FAF7F2 + superfícies brancas + sidebar Deep Forest),
- * com Dark Mode Deep Forest opcional via [data-theme="dark"].
+ * com modo escuro neutro opcional via [data-theme="dark"].
  */
 :root {
   color-scheme: light;
@@ -136,34 +136,34 @@
 [data-theme="dark"] {
   color-scheme: dark;
 
-  --background: #071C1A;
-  --surface: #0C2826;
-  --surface-warm: #133834;
-  --surface-muted: #10312E;
-  --surface-footer: #0A2220;
-  --surface-identity: #133834;
+  --background: #101113;
+  --surface: #191A1D;
+  --surface-warm: #26272B;
+  --surface-muted: #222327;
+  --surface-footer: #151619;
+  --surface-identity: #26272B;
   --selection: rgba(244, 177, 59, 0.22);
-  --sidebar: #051413;
-  --sidebar-text: #D7E5E3;
-  --sidebar-muted: #86A7A3;
+  --sidebar: #121315;
+  --sidebar-text: #E3E3E7;
+  --sidebar-muted: #A5A6AF;
   --sidebar-border: rgba(242, 230, 214, 0.12);
   --sidebar-hover: rgba(242, 230, 214, 0.08);
   --sidebar-active: rgba(244, 177, 59, 0.2);
   --sidebar-active-text: #FAF7F2;
   --sidebar-active-icon: #F4B13B;
-  --border: #1A4541;
-  --border-strong: #28615B;
+  --border: #36373D;
+  --border-strong: #53555E;
   --overlay: rgba(2, 10, 9, 0.72);
 
-  --title: #F5EFE6;
-  --text: #D6E2E0;
-  --muted: #93AEAA;
-  --muted-light: #93AEAA;
-  --placeholder: #668380;
+  --title: #F6F6F7;
+  --text: #DEDFE3;
+  --muted: #B1B2BC;
+  --muted-light: #B1B2BC;
+  --placeholder: #999BA5;
 
   /* Ação primária (Golden Hour no escuro com texto Deep Forest) */
   --accent: #F4B13B;
-  --on-accent: #071C1A;
+  --on-accent: #101113;
   --accent-hover: #E5A02A;
   --accent-light: #F7C568;
   --accent-mid: #F4B13B;
@@ -192,11 +192,11 @@
   --chart-2: #5EEAD4;
   --chart-3: #E0745E;
   --chart-4: #F2E6D6;
-  --chart-5: #93AEAA;
+  --chart-5: #B1B2BC;
   --chart-6: #34D399;
-  --chart-grid: #153936;
+  --chart-grid: #36373D;
 
-  --auth-input-bg: #0C2826;
+  --auth-input-bg: #191A1D;
 }
 
 html { scroll-padding-top: 4rem; }
@@ -316,6 +316,10 @@ button, input, select, textarea { font: inherit; }
   --ink: #0B2523;
   background: var(--ink);
   color: #F2E6D6;
+}
+
+[data-theme="dark"] .ink {
+  --ink: #141517;
 }
 
 .dot-grid {

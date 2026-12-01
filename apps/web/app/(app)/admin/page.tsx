@@ -1,5 +1,7 @@
 'use client';
 
+import { SearchSelect } from '@/components/ui/search-select';
+
 import Link from 'next/link';
 import { useState } from 'react';
 import { ShieldAlert } from 'lucide-react';
@@ -143,12 +145,12 @@ function Templates({ onChanged }: { onChanged?: () => void }) {
   return (
     <Panel>
       <PanelHead title="Templates" description="Confira pacote, versão exata e campos antes de aprovar.">
-        <select aria-label="Status" className="h-8 rounded-[var(--radius-control)] border border-[var(--border)] bg-[var(--surface)] px-2.5 text-[13px] text-[var(--title)]" value={status} onChange={(e) => setStatus(e.target.value as typeof status)}>
+        <SearchSelect aria-label="Status" className="h-8 rounded-[var(--radius-control)] border border-[var(--border)] bg-[var(--surface)] px-2.5 text-[13px] text-[var(--title)]" value={status} onValueChange={(nextValue) => setStatus(nextValue as typeof status)}>
           <option value="pending">Em revisão</option>
           <option value="approved">Aprovados</option>
           <option value="rejected">Recusados</option>
           <option value="">Todos</option>
-        </select>
+        </SearchSelect>
       </PanelHead>
       {error && <div className="p-5"><ErrorState message={error} onRetry={reload} /></div>}
       {loading && <div className="p-5"><Skeleton className="h-32" /></div>}

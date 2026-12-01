@@ -36,7 +36,7 @@ import { confirmAction } from '@/components/ui/confirm-dialog';
 import { DataTableSection, usePagination } from '@/components/ui/data-table';
 import { FormField } from '@/components/ui/form-field';
 import { Input } from '@/components/ui/input';
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
+import { SearchSelect } from '@/components/ui/search-select';
 import ConnectorLoading from '../loading';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
@@ -580,25 +580,19 @@ function ConfigSection({ inst, reload }: { inst: InstallationDetail; reload: () 
         <div className="grid gap-4 sm:grid-cols-2">
           <FormField id="transport" label="Transporte">
             {(control) => (
-              <Select value={transport} onValueChange={(value) => setTransport(value as typeof transport)}>
-                <SelectTrigger {...control}><SelectValue /></SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="http">Streamable HTTP (padrão)</SelectItem>
-                  <SelectItem value="sse">SSE (legado)</SelectItem>
-                </SelectContent>
-              </Select>
+              <SearchSelect {...control} value={transport} onValueChange={(value) => setTransport(value as typeof transport)}>
+                <option value="http">Streamable HTTP (padrão)</option>
+                <option value="sse">SSE (legado)</option>
+              </SearchSelect>
             )}
           </FormField>
           <FormField id="upstream-auth" label="Autenticação">
             {(control) => (
-              <Select value={upstreamAuth} onValueChange={(value) => setUpstreamAuth(value as typeof upstreamAuth)}>
-                <SelectTrigger {...control}><SelectValue /></SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="none">Sem autenticação</SelectItem>
-                  <SelectItem value="headers">Token ou chave de API</SelectItem>
-                  <SelectItem value="oauth">OAuth 2.0 (login no provedor)</SelectItem>
-                </SelectContent>
-              </Select>
+              <SearchSelect {...control} value={upstreamAuth} onValueChange={(value) => setUpstreamAuth(value as typeof upstreamAuth)}>
+                <option value="none">Sem autenticação</option>
+                <option value="headers">Token ou chave de API</option>
+                <option value="oauth">OAuth 2.0 (login no provedor)</option>
+              </SearchSelect>
             )}
           </FormField>
         </div>

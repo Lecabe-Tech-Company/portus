@@ -1,5 +1,7 @@
 'use client';
 
+import { SearchSelect } from '@/components/ui/search-select';
+
 import Link from 'next/link';
 import { useEffect, useMemo, useState } from 'react';
 import {
@@ -525,10 +527,10 @@ export function RestServiceAuthForm({
                   <Input className="code-block" placeholder="https://api.exemplo.com" value={audience} onChange={(e) => setAudience(e.target.value)} />
                 </FormField>
                 <FormField id="cc-auth-method" label="Envio das credenciais">
-                  <select className={SELECT_CLS} value={clientAuthMethod} onChange={(e) => setClientAuthMethod(e.target.value as 'body' | 'basic')}>
+                  <SearchSelect className={SELECT_CLS} value={clientAuthMethod} onValueChange={(nextValue) => setClientAuthMethod(nextValue as 'body' | 'basic')}>
                     <option value="body">Form body (client_id / secret)</option>
                     <option value="basic">Header Basic Auth</option>
-                  </select>
+                  </SearchSelect>
                 </FormField>
               </div>
 
@@ -595,14 +597,14 @@ export function RestServiceAuthForm({
                     hint="Esse endpoint não herdará o token da API (evita loop) e usará seus próprios headers/secrets."
                     error={errors.authEndpointId}
                   >
-                    <select className={SELECT_CLS} value={authEndpointId} onChange={(e) => setAuthEndpointId(e.target.value)}>
+                    <SearchSelect className={SELECT_CLS} value={authEndpointId} onValueChange={(nextValue) => setAuthEndpointId(nextValue)}>
                       <option value="">Selecione um endpoint…</option>
                       {sortedEndpoints.map((ep) => (
                         <option key={ep.id} value={ep.id}>
                           [{ep.method}] {ep.name} ({ep.slug}){ep.serviceId === service.id ? ' — desta API' : ''}
                         </option>
                       ))}
-                    </select>
+                    </SearchSelect>
                   </FormField>
                   <FormField
                     id="ct-req-body"
@@ -627,13 +629,13 @@ export function RestServiceAuthForm({
                 <>
                   <div className="grid gap-4 sm:grid-cols-[120px_1fr]">
                     <FormField id="ct-method" label="Método">
-                      <select className={SELECT_CLS} value={customMethod} onChange={(e) => setCustomMethod(e.target.value as HttpMethod)}>
+                      <SearchSelect className={SELECT_CLS} value={customMethod} onValueChange={(nextValue) => setCustomMethod(nextValue as HttpMethod)}>
                         {METHODS.map((m) => (
                           <option key={m} value={m}>
                             {m}
                           </option>
                         ))}
-                      </select>
+                      </SearchSelect>
                     </FormField>
                     <FormField id="ct-url" label="URL de geração de token" required error={errors.tokenUrl}>
                       <Input
@@ -698,11 +700,11 @@ export function RestServiceAuthForm({
 
                   <div className="grid gap-4 sm:grid-cols-[180px_1fr]">
                     <FormField id="ct-body-fmt" label="Formato do body">
-                      <select className={SELECT_CLS} value={bodyFormat} onChange={(e) => setBodyFormat(e.target.value as 'json' | 'form' | 'none')}>
+                      <SearchSelect className={SELECT_CLS} value={bodyFormat} onValueChange={(nextValue) => setBodyFormat(nextValue as 'json' | 'form' | 'none')}>
                         <option value="json">JSON</option>
                         <option value="form">Form URL-Encoded</option>
                         <option value="none">Sem body</option>
-                      </select>
+                      </SearchSelect>
                     </FormField>
                     {bodyFormat !== 'none' && (
                       <FormField
@@ -809,10 +811,10 @@ export function RestServiceAuthForm({
                   <Input className="code-block" placeholder="offline_access api.read" value={scope} onChange={(e) => setScope(e.target.value)} />
                 </FormField>
                 <FormField id="ac-auth-method" label="Envio no Token URL">
-                  <select className={SELECT_CLS} value={clientAuthMethod} onChange={(e) => setClientAuthMethod(e.target.value as 'body' | 'basic')}>
+                  <SearchSelect className={SELECT_CLS} value={clientAuthMethod} onValueChange={(nextValue) => setClientAuthMethod(nextValue as 'body' | 'basic')}>
                     <option value="body">Form body (client_id / secret)</option>
                     <option value="basic">Header Basic Auth</option>
-                  </select>
+                  </SearchSelect>
                 </FormField>
               </div>
 

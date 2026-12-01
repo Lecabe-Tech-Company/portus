@@ -1,5 +1,7 @@
 'use client';
 
+import { SearchSelect } from '@/components/ui/search-select';
+
 import { useState } from 'react';
 import { Plus, Trash2 } from 'lucide-react';
 import { toast } from 'react-toastify';
@@ -100,27 +102,27 @@ export function TemplateDialog({ open, onOpenChange, base, onSaved }: { open: bo
             </FormField>
             <div className="grid gap-4 sm:grid-cols-2">
               <FormField id="t-transport" label="Tipo">
-                <select className={select} value={f.transport} onChange={(e) => set('transport', e.target.value as Transport)}>
+                <SearchSelect className={select} value={f.transport} onValueChange={(nextValue) => set('transport', nextValue as Transport)}>
                   <option value="stdio">Pacote (npx / uvx)</option>
                   <option value="http">Remoto · Streamable HTTP</option>
                   <option value="sse">Remoto · SSE</option>
-                </select>
+                </SearchSelect>
               </FormField>
               <FormField id="t-vis" label="Visibilidade">
-                <select className={select} value={f.visibility} onChange={(e) => set('visibility', e.target.value as 'public' | 'private')}>
+                <SearchSelect className={select} value={f.visibility} onValueChange={(nextValue) => set('visibility', nextValue as 'public' | 'private')}>
                   <option value="public">Público (após aprovação)</option>
                   <option value="private">Só para mim</option>
-                </select>
+                </SearchSelect>
               </FormField>
             </div>
             {stdio ? (
               <>
                 <div className="grid gap-4 sm:grid-cols-[160px_1fr]">
                   <FormField id="t-runtime" label="Runtime" error={errors.runtime}>
-                    <select className={select} value={f.runtime} onChange={(e) => set('runtime', e.target.value as 'node' | 'python')}>
+                    <SearchSelect className={select} value={f.runtime} onValueChange={(nextValue) => set('runtime', nextValue as 'node' | 'python')}>
                       <option value="node">Node (npx)</option>
                       <option value="python">Python (uvx)</option>
-                    </select>
+                    </SearchSelect>
                   </FormField>
                   <FormField
                     id="t-pkg"
@@ -154,11 +156,11 @@ export function TemplateDialog({ open, onOpenChange, base, onSaved }: { open: bo
                 </FormField>
                 <div className="grid gap-4 sm:grid-cols-2">
                   <FormField id="t-auth" label="Autenticação" error={errors.upstreamAuth}>
-                    <select className={select} value={f.upstreamAuth} onChange={(e) => set('upstreamAuth', e.target.value as UpstreamAuth)}>
+                    <SearchSelect className={select} value={f.upstreamAuth} onValueChange={(nextValue) => set('upstreamAuth', nextValue as UpstreamAuth)}>
                       <option value="none">Nenhuma</option>
                       <option value="headers">Headers (campos abaixo)</option>
                       <option value="oauth">OAuth</option>
-                    </select>
+                    </SearchSelect>
                   </FormField>
                   {f.upstreamAuth === 'oauth' && (
                     <FormField id="t-scopes" label="Escopos padrão" optional error={errors.oauthScopes}>
@@ -185,10 +187,10 @@ export function TemplateDialog({ open, onOpenChange, base, onSaved }: { open: bo
                     <div className="grid gap-2 sm:grid-cols-[1fr_1fr_120px_auto]">
                       <Input aria-label="Chave" placeholder="GITHUB_TOKEN" className="code-block" value={c.key} onChange={(e) => upd({ key: e.target.value.replace(/[^\w]/g, '') })} />
                       <Input aria-label="Rótulo" placeholder="Token do GitHub" value={c.label} onChange={(e) => upd({ label: e.target.value })} />
-                      <select aria-label="Destino" className={select} value={c.target} onChange={(e) => upd({ target: e.target.value as ConfigField['target'] })}>
+                      <SearchSelect aria-label="Destino" className={select} value={c.target} onValueChange={(nextValue) => upd({ target: nextValue as ConfigField['target'] })}>
                         {stdio ? <option value="env">Env var</option> : <option value="header">Header</option>}
                         {stdio && <option value="arg">Argumento</option>}
-                      </select>
+                      </SearchSelect>
                       <IconButton type="button" aria-label="Remover campo" onClick={() => setFields(fields.filter((_, j) => j !== i))}>
                         <Trash2 />
                       </IconButton>
