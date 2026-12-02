@@ -1,7 +1,8 @@
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
 import { SSEClientTransport } from '@modelcontextprotocol/sdk/client/sse.js';
-import { UnauthorizedError } from '@modelcontextprotocol/sdk/client/auth.js';
+import { discoverOAuthServerInfo, refreshAuthorization, UnauthorizedError } from '@modelcontextprotocol/sdk/client/auth.js';
+import { InvalidClientError, InvalidGrantError, UnauthorizedClientError } from '@modelcontextprotocol/sdk/server/auth/errors.js';
 import { ToolListChangedNotificationSchema, type CallToolResult, type Tool } from '@modelcontextprotocol/sdk/types.js';
 import { prisma, type Installation, type Template } from './db';
 import { decrypt, decryptJson, encryptJson } from './crypto';
@@ -350,3 +351,58 @@ export async function refreshToolCache(installationId: string) {
 }
 
 remotePool.onToolsChanged = (id) => void refreshToolCache(id);
+
+/**
+ * RN-OC-033: renova antes de expirar (tokens com expiresAt nos próximos 10 min), sob a trava do RN-OC-030.
+ * Usa só o refresh do SDK (não o auth() completo): falha transitória não pode virar needs_auth nem
+ * sobrescrever o verifier de um login em andamento. Revogação real (invalid_grant/client) vira needs_auth.
+ */
+export async function refreshExpiringOAuthTokens(limit = 100, log: (msg: string) => void = console.warn) {
+  const rows = await prisma.upstreamOAuthToken.findMany({
+    where: {
+      tokens: { not: null },
+      expiresAt: { lt: new Date(Date.now() + 10 * 60_000) },
+      installation: { upstreamAuth: 'oauth', status: { in: ['ok', 'error'] }, user: { suspendedAt: null } },
+    },
+    select: { installationId: true },
+    orderBy: { expiresAt: 'asc' },
+    take: limit,
+  });
+  let refreshed = 0;
+  for (const { installationId } of rows) {
+    const inst = await loadInstallation(installationId);
+    let provider: InstallationOAuthProvider | undefined;
+    try {
+      provider = oauthProviderFor(inst);
+      const [tokens, client] = await Promise.all([provider.tokens(), provider.clientInformation()]);
+      if (!tokens?.refresh_token || !client || !inst.url) continue;
+      const fetchFn = oauthFetchFor(inst);
+      const info = await discoverOAuthServerInfo(inst.url, { fetchFn });
+      const next = await refreshAuthorization(info.authorizationServerUrl, {
+        metadata: info.authorizationServerMetadata,
+        clientInformation: client,
+        refreshToken: tokens.refresh_token,
+        resource: info.resourceMetadata?.resource ? new URL(info.resourceMetadata.resource) : undefined,
+        addClientAuthentication: provider.addClientAuthentication,
+        fetchFn,
+      });
+      await provider.saveTokens(next);
+      refreshed++;
+    } catch (err) {
+      logUpstreamError(`refresh proativo ${installationId}`, err);
+      const revoked = err instanceof InvalidGrantError || err instanceof InvalidClientError || err instanceof UnauthorizedClientError
+        || err instanceof OAuthPinError || err instanceof NeedsAuthError;
+      // Mesma instância: o compare-and-swap só apaga se o token ainda for o que falhou.
+      const raced = err instanceof InvalidGrantError && provider ? !(await provider.dropTokensIfUnchanged().catch(() => true)) : false;
+      if (revoked && !raced) {
+        await prisma.installation.update({ where: { id: installationId }, data: { status: 'needs_auth', lastError: publicUpstreamErrorText(err) } });
+        await remotePool.drop(installationId);
+      } else {
+        // Transitório: libera a trava e tenta de novo na próxima rodada.
+        await prisma.upstreamOAuthToken.updateMany({ where: { installationId }, data: { refreshLockUntil: null } });
+      }
+    }
+  }
+  if (rows.length) log(`[oauth] refresh proativo: ${refreshed}/${rows.length}`);
+  return { candidates: rows.length, refreshed };
+}

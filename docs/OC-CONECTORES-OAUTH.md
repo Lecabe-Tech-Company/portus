@@ -1,6 +1,6 @@
 # OC — Conectores OAuth: conexão, documentação e segurança
 
-> Proposta SDD aprovada com o merge do PR #51. **OC-01** entregue (PR #52). **OC-02** e **OC-03** implementadas (PR #53, aguardando aceite). OC-04 pendente.
+> Proposta SDD aprovada com o merge do PR #51. **OC-01** (PR #52) e **OC-02** (PR #53) mergeadas. **OC-03** e **OC-04** implementadas, aguardando aceite. Todas as etapas da proposta foram implementadas.
 > Fonte normativa: [SPEC.md](../SPEC.md) §9.2 e §16. Análise de segurança: [SEGURANCA-OAUTH-PREVIA](SEGURANCA-OAUTH-PREVIA.md).
 > Origem: sessão de grilling de 2026-12-02 (decisões Q1–Q17 no §6).
 
@@ -175,3 +175,10 @@ Saída do probe em produção (2026-12-02): de ~150 conectores OAuth, 13 provedo
 | Q31 | Script de probe incluído na imagem da API. |
 
 Desvios da proposta: os guias dos oficiais ficaram em TS (não em `.md`) para irem no `dist`; o pin dos oficiais usa o issuer do código e descobre os endpoints a partir dele, em vez de fixar também o token endpoint no código (só o do Google pôde ser conferido daqui).
+
+## 12. OC-04 — notas de implementação
+
+- A hipótese da análise foi confirmada no código do SDK 1.32 (`auth()` chama `invalidateCredentials('tokens')` em `invalid_grant`).
+- A trava usa uma coluna do próprio `UpstreamOAuthToken` (o core não tem Redis). Ela vale entre `api` e `mcp` e entre réplicas.
+- Medição pedida na Q2: `InstallationStatusEvent` por instalação, para contar quedas antes e depois do deploy, por exemplo `SELECT code, count(*) FROM "InstallationStatusEvent" WHERE "toStatus"='needs_auth' GROUP BY code`.
+- Rollback: as migrations são aditivas. Para desligar só o aviso por e-mail, remova `RESEND_API_KEY` (o e-mail vira log).
