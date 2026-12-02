@@ -177,3 +177,18 @@ test('RN-OC-011: o painel só monta iframe de vídeo dos domínios permitidos', 
   assert.match(html, /sandbox="allow-scripts allow-same-origin allow-presentation"/);
   assert.match(html, /referrerPolicy="no-referrer"|referrerpolicy="no-referrer"/i);
 });
+
+test('busca semântica: cache cheio descarta os mais antigos e nunca os vetores da chamada', async () => {
+  const { toolVectors } = require('../apps/mcp/dist/semantic');
+  let calls = 0;
+  const embed = async (texts) => { calls += texts.length; return texts.map(() => new Float32Array([1])); };
+  const big = Array.from({ length: 20_005 }, (_, i) => 'old ' + i);
+  await toolVectors(embed, big);
+  const fresh = ['novo a', 'novo b'];
+  const out = await toolVectors(embed, fresh);
+  assert.equal(out.length, 2);
+  assert.ok(out.every((v) => v instanceof Float32Array), 'vetores da chamada preservados');
+  const before = calls;
+  await toolVectors(embed, fresh);
+  assert.equal(calls, before, 'reuso do cache, sem recalcular');
+});

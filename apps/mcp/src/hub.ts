@@ -533,7 +533,8 @@ export function buildHubServer(ctx: { grantId: string; userId: string; role?: 'u
       const byId = new Map(matching.map((s) => [s.id, s]));
       results = (await rankTools(pool, query, limit)).map(({ e }) => byId.get(e.id)!);
     }
-    return json({ results: results.slice(0, limit).map((s) => ({
+    // available: quantas skills esta credencial pode usar, para o agente não supor que só existem as retornadas.
+    return json({ available: matching.length, results: results.slice(0, limit).map((s) => ({
       skillId: s.id, revisionId: s.revisionId, packageName: s.packageName, key: s.slug, name: s.name, description: s.description,
       ...(s.sourcePath && { sourcePath: s.sourcePath }),
     })) });
@@ -554,7 +555,8 @@ export function buildHubServer(ctx: { grantId: string; userId: string; role?: 'u
       reference: z.string().optional(), content: z.string().optional(), byteLength: z.number().int().nonnegative().optional(),
       name: z.string().optional(), packageName: z.string().optional(), body: z.string().optional(), sourcePath: z.string().optional(),
       references: z.array(z.string()).optional(),
-      dependencies: z.array(z.object({ key: z.string(), skillId: z.string().uuid().nullable(), revisionId: z.string().uuid() })).optional(),
+      dependencies: z.array(z.object({ key: z.string(), skillId: z.string().uuid().nullable(), revisionId: z.string().uuid(),
+        reason: z.literal('not_granted').optional().describe('A dependência não está liberada para esta credencial; peça ao dono para incluí-la.') })).optional(),
       variants: z.array(z.object({ client: z.string(), platform: z.string(), filename: z.string(),
         sha256: z.string(), requiresInstaller: z.boolean() })).optional(),
       files: z.union([z.string(), z.array(z.object({ path: z.string(), size: z.number(), sha256: z.string() }))]).optional(),
@@ -609,7 +611,10 @@ export function buildHubServer(ctx: { grantId: string; userId: string; role?: 'u
       skillId, revisionId, name: skill.name, packageName: found.packageName, body: skill.body,
       ...(skill.sourcePath && { sourcePath: skill.sourcePath }),
       references: Object.keys(skill.references),
-      dependencies: skill.dependencies.map((key) => ({ key, skillId: found.allowed.find((s) => s.key === key)?.id ?? null, revisionId })),
+      dependencies: skill.dependencies.map((key) => {
+        const skillId = found.allowed.find((s) => s.key === key)?.id ?? null;
+        return { key, skillId, revisionId, ...(skillId ? {} : { reason: 'not_granted' as const }) };
+      }),
       variants: publicVariants(artifacts, skill.key),
       files: 'Use read_skill com listFiles: true para listar caminhos e com file para ler qualquer formato em blocos. Use o sha256 do ZIP em variants quando houver mais de uma distribuição.',
     });

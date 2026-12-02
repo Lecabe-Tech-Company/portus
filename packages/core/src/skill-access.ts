@@ -81,12 +81,32 @@ export async function publishedSkills(userId: string, ctx?: SkillAccess) {
     ORDER BY p.name, s.key`;
 }
 
+// shortcut: cache por contagem (16 revisões, até ~8 MiB cada); trocar por limite em bytes se a memória do mcp apertar.
+const MANIFEST_CACHE = 16;
+const manifests = new Map<string, Manifest>();
+
+/** A revisão é imutável: o manifesto pode ficar em cache. A autorização continua no banco a cada chamada. */
+async function revisionManifest(revisionId: string): Promise<Manifest | null> {
+  const hit = manifests.get(revisionId);
+  if (hit) {
+    manifests.delete(revisionId);
+    manifests.set(revisionId, hit);
+    return hit;
+  }
+  const row = await prisma.skillRevision.findUnique({ where: { id: revisionId }, select: { manifest: true } });
+  if (!row) return null;
+  const manifest = row.manifest as unknown as Manifest;
+  manifests.set(revisionId, manifest);
+  if (manifests.size > MANIFEST_CACHE) manifests.delete(manifests.keys().next().value!);
+  return manifest;
+}
+
 export async function authorizedSkill(ctx: SkillAccess, skillId: string, revisionId: string) {
   const rows = await prisma.skillRevision.findFirst({
     where: { id: revisionId, publishedAt: { not: null }, selectedSkillIds: { has: skillId }, package: {
       userId: ctx.userId, skills: { some: { id: skillId, ...grantSkills(ctx) } },
     } },
-    select: { id: true, selectedSkillIds: true, manifest: true, package: { select: {
+    select: { id: true, selectedSkillIds: true, package: { select: {
       id: true, name: true, publishedRevision: { select: { selectedSkillIds: true } },
       skills: { where: grantSkills(ctx), select: { id: true, key: true } },
     } } },
@@ -96,7 +116,8 @@ export async function authorizedSkill(ctx: SkillAccess, skillId: string, revisio
   const selected = new Set(rows.selectedSkillIds);
   const allowed = rows.package.skills.filter((s) => current.has(s.id) && selected.has(s.id));
   const key = allowed.find((s) => s.id === skillId)?.key;
-  const manifest = rows.manifest as unknown as Manifest;
+  const manifest = await revisionManifest(rows.id);
+  if (!manifest) return null;
   const entry = manifest.skills.find((s) => s.key === key);
   if (!entry) return null;
   return { skill: entry, revision: rows.id, allowed, artifacts: manifest.artifacts, packageName: rows.package.name, packageId: rows.package.id };

@@ -507,3 +507,11 @@ Proposta em [OC-CONECTORES-OAUTH](docs/OC-CONECTORES-OAUTH.md), com análise pr�
 - **RN-OC-033:** job da API (a cada 5 min) renova tokens que expiram nos próximos 10 min, usando só o refresh do SDK (não o `auth()` completo, que numa falha transitória iniciaria um novo login). Falha transitória mantém o status e libera a trava; um `invalid_grant` que veio só da corrida não derruba a instalação.
 - **RN-OC-034:** trigger no Postgres grava cada mudança de status de `Installation` em `InstallationStatusEvent` (de, para e código do `lastError` sanitizado, sem texto), com retenção de 30 dias junto com os logs.
 - **Aceite:** `tests/oc04-oauth-refresh.test.cjs`, incluindo dois refreshes simultâneos contra um provedor que rotaciona o refresh token (o teste falha sem a trava).
+
+### SK-01 — Melhorias de skills (após OC)
+
+- `search_skills` devolve `available`: quantas skills a credencial pode usar (as `explicitOnly` contam só quando o nome bate exatamente), para o agente não supor que só existem as `results` retornadas.
+- `read_skill` marca as dependências fora do grant com `reason: "not_granted"` (o `skillId` continua `null`).
+- O manifesto de uma revisão (imutável) fica em cache no processo `mcp` (16 revisões, as mais antigas saem primeiro). A autorização continua consultando o banco a cada chamada.
+- O cache de embeddings da busca semântica descarta só os vetores mais antigos. Antes, ao estourar o limite, ele apagava tudo, inclusive os vetores da própria chamada, e a busca semântica falhava nessa chamada.
+- Fora desta etapa, até haver medição (p95 de `read_skill` e `search_skills` no `CallLog`): metadados de skill materializados por revisão, espera em vez de `BUSY` no leitor de arquivos e bloco padrão maior em `read_skill`.
