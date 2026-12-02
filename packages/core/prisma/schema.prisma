@@ -458,6 +458,7 @@ model SkillPackage {
   sourceKey           String
   name                String
   publishedRevisionId String? @unique
+  publicationVersion  Int @default(0)
   publishedRevision   SkillRevision? @relation("PublishedRevision", fields: [publishedRevisionId], references: [id], onDelete: SetNull)
   revisions           SkillRevision[] @relation("PackageRevisions")
   skills              Skill[]

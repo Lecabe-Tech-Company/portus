@@ -12,7 +12,7 @@ import { FormField } from '@/components/ui/form-field';
 import { Input } from '@/components/ui/input';
 import { SearchSelect } from '@/components/ui/search-select';
 import { Skeleton } from '@/components/ui/skeleton';
-import { api, errorMessage } from '@/lib/api';
+import { ApiError, api, errorMessage } from '@/lib/api';
 import { formatDate, useApi } from '@/lib/hooks';
 import type { CompatibilityCheck, PackageDetail, SkillRevision } from '@/lib/skill-packages';
 
@@ -72,14 +72,17 @@ function RevisionView({pkg, revision, reload}: {pkg: PackageDetail; revision: Sk
   const [ids, setIds] = useState<string[]>(revision.selectedSkillIds);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
+  const [conflict, setConflict] = useState(false);
   async function publish() {
-    setBusy(true); setError('');
+    setBusy(true); setError(''); setConflict(false);
     try {
-      await api.post('/skills/packages/' + pkg.id + '/publish', {revisionId: revision.id, skillIds: ids, expectedRevisionId: pkg.publishedRevisionId});
+      await api.post('/skills/packages/' + pkg.id + '/publish', {revisionId: revision.id, skillIds: ids, expectedRevisionId: pkg.publishedRevisionId, expectedPublicationVersion: pkg.publicationVersion});
       await reload();
       toast.success('Seleção publicada. Gerencie o acesso em Credenciais.');
-    } catch (cause) { setError(errorMessage(cause)); }
-    finally { setBusy(false); }
+    } catch (cause) {
+      setError(errorMessage(cause));
+      setConflict(cause instanceof ApiError && cause.status === 409);
+    } finally { setBusy(false); }
   }
   return <div className="grid gap-7">
     <p className="font-medium">{revision.artifacts.some(a => a.requiresInstaller) ? 'Este pacote requer preparação com instalador no projeto.' : 'Esta revisão pode ser usada sem instalador.'}</p>
@@ -95,8 +98,9 @@ function RevisionView({pkg, revision, reload}: {pkg: PackageDetail; revision: Sk
     </details>
     {revision.artifacts.some(a => a.skillKeys.length > 1) && <p className="text-sm">Esta revisão tem uma distribuição compartilhada. Para baixá-la, publique e libere na credencial todas as skills que constam nesse arquivo.</p>}
     {error && <ErrorState message={error} />}
+    {conflict && <Button variant="outline" className="justify-self-start" onClick={() => void reload()}>Recarregar seleção publicada</Button>}
     <div className="flex flex-wrap items-center gap-4">
-      <Button loading={busy} disabled={!ids.length} onClick={() => void publish()}>Publicar seleção desta revisão</Button>
+      <Button loading={busy} disabled={!ids.length || conflict} onClick={() => void publish()}>Publicar seleção desta revisão</Button>
       <Link href="/credentials" className="text-sm underline underline-offset-4">Liberar por credencial</Link>
     </div>
     <SkillPicker items={revision.skills} selected={ids} onChange={setIds} legend="Skills para publicar" />
@@ -117,7 +121,7 @@ export default function SkillPackagePage({params}: {params: Promise<{id: string}
       <FormField id="revision" label="Revisão" className="mb-5 max-w-lg">
         <SearchSelect value={revision.id} onValueChange={setSelected}>{pkg.data.revisions.map(r => <option key={r.id} value={r.id}>{r.revision}{r.id === pkg.data?.publishedRevisionId ? ' · Publicada' : ''}</option>)}</SearchSelect>
       </FormField>
-      <RevisionView key={revision.id} pkg={pkg.data} revision={revision} reload={pkg.reload} />
+      <RevisionView key={revision.id + ':' + pkg.data.publicationVersion} pkg={pkg.data} revision={revision} reload={pkg.reload} />
     </>}
   </>;
 }

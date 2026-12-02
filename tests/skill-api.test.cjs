@@ -60,8 +60,20 @@ test('imports recover after restart and publish atomically; the download recheck
   const [review, report] = detail.revisions[0].skills;
   assert.equal(review.name, 'review');
   const selection = [review.id, report.id];
-  await assert.rejects(svc.publish(randomUUID(), detail.id, { revisionId: first.revisionId, expectedRevisionId: null, skillIds: selection }), httpError(404));
-  await svc.publish(user.id, detail.id, { revisionId: first.revisionId, expectedRevisionId: null, skillIds: selection });
+  assert.equal(detail.publicationVersion, 0);
+  const firstPublish = { revisionId: first.revisionId, expectedRevisionId: null, expectedPublicationVersion: 0, skillIds: selection };
+  await assert.rejects(svc.publish(randomUUID(), detail.id, firstPublish), httpError(404));
+  await svc.publish(user.id, detail.id, firstPublish);
+  const attempts = await Promise.allSettled(selection.map(skillId => svc.publish(user.id, detail.id, {
+    revisionId: first.revisionId, expectedRevisionId: first.revisionId, expectedPublicationVersion: 1, skillIds: [skillId],
+  })));
+  const winner = attempts.findIndex(attempt => attempt.status === 'fulfilled');
+  assert(winner !== -1);
+  assert.equal(attempts[1 - winner].status, 'rejected');
+  assert(httpError(409)(attempts[1 - winner].reason));
+  const afterRace = await svc.detail(user.id, detail.id);
+  assert.equal(afterRace.publicationVersion, 2);
+  assert.deepEqual(afterRace.revisions[0].selectedSkillIds, [selection[winner]]);
   const check = { client: 'codex', clientVersion: 'test', platform: 'win32-x64', action: 'review',
     status: 'passed', evidence: 'Fixture checked', installer: '' };
   await svc.check(user.id, first.revisionId, check);
@@ -83,13 +95,14 @@ test('imports recover after restart and publish atomically; the download recheck
   version = 'r2';
   const second = await importAgain(source);
   assert.equal(second.status, 'ready');
-  const publishSecond = { revisionId: second.revisionId, expectedRevisionId: first.revisionId, skillIds: selection };
+  const publishSecond = { revisionId: second.revisionId, expectedRevisionId: first.revisionId, expectedPublicationVersion: 2, skillIds: selection };
   await assert.rejects(svc.publish(user.id, detail.id, { ...publishSecond, expectedRevisionId: null }), httpError(409));
   await svc.publish(user.id, detail.id, publishSecond);
   const updated = await svc.detail(user.id, detail.id);
   assert.equal(updated.revisions.find(r => r.id === second.revisionId).checks.length, 0);
   assert.equal(updated.revisions.find(r => r.id === first.revisionId).checks[0].evidence, check.evidence);
-  await svc.publish(user.id, detail.id, { revisionId: first.revisionId, expectedRevisionId: second.revisionId, skillIds: selection });
+  await svc.publish(user.id, detail.id, { revisionId: first.revisionId, expectedRevisionId: second.revisionId, expectedPublicationVersion: 3, skillIds: selection });
+  await assert.rejects(svc.publish(user.id, detail.id, publishSecond), httpError(409));
 
   const grant = await db.accessGrant.create({ data: { userId: user.id, type: 'token', name: 'test',
     tokenPrefix: 'test', tokenHash: sha256(randomUUID()), skills: { create: [{ skillId: review.id }] } } });

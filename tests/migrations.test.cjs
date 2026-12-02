@@ -90,6 +90,11 @@ test('B17/T59 migration of populated legacy schema and repeat deploy', { timeout
     const previousGrant = await db.accessGrant.create({data: {userId: user.id, type: 'token', name: 'Legacy', tokenPrefix: 'test', tokenHash: randomUUID()}});
     copy('20261202000000_skills');
     deploy();
+    const oldPackageId = randomUUID();
+    await db.$executeRaw`INSERT INTO "SkillPackage" ("id","userId","sourceKey","name","updatedAt") VALUES (${oldPackageId},${user.id},'github:fixture/old','Legacy package',now())`;
+    copy('20261202010000_skill_publication_version');
+    deploy();
+    assert.equal((await db.skillPackage.findUniqueOrThrow({where: {id: oldPackageId}})).publicationVersion, 0);
     deploy();
     const migratedGrant = await db.accessGrant.findUniqueOrThrow({where: {id: previousGrant.id}, include: {skills: true}});
     assert.deepEqual(migratedGrant.skills, []);

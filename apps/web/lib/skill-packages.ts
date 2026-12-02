@@ -5,6 +5,7 @@ export interface SkillPackage {
   name: string;
   sourceKey: string;
   publishedRevisionId: string | null;
+  publicationVersion: number;
 }
 
 export interface CompatibilityCheck {

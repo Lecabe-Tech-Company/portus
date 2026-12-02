@@ -10,6 +10,7 @@ const startImport = z.object({ source: z.string().trim().min(1).max(2048) }).str
 const publish = z.object({
   revisionId: z.string().uuid(),
   expectedRevisionId: z.string().uuid().nullable(),
+  expectedPublicationVersion: z.number().int().nonnegative().max(2147483646),
   skillIds: z.array(z.string().uuid()).min(1).max(2000),
 }).strict();
 const recordCheck = z.object({

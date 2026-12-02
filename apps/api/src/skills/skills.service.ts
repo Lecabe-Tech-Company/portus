@@ -16,7 +16,7 @@ import type { PublishSkills, RecordSkillCheck } from './skills.controller';
 
 type BuiltPackage = Awaited<ReturnType<typeof buildSkillImport>>;
 type Manifest = Pick<BuiltPackage, 'skills' | 'artifacts'>;
-const packageFields = { id: true, sourceKey: true, name: true, publishedRevisionId: true } as const;
+const packageFields = { id: true, sourceKey: true, name: true, publishedRevisionId: true, publicationVersion: true } as const;
 const jobFields = { id: true, status: true, packageId: true, revisionId: true, error: true } as const;
 const ticketPayload = z.object({
   grantId: z.string().uuid(), userId: z.string().uuid(), skillId: z.string().uuid(),
@@ -169,11 +169,12 @@ export class SkillsService {
       const missing = new Set(definitions.filter(s => selected.has(s.key)).flatMap(s => s.dependencies).filter(d => !selected.has(d)));
       if (missing.size) throw new BadRequestException('Inclua as dependências da seleção: ' + [...missing].join(', '));
       const change = await tx.skillPackage.updateMany({
-        where: { id: packageId, userId, publishedRevisionId: input.expectedRevisionId }, data: { publishedRevisionId: row.id },
+        where: { id: packageId, userId, publishedRevisionId: input.expectedRevisionId, publicationVersion: input.expectedPublicationVersion },
+        data: { publishedRevisionId: row.id, publicationVersion: { increment: 1 } },
       });
       if (!change.count) throw new ConflictException('A publicação mudou. Recarregue o pacote.');
       await tx.skillRevision.update({ where: { id: row.id }, data: { publishedAt: new Date(), selectedSkillIds: ids } });
-      return { publishedRevisionId: row.id };
+      return { publishedRevisionId: row.id, publicationVersion: input.expectedPublicationVersion + 1 };
     });
   }
 

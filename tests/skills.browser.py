@@ -7,7 +7,7 @@ parser = argparse.ArgumentParser()
 parser.add_argument("--origin", default="http://127.0.0.1:3000")
 parser.add_argument("--channel", default="msedge")
 args = parser.parse_args()
-pkg = dict(id="pkg", name="Design", sourceKey="github:example/design", publishedRevisionId=None)
+pkg = dict(id="pkg", name="Design", sourceKey="github:example/design", publishedRevisionId=None, publicationVersion=0)
 skills = [dict(id=k, key=k, name=k, description="Instruções do projeto", dependencies=[], explicitOnly=False)
           for k in ["design", "audit"]]
 rev = dict(id="rev", revision="abc123", provenance={"commit": "abc123"}, artifacts=[], checks=[],
@@ -31,7 +31,14 @@ def api(route):
     elif path == "/api/skills/packages/pkg":
         data = dict(pkg, revisions=[rev])
     elif path == "/api/skills/packages/pkg/publish":
-        assert req.post_data_json == {"revisionId": "rev", "skillIds": ["audit"], "expectedRevisionId": None}
+        if pkg['publicationVersion'] > 0:
+            assert req.post_data_json['expectedPublicationVersion'] == 1
+            pkg['publicationVersion'] = 2
+            rev['selectedSkillIds'] = ['design']
+            route.fulfill(status=409, json={'message': 'A publicação mudou. Recarregue o pacote.'})
+            return
+        assert req.post_data_json == {"revisionId": "rev", "skillIds": ["audit"], "expectedRevisionId": None, "expectedPublicationVersion": 0}
+        pkg["publicationVersion"] += 1
         pkg["publishedRevisionId"] = "rev"
         rev["selectedSkillIds"] = ["audit"]
         data = {"publishedRevisionId": "rev"}
@@ -65,6 +72,11 @@ with sync_playwright() as runtime:
     page.get_by_role("button", name="Salvar teste").click()
     expect(page.get_by_text("Relatório salvo no projeto", exact=True)).to_be_visible()
     expect(page.get_by_text("Ainda não testada.", exact=True)).to_have_count(1)
+    page.get_by_role('button', name='Publicar seleção desta revisão').click()
+    expect(page.get_by_role('alert').filter(has_text='A publicação mudou')).to_be_visible()
+    page.get_by_role('button', name='Recarregar seleção publicada').click()
+    expect(page.get_by_role('checkbox', name='design')).to_be_checked()
+    expect(page.get_by_role('checkbox', name='audit')).not_to_be_checked()
     assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
     assert not errors, errors
     browser.close()
