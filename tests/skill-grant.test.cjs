@@ -48,6 +48,7 @@ test('manual and OAuth grants scope search, pinned reads and shared downloads ac
         'references/layout.txt': 'private layout A',
         'samples/layout.txt': 'private layout B',
         'references/empty.txt': '',
+        'references/gag-mark.txt': 'marca 🧭',
       },
       ...(s.id === interview.id && { sourcePath: interviewPath }),
       dependencies: s.id === alias.id ? ['grilling'] : [] }));
@@ -83,9 +84,27 @@ test('manual and OAuth grants scope search, pinned reads and shared downloads ac
     const client = new Client({ name: 'fixture', version: '1' });
     await server.connect(st);
     await client.connect(ct);
+    const tool = (await client.listTools()).tools.find(tool => tool.name === 'read_skill');
+    assert.equal(tool.outputSchema.type, 'object');
+    assert.ok(tool.outputSchema.required.includes('ok') && tool.outputSchema.required.includes('kind'));
+    assert.equal(tool.outputSchema.properties.content.type, 'string');
     t.after(async () => { await client.close(); await server.close(); });
     return async (name, args) => {
       const reply = await client.callTool({ name, arguments: args });
+      if (name === 'read_skill') {
+        const { ok, kind, ...payload } = reply.structuredContent;
+        assert.equal(reply.isError, !ok);
+        if (ok) {
+          assert.equal(kind, args.reference ? 'reference' : 'skill');
+          assert.deepEqual(payload, JSON.parse(reply.content[0].text));
+        } else {
+          assert.equal(kind, 'error');
+          assert.equal(payload.error, reply.content[0].text);
+          assert.equal(payload.skillId, args.skillId);
+          assert.equal(payload.revisionId, args.revisionId);
+          assert.equal(payload.code, reply._meta?.['plugway/status'] === 'denied' ? 'denied' : 'tool_error');
+        }
+      }
       const traceId = reply._meta?.['plugway/trace_id'];
       assert.match(traceId, /^[0-9a-f-]{36}$/);
       assert.ok(!expectedLogs.has(traceId));
@@ -123,6 +142,11 @@ test('manual and OAuth grants scope search, pinned reads and shared downloads ac
     assert.deepEqual(parse(await read('guide.md')), { ...selection, reference: 'guide.md', content: 'first', byteLength: 5 });
     assert.deepEqual(parse(await read('empty.txt')), { ...selection, reference: 'references/empty.txt', content: '', byteLength: 0 });
 
+    for (const [reference, content] of [['references/layout.txt', 'private layout A'], ['references/gag-mark.txt', 'marca 🧭']]) {
+      const reply = await read(reference);
+      assert.deepEqual(parse(reply), { ...selection, reference, content, byteLength: Buffer.byteLength(content) });
+    }
+
     const ambiguous = await read('layout.txt');
     assert.equal(ambiguous.isError, true);
     const message = resultText(ambiguous);
@@ -132,6 +156,7 @@ test('manual and OAuth grants scope search, pinned reads and shared downloads ac
     for (const unavailable of ['missing.md', 'wrong/grading.md', 'Grading.md']) {
       const missing = await read(unavailable);
       assert.equal(missing.isError, true);
+      assert.match(missing.structuredContent.error, /^Referência não encontrada nesta revisão\./);
       assert.match(resultText(missing), /references/);
       assert.match(resultText(missing), /prepare_skill_download/);
     }

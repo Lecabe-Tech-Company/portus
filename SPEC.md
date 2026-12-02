@@ -199,6 +199,8 @@ Autenticação (qualquer uma):
 
 O agente encontra a skill pelo nome ou intenção com `search_skills`. Usa os mesmos `skillId` e `revisionId` nas chamadas seguintes. A leitura inicial de `read_skill` identifica referências e variantes. Para explorar a distribuição, o agente envia `listFiles: true` e percorre as páginas com `nextOffset`. Para ler uma entrada, envia `file` com o caminho listado. Quando o conteúdo vem em blocos, continua a partir do `nextOffset` retornado. Um agente com acesso HTTP também pode usar `prepare_skill_download` com o mesmo caminho para baixar o arquivo inteiro e conferir seu SHA-256. Se houver variantes diferentes, use o SHA-256 da distribuição escolhida. O Plugway verifica o acesso às skills que compartilham a distribuição em cada operação. [Plano de skills v1](docs/PLANO-SKILLS-V1.md).
 
+A chamada `read_skill` com `reference` devolve o caminho canônico em `structuredContent.reference`, o texto em `structuredContent.content` e o tamanho UTF-8 em `structuredContent.byteLength`. Clientes que leem o bloco textual encontram esses mesmos campos no JSON de `content[0].text`. Um arquivo vazio tem tamanho zero. Uma referência ausente retorna `isError: true`, com a mensagem em `structuredContent.error` e no bloco textual.
+
 ### `list_mcp_tools`
 
 | Entrada | Saída |
