@@ -136,7 +136,7 @@ export async function pinFromIssuer(issuer: string): Promise<OAuthPin> {
 }
 
 /** Parâmetros que um template pode acrescentar à URL de autorização (RN-OC-021). */
-export const AUTHORIZATION_PARAM_KEYS = new Set(['access_type', 'prompt', 'audience', 'include_granted_scopes', 'hd']);
+const AUTHORIZATION_PARAM_KEYS = new Set(['access_type', 'prompt', 'audience']);
 
 export function sanitizeAuthorizationParams(raw: unknown): Record<string, string> {
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return {};

@@ -150,7 +150,7 @@ model Template {
   oauthScopes       String?
   /// Conector oficial definido no código (RN-OC-043): somente leitura no painel, app OAuth por variável de ambiente.
   official          Boolean        @default(false)
-  /// Parâmetros extras da URL de autorização (RN-OC-021), ex.: { "access_type": "offline" }.
+  /// Parâmetros extras da URL de autorização (RN-OC-021): access_type, prompt ou audience.
   authorizationParams Json?
   /// Servidor de autorização fixado para o app OAuth do template (RN-OC-001).
   oauthIssuer                String?

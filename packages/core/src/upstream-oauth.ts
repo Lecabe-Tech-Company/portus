@@ -265,7 +265,7 @@ export class InstallationOAuthProvider implements OAuthClientProvider {
         where: { installationId: this.installationId, OR: [{ refreshLockUntil: null }, { refreshLockUntil: { lt: now } }] },
         data: { refreshLockUntil: new Date(now.getTime() + REFRESH_LOCK_MS) },
       });
-      // shortcut: sem a trava após a espera, segue sem ela (mesmo comportamento de antes), para não travar a chamada.
+      // shortcut: após 10 s sem a trava, segue sem ela (comportamento antigo); trocar por fila se houver refresh lento > 10 s.
       if (got.count || Date.now() > deadline) break;
       await new Promise((r) => setTimeout(r, 200));
     }
