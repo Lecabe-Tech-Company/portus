@@ -37,7 +37,7 @@ await assert.rejects(
 delete process.env.ALLOW_PRIVATE_UPSTREAMS;
 await assert.rejects(
   () => assertPublicEndpointUrl('http://127.0.0.1:8080/internal/{id}'),
-  /Endereço interno não permitido/,
+  { code: 'DESTINATION_DENIED' },
   'IP interno bloqueado pelo anti-SSRF',
 );
 
@@ -210,14 +210,14 @@ try {
   const failRes = await executeRestEndpoint(failEp, { body: {} });
   assert.equal(failRes.status, 422);
   assert.equal(failRes.ok, false);
-  assert.deepEqual(failRes.body, { error: 'unprocessable' });
+  assert.equal(failRes.body, null, 'corpo de erro não é exposto quando a chamada contém segredos');
 
   console.log('OK execução HTTP GET, POST, validação pré-chamada e tratamento de erro 4xx');
 } finally {
   server.close();
 }
 
-// 7. Invariante do hub: apenas 2 tools no MCP (/mcp): list_mcp_tools e call_mcp_tool
+// 7. Invariante do hub: cinco ferramentas estáveis no MCP (/mcp)
 const { Client } = await import('@modelcontextprotocol/sdk/client/index.js');
 const { InMemoryTransport } = await import('@modelcontextprotocol/sdk/inMemory.js');
 const { buildHubServer } = require('../dist/hub.js');
@@ -229,11 +229,11 @@ await client.connect(clientTransport);
 const listed = await client.listTools();
 assert.deepEqual(
   listed.tools.map((t) => t.name).sort(),
-  ['call_mcp_tool', 'list_mcp_tools'],
-  'Plugway deve expor estritamente 2 tools no hub MCP',
+  ['call_mcp_tool', 'list_mcp_tools', 'prepare_skill_download', 'read_skill', 'search_skills'],
+  'Plugway deve expor as cinco tools fixas no hub MCP',
 );
 await client.close();
 await hub.close();
-console.log('OK invariante de 2 tools no hub MCP');
+console.log('OK invariante de cinco tools no hub MCP');
 
 console.log('\nTODOS OS TESTES REST PASSARAM');

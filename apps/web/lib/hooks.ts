@@ -10,11 +10,11 @@ export function useApi<T>(path: string | null, opts: { pollMs?: number } = {}) {
   const [loading, setLoading] = useState(Boolean(path));
   const latest = useRef(0);
 
-  const reload = useCallback(async () => {
+  const refresh = useCallback(async (signal?: AbortSignal) => {
     if (!path) return;
     const request = ++latest.current;
     try {
-      const value = await api.get<T>(path);
+      const value = await api.get<T>(path, signal);
       if (request === latest.current) {
         setData(value);
         setError(null);
@@ -25,6 +25,7 @@ export function useApi<T>(path: string | null, opts: { pollMs?: number } = {}) {
       if (request === latest.current) setLoading(false);
     }
   }, [path]);
+  const reload = useCallback(() => refresh(), [refresh]);
 
   useEffect(() => {
     setError(null);
@@ -38,9 +39,19 @@ export function useApi<T>(path: string | null, opts: { pollMs?: number } = {}) {
 
   useEffect(() => {
     if (!opts.pollMs) return;
-    const t = setInterval(() => void reload(), opts.pollMs);
-    return () => clearInterval(t);
-  }, [opts.pollMs, reload]);
+    let polling = false;
+    const refreshVisible = async () => {
+      if (document.hidden || polling) return;
+      polling = true;
+      try { await refresh(AbortSignal.timeout(30_000)); } finally { polling = false; }
+    };
+    const t = setInterval(refreshVisible, opts.pollMs);
+    document.addEventListener('visibilitychange', refreshVisible);
+    return () => {
+      clearInterval(t);
+      document.removeEventListener('visibilitychange', refreshVisible);
+    };
+  }, [opts.pollMs, refresh]);
 
   return { data, error, loading, reload, setData };
 }

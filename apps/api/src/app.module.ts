@@ -18,6 +18,8 @@ import { LogsController } from './logs/logs.controller';
 import { ConsentController } from './oauth/consent.controller';
 import { RestEndpointsController } from './rest-endpoints/rest-endpoints.controller';
 import { StoredValuesController } from './stored-values/stored-values.controller';
+import { SkillsController } from './skills/skills.controller';
+import { SkillsService } from './skills/skills.service';
 import { RestEndpointsService } from './rest-endpoints/rest-endpoints.service';
 import { RestImportController } from './rest-endpoints/rest-import.controller';
 import { RestImportService } from './rest-endpoints/rest-import.service';
@@ -42,6 +44,7 @@ import { RestServicesService } from './rest-services/rest-services.service';
     RestImportController,
     RestEndpointsController,
     StoredValuesController,
+    SkillsController,
   ],
   providers: [
     RedisService,
@@ -52,6 +55,7 @@ import { RestServicesService } from './rest-services/rest-services.service';
     RestImportService,
     RestEndpointsService,
     JobsService,
+    SkillsService,
     { provide: APP_GUARD, useClass: SessionGuard },
   ],
 })

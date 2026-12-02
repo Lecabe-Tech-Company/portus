@@ -46,7 +46,7 @@ export function PageHeader({
                     {b.label}
                   </Link>
                 ) : (
-                  <span className="font-medium text-[var(--title)]">{b.label}</span>
+                  <span aria-current={idx === breadcrumbs.length - 1 ? 'page' : undefined} className="min-w-0 break-words font-medium text-[var(--title)]">{b.label}</span>
                 )}
               </Fragment>
             ))}
@@ -69,10 +69,10 @@ export function PageHeader({
         >
           {title}
         </h1>
-        {description && <p className="mt-1.5 max-w-[68ch] text-sm leading-relaxed text-[var(--muted)]">{description}</p>}
+        {description && <p className="mt-1.5 max-w-[68ch] [overflow-wrap:anywhere] text-sm leading-relaxed text-[var(--muted)]">{description}</p>}
       </div>
       {(children || action) && (
-        <div className="flex flex-wrap items-center gap-2 sm:shrink-0 sm:justify-end">
+        <div className="flex min-w-0 max-w-full flex-wrap items-center gap-2 sm:justify-end">
           {children}
           {action && (
             <Button asChild>

@@ -1,0 +1,1 @@
+ALTER TABLE "SkillPackage" ADD COLUMN "publicationVersion" INTEGER NOT NULL DEFAULT 0;

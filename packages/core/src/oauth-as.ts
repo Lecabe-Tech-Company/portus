@@ -33,6 +33,7 @@ export interface IssuedCode extends PendingAuthorization {
   installationIds: string[];
   /** Quando presente, define allowedTools por instalação (substitui installationIds). */
   installationScopes?: GrantInstallationScope[];
+  skillIds?: string[];
   grantName: string;
   /** Quando true (e o dono for admin), libera o MCP administrativo "plugway-admin" via list_mcp_tools/call_mcp_tool. */
   allowAdminTools?: boolean;

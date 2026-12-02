@@ -10,9 +10,9 @@ const plugwaySans = Bricolage_Grotesque({ subsets: ['latin'], variable: '--font-
 const geistMono = Geist_Mono({ subsets: ['latin'], variable: '--font-geist-mono', display: 'swap' });
 
 export const metadata: Metadata = {
-  title: { default: 'Plugway · Conectores e APIs para seus agentes', template: '%s · Plugway' },
+  title: { default: 'Plugway · Ferramentas e skills para seus agentes', template: '%s · Plugway' },
   description:
-    'Centralize conectores MCP e APIs REST, controle permissões por credencial e conecte qualquer agente em um único endpoint.',
+    'Centralize conectores MCP, APIs REST e skills, controle permissões por credencial e conecte qualquer agente em um único endpoint.',
   icons: { icon: '/icon.svg', apple: '/apple-touch-icon.png' },
   appleWebApp: { capable: true, title: 'Plugway', statusBarStyle: 'default' },
 };

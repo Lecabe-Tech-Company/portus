@@ -1,5 +1,6 @@
 'use client';
 
+import { Button } from '@/components/ui/button';
 import { AlertCircle } from 'lucide-react';
 import { AuthFormInput } from './auth-form-input';
 
@@ -46,13 +47,6 @@ export function FormAlert({ tone = 'error', children }: { tone?: 'error' | 'info
 
 export function SubmitButton({ loading, children }: { loading?: boolean; children: React.ReactNode }) {
   return (
-    <button
-      type="submit"
-      disabled={loading}
-      className="inline-flex h-11 w-full cursor-pointer items-center justify-center gap-2 rounded-[var(--radius-control)] bg-[var(--accent)] text-[14px] font-medium text-white transition-colors hover:bg-[var(--accent-hover)] focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-[var(--focus-ring)] disabled:cursor-not-allowed disabled:opacity-60"
-    >
-      {loading && <span className="h-4 w-4 animate-spin rounded-full border-2 border-white/40 border-t-white" aria-hidden="true" />}
-      {children}
-    </button>
+    <Button type="submit" loading={loading} className="h-11 w-full text-sm">{children}</Button>
   );
 }

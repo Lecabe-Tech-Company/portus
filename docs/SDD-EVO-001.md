@@ -1,5 +1,7 @@
 # SDD-EVO-001 — Evolução do Plugway
 
+> Registro histórico. A v1 de skills ampliou as duas operações originais para cinco. O contrato vigente consta na [SPEC, seção 8](../SPEC.md#8-interface-mcp-do-hub).
+
 > Roadmap de referência, consolidado para E0-01 a partir da proposta de 29/11/2026.
 > Repositório: Lecabe-Tech-Company/portus (Portus é o nome histórico).
 > Fonte normativa: [SPEC.md](../SPEC.md). Este documento não aprova funcionalidades futuras.

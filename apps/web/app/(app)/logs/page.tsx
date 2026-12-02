@@ -92,7 +92,7 @@ function Logs() {
 
   return (
     <>
-      <PageHeader title="Chamadas" description="Cada call_mcp_tool feita pelos seus agentes. Metadados disponíveis por 30 dias." />
+      <PageHeader title="Chamadas" description="Consulte as chamadas de ferramentas e skills dos seus agentes nos últimos 30 dias." />
       <div className="mb-4 flex flex-wrap gap-2">
         <SearchSelect aria-label="MCP" className="w-full sm:w-48" value={filters.installationId} onValueChange={set('installationId')}>
           <option value="">Todos os MCPs</option>

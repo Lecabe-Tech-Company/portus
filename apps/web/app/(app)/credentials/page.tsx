@@ -27,7 +27,7 @@ function isExpired(g: Grant) {
 }
 
 function isHealthy(g: Grant) {
-  return !g.revokedAt && !isExpired(g) && g.installations.length > 0;
+  return !g.revokedAt && !isExpired(g) && (g.installations.length > 0 || (g.skillIds?.length ?? 0) > 0 || !!g.allowAdminTools);
 }
 
 export default function CredentialsPage() {
@@ -38,7 +38,7 @@ export default function CredentialsPage() {
   async function revoke(g: Grant) {
     const ok = await confirmAction({
       title: `Revogar ${g.name}?`,
-      description: 'Agentes usando esta credencial perdem acesso imediatamente. Esta ação não pode ser desfeita.',
+      description: 'O Plugway passa a recusar esta credencial. Arquivos de skills já baixados permanecem nos projetos. A revogação é definitiva.',
       destructive: true,
       confirmLabel: 'Revogar',
     });
@@ -129,7 +129,7 @@ export default function CredentialsPage() {
             <EmptyState
               icon={KeyRound}
               title="Nenhuma credencial cadastrada"
-              description="Crie sua primeira credencial para liberar conectores e APIs para um agente."
+              description="Crie sua primeira credencial para liberar conectores, APIs e skills para um agente."
               action={
                 <Button asChild>
                   <Link href="/credentials/new">
@@ -168,7 +168,7 @@ export default function CredentialsPage() {
                 <TableHeader>
                   <TableRow>
                     <TableHead>Credencial</TableHead>
-                    <TableHead>Conectores liberados</TableHead>
+                    <TableHead>Acesso liberado</TableHead>
                     <TableHead>Prefixo</TableHead>
                     <TableHead>Expiração</TableHead>
                     <TableHead className="text-right">Chamadas (30d)</TableHead>
@@ -195,6 +195,7 @@ export default function CredentialsPage() {
                           </div>
                         </TableCell>
                         <TableCell className="max-w-md">
+                          {Boolean(g.skillIds?.length) && <Badge variant="outline">{g.skillIds.length} skills</Badge>}
                           {g.installations.length > 0 ? (
                             <div className="flex flex-wrap gap-1">
                               {g.installations.map((i) => {
@@ -224,8 +225,8 @@ export default function CredentialsPage() {
                             </div>
                           ) : g.allowAdminTools ? (
                             <span className="text-[12px] text-[var(--muted)]">Somente administração Plugway</span>
-                          ) : (
-                            <span className="text-[12px] text-[var(--warning)]">Nenhum conector</span>
+                          ) : !g.skillIds?.length && (
+                            <span className="text-[12px] text-[var(--warning)]">Nenhum recurso</span>
                           )}
                         </TableCell>
                         <TableCell className="code-block whitespace-nowrap text-[12px] text-[var(--muted)]">
@@ -245,8 +246,8 @@ export default function CredentialsPage() {
                             <Badge variant="neutral">Revogada</Badge>
                           ) : expired ? (
                             <Badge variant="destructive">Expirada</Badge>
-                          ) : g.installations.length === 0 && !g.allowAdminTools ? (
-                            <Badge variant="warning">Sem conectores</Badge>
+                          ) : g.installations.length === 0 && !g.skillIds?.length && !g.allowAdminTools ? (
+                            <Badge variant="warning">Sem acesso</Badge>
                           ) : (
                             <Badge variant="positive">Saudável</Badge>
                           )}

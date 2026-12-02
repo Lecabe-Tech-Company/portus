@@ -51,7 +51,7 @@ function Section({
 const sections = [['mcps', 'Conectores'], ['credenciais', 'Credenciais'], ['observabilidade', 'Observabilidade'], ['clientes', 'Clientes'], ['faq', 'FAQ']];
 
 const FAQ = [
-  ['O que são as duas tools?', 'list_mcp_tools mostra os MCPs e tools liberados para a credencial, com busca e detalhe sob demanda. call_mcp_tool executa qualquer uma delas. O agente descobre o que precisa na hora, sem carregar centenas de schemas no contexto.'],
+  ['Como o agente encontra ferramentas e skills?', 'list_mcp_tools mostra os MCPs e tools liberados para a credencial, com busca e detalhe sob demanda. call_mcp_tool executa a ferramenta escolhida. Para skills, o agente busca instruções e baixa os arquivos da revisão quando precisa. Assim, descobre o que precisa na hora, sem carregar centenas de schemas no contexto.'],
   ['Que tipos de MCP posso instalar?', 'Pacotes npm (npx) e PyPI (uvx) do catálogo, inclusive os publicados a partir de repositórios do GitHub, e MCPs remotos por HTTP ou SSE com headers ou OAuth.'],
   ['Como funciona o OAuth de MCPs de terceiros?', 'O Plugway é o cliente OAuth: descobre o servidor de autorização, registra o client (DCR) ou usa o client do seu app, faz o fluxo com PKCE e guarda os tokens cifrados, renovando sozinho. Você só clica em Autorizar.'],
   ['Meus segredos ficam seguros?', 'O token de acesso é exibido uma vez na criação. Os campos secretos de uma instalação ficam mascarados depois de salvos. Pacotes rodam isolados em nsjail, sem acesso à rede interna.'],
@@ -87,10 +87,10 @@ export default function Landing() {
         <div className="relative z-10 mx-auto grid max-w-6xl items-center gap-10 px-4 py-14 sm:px-6 sm:py-20 lg:grid-cols-[1.05fr_1fr]">
           <div>
             <h1 className="max-w-[18ch] text-balance text-[clamp(2.65rem,5.2vw,4.8rem)] font-semibold leading-[1.02] tracking-[-0.04em] text-white">
-              Um endereço para conectar seus agentes a MCPs e APIs.
+              Conecte seus agentes a ferramentas, APIs e skills.
             </h1>
             <p className="mt-6 max-w-lg text-[1.08rem] leading-7 text-white/80">
-              Transforme endpoints REST em ferramentas e reúna seus servidores MCP. Escolha o que cada agente pode usar e acompanhe cada chamada no Plugway.
+              Use um único endereço MCP. Escolha quais conectores, endpoints e skills cada credencial libera e acompanhe as chamadas pelo painel.
             </p>
             <div className="mt-8 flex flex-wrap gap-3">
               <Link href="/register" className={`${cta} bg-[var(--golden)] text-[#191711] hover:bg-[#ffd185]`}>

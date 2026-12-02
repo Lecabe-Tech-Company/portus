@@ -1,5 +1,6 @@
 """Browser regression for the connector catalog. Run with Python Playwright against a local web build."""
 import argparse
+import re
 from urllib.parse import urlsplit
 from playwright.sync_api import expect, sync_playwright
 
@@ -40,18 +41,24 @@ with sync_playwright() as playwright:
             && document.querySelector('nav[aria-label="Paginação"]').getBoundingClientRect().bottom <= innerHeight""")
     category_search = rail.get_by_role("searchbox", name="Buscar categoria")
     category_list = rail.get_by_role("list", name="Lista de categorias")
-    assert 1 < category_list.get_by_role("button").count() < len(categories)
+    short_page = category_list.get_by_role("button").count()
+    assert 1 < short_page < len(categories)
 
     # Browse the full index without knowing a category name in advance.
     page.set_viewport_size({"width": 1920, "height": 1080})
     next_group = rail.get_by_role("button", name="Próximas categorias")
+    # Wait for the taller viewport's category list before traversing it.
+    expect(category_list.get_by_role('button').nth(short_page)).to_be_visible()
+    page_range = rail.get_by_role('navigation', name='Páginas de categorias').locator('[aria-live]')
     seen = set()
     for _ in categories:
-        seen.update(button.get_attribute("title") for button in category_list.get_by_role("button").all())
+        labels = category_list.get_by_role('button').evaluate_all("buttons => buttons.map(b => b.title)")
+        seen.update(labels)
         if not next_group.is_enabled():
             break
         next_group.click()
-    assert seen == set(categories)
+        expect(page_range).to_have_text(re.compile(rf'^{len(seen) + 1}–'))
+    assert seen == set(categories), set(categories) - seen
     last = category_list.get_by_role("button", name=categories[-1])
     last.focus()
     page.keyboard.press("Enter")

@@ -2,6 +2,15 @@
 {
 	admin off
 	auto_https off
+	# Erros de reverse_proxy também incluem a URI, mesmo com access log desativado.
+	log default {
+		format filter {
+			wrap json
+			fields {
+				request>uri regexp /api/skills/download/[^/?]+ /api/skills/download/REDACTED
+			}
+		}
+	}
 	servers {
 		# Confia no X-Forwarded-For só quando vem de rede privada (Traefik).
 		trusted_proxies static private_ranges

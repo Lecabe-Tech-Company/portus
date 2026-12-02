@@ -1,0 +1,31 @@
+{
+  "schemaVersion": 2,
+  "generatedAt": "2026-12-02T03:38:48Z",
+  "title": "Design System: Plugway",
+  "extensions": {
+    "shadows": [
+      {
+        "name": "modal",
+        "value": "0 20px 50px -24px rgba(7, 28, 26, 0.35)",
+        "purpose": "Destacar diálogos sobre o painel."
+      }
+    ],
+    "motion": [
+      {
+        "name": "selection",
+        "value": "120ms ease-out",
+        "purpose": "Confirmar a seleção de um item quando movimento é permitido."
+      }
+    ],
+    "breakpoints": [
+      {
+        "name": "sm",
+        "value": "640px"
+      },
+      {
+        "name": "lg",
+        "value": "1024px"
+      }
+    ]
+  }
+}

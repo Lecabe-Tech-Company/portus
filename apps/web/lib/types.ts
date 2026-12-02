@@ -408,6 +408,7 @@ export interface OAuthRegistrationInfo {
 }
 
 export interface Grant {
+  skillIds: string[];
   id: string;
   type: 'token' | 'oauth';
   name: string;

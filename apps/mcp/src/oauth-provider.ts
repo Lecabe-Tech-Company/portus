@@ -125,6 +125,7 @@ export class PlugwayOAuthProvider implements OAuthServerProvider {
         expiresAt: new Date(Date.now() + OAUTH_REFRESH_TTL_SEC * 1000),
         oauthClientId: client.client_id,
         allowAdminTools: Boolean(issued.allowAdminTools),
+        skills: { create: (issued.skillIds ?? []).map((skillId) => ({ skillId })) },
         installations: {
           create: scopes.map((s) => ({
             installationId: s.installationId,
@@ -146,8 +147,8 @@ export class PlugwayOAuthProvider implements OAuthServerProvider {
     if (grant.expiresAt && grant.expiresAt < new Date()) throw new InvalidGrantError('refresh token expirado');
     const access = newAccessToken('oauth');
     const refresh = newAccessToken('refresh');
-    await prisma.accessGrant.update({
-      where: { id: grant.id },
+    const rotated = await prisma.accessGrant.updateMany({
+      where: { id: grant.id, refreshTokenHash: grant.refreshTokenHash, revokedAt: null, user: { suspendedAt: null }, OR: [{ expiresAt: null }, { expiresAt: { gt: new Date() } }] },
       data: {
         tokenHash: access.hash,
         tokenPrefix: access.display,
@@ -156,6 +157,7 @@ export class PlugwayOAuthProvider implements OAuthServerProvider {
         expiresAt: new Date(Date.now() + OAUTH_REFRESH_TTL_SEC * 1000),
       },
     });
+    if (rotated.count !== 1) throw new InvalidGrantError('refresh token inválido');
     return this.tokens(access.token, refresh.token, scopes ?? []);
   }
 

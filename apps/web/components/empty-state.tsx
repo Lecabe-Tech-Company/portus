@@ -17,7 +17,7 @@ export function EmptyState({
   className?: string;
 }) {
   return (
-    <div className={cn('grid min-h-48 place-items-center px-6 py-10 text-center', className)}>
+    <div className={cn('grid min-h-36 place-items-center px-4 py-6 text-center sm:min-h-48 sm:px-6 sm:py-10', className)}>
       <div className="max-w-sm">
         <span className="mx-auto mb-4 grid h-11 w-11 place-items-center rounded-full border border-[var(--border)] bg-[var(--surface-warm)] text-[var(--title)]">
           <Icon className="h-5 w-5" aria-hidden="true" strokeWidth={1.75} />
@@ -40,7 +40,7 @@ export function ErrorState({ message, onRetry, className }: { message: string; o
         className,
       )}
     >
-      <p>{message}</p>
+      <p className="min-w-0 [overflow-wrap:anywhere]">{message}</p>
       {onRetry && (
         <button
           type="button"

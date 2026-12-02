@@ -1,9 +1,11 @@
+import type { Redis } from 'ioredis';
 import { randomUUID } from 'node:crypto';
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import type { CallToolResult } from '@modelcontextprotocol/sdk/types.js';
 import { z } from 'zod';
 import {
   CALL_TIMEOUT_MS,
+  authorizedSkill, authorizedSkillArtifact, publishedSkills, randomToken, sha256,
   NeedsAuthError,
   builtinToolsFor,
   callUpstreamTool,
@@ -26,7 +28,7 @@ import {
   callAdminTool,
 } from './admin-tools';
 
-export const INSTRUCTIONS = `Plugway é um hub de MCPs e APIs REST. Em vez de expor centenas de tools, ele expõe duas:
+export const INSTRUCTIONS = `Plugway é um hub de MCPs e APIs REST. Para encontrar uma skill pelo nome, alias ou intenção, consulte search_skills em cada novo pedido, mesmo em conversas já abertas. Leia somente a skill escolhida com read_skill e mantenha revisionId ao ler referências ou preparar downloads. Use prepare_skill_download quando o pedido precisar de arquivos no projeto ou execução local. Para ferramentas dos MCPs e APIs REST:
 1. list_mcp_tools: descubra tools. Passe "query" com a intenção (ex.: "criar issue no github" ou "consultar pedido na api") e receba as tools mais relevantes, já com inputSchema. Sem argumentos, lista só os MCPs liberados. Com "mcp", lista as tools daquele MCP.
 2. call_mcp_tool: executa uma tool de um MCP (ou um endpoint REST via Plugway REST): { mcp, tool, arguments }.
 Fluxo recomendado (2 chamadas): list_mcp_tools({ query }) -> call_mcp_tool.
@@ -164,8 +166,8 @@ function score(t: CachedTool, e: ScopeEntry, words: string[], raw: string) {
   return hit ? s * (hit / words.length) : 0;
 }
 
-function fail(text: string): CallToolResult {
-  return { content: [{ type: 'text', text }], isError: true };
+function fail(text: string, status?: 'denied'): CallToolResult {
+  return { content: [{ type: 'text', text }], isError: true, ...(status ? { _meta: { 'plugway/status': status } } : {}) };
 }
 
 /** Ranking híbrido: sentido (embeddings) + palavra-chave. Sem modelo pronto, fica só a palavra-chave. */
@@ -192,9 +194,10 @@ export async function rankTools(pool: ScopeEntry[], query: string, limit: number
       // Normaliza por consulta (mediana -> 0, melhor -> 1): cada modelo tem sua faixa de similaridade.
       const raw = vecs.map((v) => cosine(q, v));
       const sorted = [...raw].sort((x, y) => x - y);
-      const median = sorted[Math.floor(sorted.length / 2)];
-      const span = Math.max(sorted[sorted.length - 1] - median, 1e-6);
-      all.forEach((r, i) => (r.sim = Math.max(0, (raw[i] - median) / span)));
+      const median = sorted[sorted.length === 2 ? 0 : Math.floor(sorted.length / 2)];
+      const span = sorted[sorted.length - 1] - median;
+      // Uma única skill liberada não tem outra candidata para normalizar por consulta.
+      all.forEach((r, i) => (r.sim = span < 1e-6 ? Math.max(0, raw[i]) : Math.max(0, (raw[i] - median) / span)));
     } catch (err) {
       console.error('[semantic] falha na busca, usando palavra-chave:', err instanceof Error ? err.message : err);
     }
@@ -206,37 +209,39 @@ export async function rankTools(pool: ScopeEntry[], query: string, limit: number
     .slice(0, limit);
 }
 
-type Discovery = { mcp?: string; tool?: string; query?: string; limit?: number };
+type HubOperation = 'list_mcp_tools' | 'search_skills' | 'read_skill' | 'prepare_skill_download';
 
-/** Registra cada list_mcp_tools em Chamadas (discovery=true) com tokens de entrada/saída. */
-function withDiscoveryLog(ctx: { grantId: string; userId: string }, fn: (input: Discovery) => Promise<CallToolResult>) {
-  return async (input: Discovery): Promise<CallToolResult> => {
+function withHubLog<T extends object>(
+  ctx: { grantId: string; userId: string }, tool: HubOperation, fn: (input: T) => Promise<CallToolResult>,
+) {
+  return async (input: T): Promise<CallToolResult> => {
     const started = Date.now();
-    const result = await fn(input);
+    const traceId = randomUUID();
+    let result: CallToolResult;
+    let status: CallStatus;
+    try {
+      result = await fn(input);
+      status = result._meta?.['plugway/status'] === 'denied' ? 'denied' : result.isError ? 'tool_error' : 'ok';
+    } catch {
+      result = fail('Serviço temporariamente indisponível.');
+      status = 'upstream_error';
+    }
     const inText = JSON.stringify(input);
     const outText = resultText(result);
-    void prisma.callLog
-      .create({
-        data: {
-          grantId: ctx.grantId,
-          userId: ctx.userId,
-          mcp: input.mcp ?? '*',
-          tool: 'list_mcp_tools',
-          discovery: true,
-          status: result.isError ? 'tool_error' : 'ok',
-          durationMs: Date.now() - started,
-          requestBytes: Buffer.byteLength(inText),
-          responseBytes: Buffer.byteLength(outText),
-          inputTokens: countTokens(inText),
-          outputTokens: countTokens(outText),
-        },
-      })
-      .catch(() => undefined);
-    return result;
+    await prisma.callLog.create({
+      data: {
+        id: traceId, grantId: ctx.grantId, userId: ctx.userId,
+        mcp: tool === 'list_mcp_tools' ? (input as { mcp?: string }).mcp ?? '*' : 'plugway-skills',
+        tool, discovery: tool === 'list_mcp_tools' || tool === 'search_skills', status,
+        durationMs: Date.now() - started, requestBytes: Buffer.byteLength(inText), responseBytes: Buffer.byteLength(outText),
+        inputTokens: countTokens(inText), outputTokens: countTokens(outText),
+      },
+    }).catch(() => undefined);
+    return { ...result, _meta: { ...result._meta, 'plugway/trace_id': traceId } };
   };
 }
 
-export function buildHubServer(ctx: { grantId: string; userId: string; role?: 'user' | 'admin'; allowAdminTools?: boolean }) {
+export function buildHubServer(ctx: { grantId: string; userId: string; role?: 'user' | 'admin'; allowAdminTools?: boolean }, redis?: Pick<Redis, 'set'>) {
   const isAdmin = ctx.role === 'admin' && ctx.allowAdminTools === true;
   const server = new McpServer(
     { name: 'plugway', version: '0.1.0' },
@@ -259,7 +264,7 @@ export function buildHubServer(ctx: { grantId: string; userId: string; role?: 'u
       },
       annotations: { readOnlyHint: true },
     },
-    withDiscoveryLog(ctx, async ({ mcp, tool, query, limit }) => {
+    withHubLog(ctx, 'list_mcp_tools', async ({ mcp, tool, query, limit }) => {
       const entries = await scope(ctx.grantId, isAdmin);
       if (!entries.length) {
         return fail('Nenhum MCP liberado para esta credencial. Edite o escopo em Credenciais no Plugway.');
@@ -434,6 +439,94 @@ export function buildHubServer(ctx: { grantId: string; userId: string; role?: 'u
       }
     },
   );
+
+  server.registerTool('search_skills', {
+    description: 'Descobrir skills liberadas por nome, alias ou intenção. Retorna metadados para read_skill.',
+    inputSchema: {
+      query: z.string().trim().max(500).default('').describe('Nome exato ou intenção. Para busca por intenção, inclua termos em inglês quando os pacotes tiverem descrições em inglês.'),
+      limit: z.number().int().min(1).max(20).default(3),
+    },
+    annotations: { readOnlyHint: true },
+  }, withHubLog(ctx, 'search_skills', async ({ query, limit }) => {
+    const skills = await publishedSkills(ctx.userId, ctx);
+    const exact = (s: typeof skills[number]) => [s.slug, s.name, ...s.aliases].some((v) => norm(v) === norm(query));
+    const matching = skills.filter((s) => exact(s) || !s.explicitOnly);
+    const exactMatches = matching.filter(exact);
+    let results = exactMatches.length ? exactMatches : matching;
+    if (query && !exactMatches.length) {
+      const pool = matching.map((s): ScopeEntry => ({
+        id: s.id, name: s.packageName, slug: s.slug, transport: 'skill', status: 'ok',
+        description: '', allowedTools: null, allowedEndpoints: null,
+        tools: [{ name: s.name, description: s.description, inputSchema: { type: 'object' } }],
+      }));
+      const byId = new Map(matching.map((s) => [s.id, s]));
+      results = (await rankTools(pool, query, limit)).map(({ e }) => byId.get(e.id)!);
+    }
+    return json({ results: results.slice(0, limit).map((s) => ({
+      skillId: s.id, revisionId: s.revisionId, packageName: s.packageName, key: s.slug, name: s.name, description: s.description,
+    })) });
+  }));
+
+  const selection = { skillId: z.string().uuid(), revisionId: z.string().uuid() };
+  server.registerTool('read_skill', {
+    description: 'Ler a skill selecionada ou uma referência na mesma revisão. Dependências exigem acesso próprio.',
+    inputSchema: { ...selection, reference: z.string().min(1).max(1024).optional() },
+    annotations: { readOnlyHint: true },
+  }, withHubLog(ctx, 'read_skill', async ({ skillId, revisionId, reference }) => {
+    const found = await authorizedSkill(ctx, skillId, revisionId);
+    if (!found) return fail('Skill ou revisão indisponível para esta credencial.', 'denied');
+    const { skill, artifacts } = found;
+    if (reference !== undefined) {
+      if (!Object.hasOwn(skill.references, reference)) return fail('Referência indisponível nesta skill.');
+      return json({ skillId, revisionId, reference, content: skill.references[reference] });
+    }
+    return json({
+      skillId, revisionId, name: skill.name, packageName: found.packageName, body: skill.body,
+      references: Object.keys(skill.references),
+      dependencies: skill.dependencies.map((key) => ({ key, skillId: found.allowed.find((s) => s.key === key)?.id ?? null, revisionId })),
+      variants: artifacts.filter((a) => a.skillKeys.includes(skill.key)).map((a) => ({
+        client: a.client, platform: a.platform, filename: a.filename, sha256: a.sha256, requiresInstaller: a.requiresInstaller,
+      })),
+    });
+  }));
+
+  server.registerTool('prepare_skill_download', {
+    description: 'Obter acesso de leitura ao ZIP privado indicado por read_skill. O link dá cinco minutos para iniciar. A instalação é uma ação posterior no terminal do cliente.',
+    inputSchema: {
+      ...selection, client: z.enum(['codex', 'claude-code']).optional(), platform: z.string().regex(/^[a-z0-9_-]{1,40}$/).optional(),
+      arch: z.string().regex(/^[a-z0-9_-]{1,20}$/).optional(), sha256: z.string().regex(/^[a-f0-9]{64}$/).optional(),
+    },
+    // A emissão do link lê a distribuição autorizada. A execução local passa pelo terminal do cliente.
+    annotations: { readOnlyHint: true, destructiveHint: false, openWorldHint: false },
+  }, withHubLog(ctx, 'prepare_skill_download', async ({ skillId, revisionId, ...variant }) => {
+    if (!variant.sha256 && !(variant.client && variant.platform)) return fail('Informe client e platform, ou o sha256 da variante em read_skill.');
+    const found = await authorizedSkillArtifact(ctx, skillId, revisionId, variant);
+    if (!found) return fail('Distribuição indisponível para esta credencial.', 'denied');
+    if (found.missing.length) return fail('A distribuição compartilhada exige acesso às skills: ' + found.missing.join(', '), 'denied');
+    if (!redis) return fail('Serviço de download indisponível.');
+    const { artifact } = found;
+    const digest = artifact.sha256;
+    const ticket = randomToken(32);
+    const validity = 300;
+    const expiresAt = new Date(Date.now() + validity * 1000).toISOString();
+    await redis.set('skill:download:' + sha256(ticket), JSON.stringify({
+      grantId: ctx.grantId, userId: ctx.userId, skillId, revisionId, sha256: digest,
+    }), 'EX', validity);
+    const url = new URL('/api/skills/download/' + ticket, env.appUrl).href;
+    return json({
+      windowsPreparation: {
+        url: new URL('/skills/prepare-windows.ps1', env.appUrl).href,
+        sha256: 'f2c67bbe044d489bac44a835e0070355f089662b4431ae23ca3dd6e2ad5763f2',
+        arguments: { Url: url, Sha256: digest, SkillFolder: found.packageId, Revision: revisionId,
+          Variant: (variant.client ?? artifact.client) + '-' + (artifact.platform === 'any' ? 'win32-x64' : artifact.platform) },
+        usage: 'Salve o script em arquivo temporário, confira o SHA-256 com Get-FileHash e execute o arquivo com os argumentos fornecidos a partir da raiz do projeto. A saída contém o caminho da cópia verificada para os passos de instalação.',
+      },
+      url, expiresAt, size: artifact.size,
+      format: 'zip', filename: artifact.filename, sha256: digest, requiresInstaller: artifact.requiresInstaller,
+      preparation: 'Baixe no terminal do projeto e verifique tamanho e SHA-256 antes de extrair. Rejeite caminhos absolutos, travessia e links. Extraia em diretório temporário dentro do workspace, preservando caminhos e permissões. Valide os arquivos contra .plugway-manifest.json do ZIP verificado, inclusive arquivos extras, antes de publicar ou reutilizar a cópia. Identifique a cópia por revisão e hash. Mantenha planos e configurações fora dela. Execute o instalador somente a pedido do usuário e informe limitações locais.',
+      instructions: artifact.instructions,
+    });
+  }));
 
   return server;
 }

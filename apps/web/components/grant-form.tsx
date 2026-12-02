@@ -7,6 +7,9 @@ import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { ShieldAlert, ShieldCheck } from 'lucide-react';
 import { toast } from 'react-toastify';
+import { SkillPicker, type SkillOption } from '@/components/skill-picker';
+import { ErrorState } from '@/components/empty-state';
+import { useApi } from '@/lib/hooks';
 import { McpPicker } from '@/components/mcp-picker';
 import { PlatformConnect } from '@/components/platform-connect';
 import { Badge } from '@/components/ui/badge';
@@ -76,6 +79,8 @@ function TokenReveal({ token }: { token: string }) {
 /** Criação e edição de credencial em largura total (sem card), com expiração editável e Offcanvas de ferramentas. */
 export function GrantForm({ installations, grant }: { installations: InstallationSummary[]; grant: Grant | null }) {
   const router = useRouter();
+  const skills = useApi<SkillOption[]>('/grants/skills');
+  const [skillIds, setSkillIds] = useState<string[]>(grant?.skillIds ?? []);
   const me = useMe();
   const isAdmin = me.role === 'admin';
   const [name, setName] = useState(grant?.name ?? '');
@@ -120,6 +125,7 @@ export function GrantForm({ installations, grant }: { installations: Installatio
           name,
           expiresAt: exp.expiresAt,
           installations: payloadInstallations,
+          skillIds,
           ...(isAdmin ? { allowAdminTools } : {}),
         });
         toast.success('Credencial atualizada.');
@@ -129,6 +135,7 @@ export function GrantForm({ installations, grant }: { installations: Installatio
       const res = await api.post<{ token: string }>('/grants', {
         name,
         installations: payloadInstallations,
+        skillIds,
         expiresInDays: exp.expiresInDays ?? null,
         ...(isAdmin ? { allowAdminTools } : {}),
       });
@@ -211,6 +218,8 @@ export function GrantForm({ installations, grant }: { installations: Installatio
       )}
 
       <McpPicker items={installations} value={scope} onChange={setScope} />
+      {skills.error && <ErrorState message={skills.error} onRetry={() => void skills.reload()} />}
+      {skills.data && <SkillPicker items={skills.data} selected={skillIds} onChange={setSkillIds} />}
 
       <div className="flex items-center justify-end gap-2 border-t border-[var(--border)] pt-4">
         <Button type="button" variant="outline" asChild>

@@ -21,6 +21,16 @@ Traefik (TLS) ─▶ gateway :80 (Caddy)
 
 Um único `Dockerfile` na raiz; cada serviço do compose escolhe seu `target`.
 
+### Distribuições de skills
+
+A API usa o volume persistente `skill-artifacts` em `/var/lib/plugway/skills`. O usuário `node` da imagem precisa escrever nesse diretório. No deploy em um só host, conservar o volume ao atualizar a API. Se houver réplicas em outros hosts, todas precisam enxergar os mesmos arquivos. Para executar a API fora do Compose, `SKILL_ARTIFACT_DIR` aceita um diretório privado com permissão de escrita.
+
+Para backup consistente, primeiro conclua um snapshot consistente do Postgres, depois copie o volume privado. Os ZIPs endereçados por hash são gravados antes da transação que registra a revisão e permanecem imutáveis. Um backup do volume posterior ao snapshot inclui os arquivos referenciados por ele. Guarde o par e as permissões do diretório. Na restauração, com a API parada, restaure o banco e o volume desse par. Confira os hashes SHA-256 dos ZIPs contra os manifestos das revisões antes de voltar a servir downloads. A API retoma importações interrompidas ao vencer a concessão do worker. Os tickets no Redis expiram após cinco minutos e podem ser reemitidos via MCP.
+
+Trate o caminho dos pedidos a `/api/skills/download/*` como segredo nos logs do proxy externo e do balanceador. Mantenha o access log desativado nessa rota ou oculte o segmento do ticket antes da gravação. O armazenamento cresce com as revisões e arquivos compartilhados: monitore espaço do volume e inclua revisões antigas usadas em rollback nos backups.
+
+Uma transação interrompida após a gravação do ZIP, ou a exclusão de uma conta, pode deixar um arquivo sem referência. Para limpar órfãos, pare as réplicas da API, conclua o backup e compare os ZIPs do volume com os nomes em `manifest.artifacts[].filename` de **todas** as linhas de `SkillRevision`. Remova apenas arquivos ausentes desse conjunto. As pastas `import-<UUID>` podem ser limpas enquanto os workers estão parados. Os registros terminais de `SkillImportJob` ficam no banco e podem ser arquivados separadamente conforme a política de retenção da instalação.
+
 ## Checklist do primeiro deploy
 
 1. **DNS**: registro `A` (ou `CNAME`) de `plugway.lecabe.com.br` para o servidor do Coolify.
