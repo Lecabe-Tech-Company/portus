@@ -4,11 +4,15 @@ import { SSEClientTransport } from '@modelcontextprotocol/sdk/client/sse.js';
 import { UnauthorizedError } from '@modelcontextprotocol/sdk/client/auth.js';
 import { ToolListChangedNotificationSchema, type CallToolResult, type Tool } from '@modelcontextprotocol/sdk/types.js';
 import { prisma, type Installation, type Template } from './db';
-import { decrypt, decryptJson } from './crypto';
+import { decrypt, decryptJson, encryptJson } from './crypto';
 import { env } from './env';
 import { assertPublicUrl } from './net';
 import { buildHeaders, buildStdioSpec, type InstallationConfig, type StdioSpec } from './templates';
-import { InstallationOAuthProvider } from './upstream-oauth';
+import { discoverOAuthPin, InstallationOAuthProvider, type OAuthPin } from './upstream-oauth';
+import { NeedsAuthError, OAuthPinError, logUpstreamError, publicUpstreamErrorText } from './upstream-errors';
+import { upstreamFetch } from './upstream-fetch';
+
+export { NeedsAuthError } from './upstream-errors';
 import { builtinToolsFor, callBuiltinTool } from './rest';
 
 export const CALL_TIMEOUT_MS = 60_000;
@@ -22,12 +26,6 @@ export type CachedTool = Pick<Tool, 'name' | 'description' | 'inputSchema' | 'an
   instructions?: string;
 };
 export type LoadedInstallation = Installation & { template: Template | null };
-
-export class NeedsAuthError extends Error {
-  constructor(message = 'Autorização OAuth do MCP de destino necessária') {
-    super(message);
-  }
-}
 
 export async function loadInstallation(id: string): Promise<LoadedInstallation> {
   return prisma.installation.findUniqueOrThrow({ where: { id }, include: { template: true } });
@@ -74,12 +72,67 @@ export async function stopStdio(installationId: string) {
 export function oauthProviderFor(inst: LoadedInstallation) {
   const t = inst.template;
   const cfg = installationConfig(inst);
-  const client = cfg.oauthClient?.clientId
-    ? { clientId: cfg.oauthClient.clientId, clientSecret: cfg.oauthClient.clientSecret || null }
-    : t?.oauthClientId
-      ? { clientId: t.oauthClientId, clientSecret: t.oauthClientSecret ? decrypt(t.oauthClientSecret) : null }
+  const scope = cfg.oauthScopes || t?.oauthScopes || undefined;
+  if (cfg.oauthClient?.clientId) {
+    const client = { clientId: cfg.oauthClient.clientId, clientSecret: cfg.oauthClient.clientSecret || null };
+    // Pin do app do próprio usuário: guardado no config cifrado da instalação.
+    return new InstallationOAuthProvider(inst.id, inst.userId, client, scope, cfg.oauthClient.pin ?? null, async (pin) => {
+      const current = installationConfig(await loadInstallation(inst.id));
+      if (current.oauthClient?.clientId !== cfg.oauthClient!.clientId) return;
+      await prisma.installation.update({
+        where: { id: inst.id },
+        data: { config: encryptJson({ ...current, oauthClient: { ...current.oauthClient, pin } }) },
+      });
+    });
+  }
+  if (t?.oauthClientId) {
+    const client = { clientId: t.oauthClientId, clientSecret: t.oauthClientSecret ? decrypt(t.oauthClientSecret) : null };
+    const pin: OAuthPin | null = t.oauthTokenEndpoint
+      ? { issuer: t.oauthIssuer, authorizationEndpoint: t.oauthAuthorizationEndpoint, tokenEndpoint: t.oauthTokenEndpoint }
       : null;
-  return new InstallationOAuthProvider(inst.id, inst.userId, client, cfg.oauthScopes || t?.oauthScopes || undefined);
+    // Pin do app do template: só grava se ainda não houver (o admin redefine ao trocar o client).
+    return new InstallationOAuthProvider(inst.id, inst.userId, client, scope, pin, async (p) => {
+      await prisma.template.updateMany({
+        where: { id: t.id, oauthClientId: t.oauthClientId, oauthTokenEndpoint: null },
+        data: { oauthIssuer: p.issuer, oauthAuthorizationEndpoint: p.authorizationEndpoint, oauthTokenEndpoint: p.tokenEndpoint },
+      });
+    });
+  }
+  return new InstallationOAuthProvider(inst.id, inst.userId, null, scope);
+}
+
+/** fetch fixado por IP para o OAuth de uma instalação (descoberta, registro e token). */
+export function oauthFetchFor(inst: LoadedInstallation) {
+  return upstreamFetch({ origin: inst.url ? new URL(inst.url).origin : undefined });
+}
+
+/**
+ * Antes de mandar o usuário ao provedor com client estático: garante o pin (RN-OC-001).
+ * Sem pin gravado, descobre agora pelo transporte fixado e grava.
+ */
+export async function ensureOAuthPin(inst: LoadedInstallation, provider: InstallationOAuthProvider) {
+  if (!provider.usesStaticClient || provider.oauthPin || !inst.url) return;
+  await provider.setPin(await discoverOAuthPin(inst.url));
+}
+
+/** Templates com app OAuth e sem pin (legado): fixa pelo transporte fixado. Chamado na inicialização da API. */
+export async function backfillTemplateOAuthPins(log: (msg: string) => void = console.warn) {
+  const rows = await prisma.template.findMany({
+    where: { oauthClientId: { not: null }, oauthTokenEndpoint: null, url: { not: null } },
+    select: { id: true, slug: true, url: true, oauthClientId: true },
+  });
+  for (const t of rows) {
+    try {
+      const pin = await discoverOAuthPin(t.url!);
+      await prisma.template.updateMany({
+        where: { id: t.id, oauthClientId: t.oauthClientId, oauthTokenEndpoint: null },
+        data: { oauthIssuer: pin.issuer, oauthAuthorizationEndpoint: pin.authorizationEndpoint, oauthTokenEndpoint: pin.tokenEndpoint },
+      });
+      log(`[oauth] pin fixado para o template ${t.slug}: ${pin.issuer ?? pin.tokenEndpoint}`);
+    } catch (err) {
+      logUpstreamError(`pin do template ${t.slug}`, err);
+    }
+  }
 }
 
 async function connectRemote(inst: LoadedInstallation, onToolsChanged?: () => void): Promise<Client> {
@@ -88,10 +141,14 @@ async function connectRemote(inst: LoadedInstallation, onToolsChanged?: () => vo
   const headers = buildHeaders(inst.template?.configSchema, installationConfig(inst));
   const authProvider = inst.upstreamAuth === 'oauth' ? oauthProviderFor(inst) : undefined;
   const requestInit = { headers };
+  // RN-OC-002: IP fixado por requisição, redirect só na mesma origem e headers configurados só para a origem do MCP.
+  // Prazo dos headers acompanha o da chamada: servidor que responde em JSON só manda headers ao terminar a tool.
+  const pinned = upstreamFetch({ origin: url.origin, scopedHeaders: Object.keys(headers), headersTimeoutMs: CALL_TIMEOUT_MS + 15_000 });
   const transport =
     inst.transport === 'sse'
-      ? new SSEClientTransport(url, { requestInit, authProvider, eventSourceInit: { fetch: (u, i) => fetch(u, { ...i, headers: { ...(i?.headers as Record<string, string>), ...headers } }) } })
-      : new StreamableHTTPClientTransport(url, { requestInit, authProvider });
+      // O SDK já mescla requestInit.headers no GET do EventSource; reinjetar duplicava o valor ("K, K").
+      ? new SSEClientTransport(url, { requestInit, authProvider, fetch: pinned })
+      : new StreamableHTTPClientTransport(url, { requestInit, authProvider, fetch: pinned });
   const client = new Client(CLIENT_INFO);
   try {
     await client.connect(transport);
@@ -264,12 +321,15 @@ export async function refreshToolCache(installationId: string) {
     });
     return prisma.installation.update({ where: { id: installationId }, data: { status: 'ok', lastError: null } });
   } catch (err) {
-    const needsAuth = err instanceof NeedsAuthError || err instanceof UnauthorizedError;
+    const needsAuth = err instanceof NeedsAuthError || err instanceof UnauthorizedError || err instanceof OAuthPinError;
+    // RN-OC-003: lastError só com código e mensagem fixa; detalhe redigido no log técnico.
+    const cfg = installationConfig(inst);
+    logUpstreamError(`refresh ${installationId}`, err, [...Object.values(cfg.values ?? {}), ...(cfg.headers ?? []).map((h) => h.value)]);
     return prisma.installation.update({
       where: { id: installationId },
       data: {
         status: needsAuth ? 'needs_auth' : 'error',
-        lastError: (err instanceof Error ? err.message : String(err)).slice(0, 1000),
+        lastError: publicUpstreamErrorText(err),
       },
     });
   }

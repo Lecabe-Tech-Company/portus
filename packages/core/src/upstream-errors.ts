@@ -1,0 +1,98 @@
+import { UnauthorizedError } from '@modelcontextprotocol/sdk/client/auth.js';
+import { OAuthError } from '@modelcontextprotocol/sdk/server/auth/errors.js';
+import { NetworkPolicyError } from './net';
+
+/**
+ * Erros públicos de MCP remoto e OAuth upstream (RN-OC-003).
+ * O agente, o painel (`lastError`) e o `CallLog` recebem só código estável + mensagem fixa.
+ * O detalhe bruto vai para o log técnico, depois de `redactSecrets`.
+ */
+export type UpstreamErrorCode =
+  | 'NEEDS_AUTH'
+  | 'OAUTH_ISSUER_MISMATCH'
+  | 'OAUTH_ERROR'
+  | 'NETWORK_POLICY'
+  | 'UPSTREAM_TIMEOUT'
+  | 'UPSTREAM_UNAVAILABLE';
+
+export class NeedsAuthError extends Error {
+  constructor(message = 'Autorização OAuth do MCP de destino necessária') {
+    super(message);
+    this.name = 'NeedsAuthError';
+  }
+}
+
+/** Servidor de autorização descoberto difere do fixado para o client estático (RN-OC-001). */
+export class OAuthPinError extends Error {
+  readonly code = 'OAUTH_ISSUER_MISMATCH' as const;
+  constructor(message = 'Servidor de autorização diferente do configurado para este conector') {
+    super(message);
+    this.name = 'OAuthPinError';
+  }
+}
+
+const MESSAGES: Record<UpstreamErrorCode, string> = {
+  NEEDS_AUTH: 'O MCP de destino precisa de nova autorização.',
+  OAUTH_ISSUER_MISMATCH: 'O servidor de autorização anunciado pelo MCP difere do configurado para este conector. A conexão foi bloqueada por segurança; avise o administrador.',
+  OAUTH_ERROR: 'O provedor OAuth recusou a solicitação.',
+  NETWORK_POLICY: 'O destino foi bloqueado pela política de rede do Plugway.',
+  UPSTREAM_TIMEOUT: 'O MCP de destino não respondeu a tempo.',
+  UPSTREAM_UNAVAILABLE: 'O MCP de destino está indisponível ou respondeu com erro.',
+};
+
+/** Códigos de erro OAuth (RFC 6749 §5.2) que não carregam dado do usuário. */
+const OAUTH_CODES = new Set([
+  'invalid_request', 'invalid_client', 'invalid_grant', 'unauthorized_client', 'unsupported_grant_type',
+  'invalid_scope', 'access_denied', 'server_error', 'temporarily_unavailable', 'invalid_token',
+  'insufficient_scope', 'invalid_client_metadata', 'invalid_redirect_uri',
+]);
+
+export function upstreamErrorCode(err: unknown): UpstreamErrorCode {
+  if (err instanceof OAuthPinError) return 'OAUTH_ISSUER_MISMATCH';
+  if (err instanceof UnauthorizedError || err instanceof NeedsAuthError) return 'NEEDS_AUTH';
+  if (err instanceof NetworkPolicyError) return err.code === 'UPSTREAM_TIMEOUT' ? 'UPSTREAM_TIMEOUT' : 'NETWORK_POLICY';
+  if (err instanceof OAuthError) return 'OAUTH_ERROR';
+  if (err instanceof Error && (err.name === 'TimeoutError' || err.name === 'AbortError')) return 'UPSTREAM_TIMEOUT';
+  return 'UPSTREAM_UNAVAILABLE';
+}
+
+/** `invalid_grant` etc.: só o código RFC, nunca a descrição do provedor. */
+function oauthCode(err: unknown): string | undefined {
+  if (!(err instanceof OAuthError)) return undefined;
+  const code = (err as OAuthError & { errorCode?: string }).errorCode;
+  return code && OAUTH_CODES.has(code) ? code : undefined;
+}
+
+export function publicUpstreamError(err: unknown): { code: UpstreamErrorCode; message: string; oauthCode?: string } {
+  const code = upstreamErrorCode(err);
+  const rfc = oauthCode(err);
+  return { code, message: MESSAGES[code] + (rfc ? ` (${rfc})` : ''), ...(rfc ? { oauthCode: rfc } : {}) };
+}
+
+/** Texto gravado em `lastError` e no `CallLog`: código + mensagem fixa. */
+export function publicUpstreamErrorText(err: unknown): string {
+  const { code, message } = publicUpstreamError(err);
+  return `${code}: ${message}`;
+}
+
+const REDACTIONS: [RegExp, string][] = [
+  [/\b(bearer|basic)\s+[A-Za-z0-9._~+/=-]+/gi, '$1 [omitido]'],
+  [/\b(access_token|refresh_token|id_token|code_verifier|client_secret|code|token|assertion|client_assertion|password)(["']?\s*[:=]\s*["']?)[^\s"'&,}]+/gi, '$1$2[omitido]'],
+  [/\beyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]+/g, '[jwt omitido]'],
+];
+
+/** Remove credenciais conhecidas de um texto de log técnico. `extra`: valores secretos da instalação. */
+export function redactSecrets(text: string, extra: (string | null | undefined)[] = []): string {
+  let out = text;
+  for (const value of extra) {
+    if (value && value.length >= 4) out = out.split(value).join('[omitido]');
+  }
+  for (const [re, replacement] of REDACTIONS) out = out.replace(re, replacement);
+  return out.slice(0, 2000);
+}
+
+/** Linha de log técnico sem segredos, correlacionável por trace. */
+export function logUpstreamError(context: string, err: unknown, extra: (string | null | undefined)[] = [], traceId?: string) {
+  const raw = err instanceof Error ? `${err.name}: ${err.message}` : String(err);
+  console.warn(`[upstream] ${context}${traceId ? ` trace=${traceId}` : ''} code=${upstreamErrorCode(err)} ${redactSecrets(raw, extra)}`);
+}

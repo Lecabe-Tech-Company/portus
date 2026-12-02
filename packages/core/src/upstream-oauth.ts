@@ -1,6 +1,7 @@
 import { createHmac } from 'node:crypto';
-import type { OAuthClientProvider } from '@modelcontextprotocol/sdk/client/auth.js';
+import { discoverOAuthServerInfo, selectClientAuthMethod, type OAuthClientProvider } from '@modelcontextprotocol/sdk/client/auth.js';
 import type {
+  AuthorizationServerMetadata,
   OAuthClientInformationMixed,
   OAuthClientMetadata,
   OAuthTokens,
@@ -8,6 +9,8 @@ import type {
 import { prisma } from './db';
 import { decryptJson, encryptJson, randomToken, safeEqual } from './crypto';
 import { env } from './env';
+import { OAuthPinError } from './upstream-errors';
+import { upstreamFetch, type FetchLike } from './upstream-fetch';
 
 export const UPSTREAM_CALLBACK_PATH = '/api/oauth/upstream/callback';
 export const UPSTREAM_CLIENT_METADATA_PATH = '/api/oauth/upstream/client-metadata.json';
@@ -54,6 +57,50 @@ export function withProviderAuthorizationParams(url: URL): URL {
   return url;
 }
 
+/**
+ * Servidor de autorização fixado para um client estático (RN-OC-001).
+ * Com client estático (do template ou do próprio usuário), o secret, o code e o verifier
+ * só vão ao token endpoint fixado, e o usuário só é enviado ao authorization endpoint fixado.
+ */
+export type OAuthPin = {
+  issuer: string | null;
+  authorizationEndpoint: string | null;
+  tokenEndpoint: string;
+};
+
+function endpointKey(raw: string) {
+  const u = new URL(raw);
+  return u.origin + u.pathname.replace(/\/+$/, '');
+}
+
+export function sameEndpoint(a: string, b: string) {
+  try {
+    return endpointKey(a) === endpointKey(b);
+  } catch {
+    return false;
+  }
+}
+
+export function pinFromMetadata(authorizationServerUrl: string | URL, metadata: AuthorizationServerMetadata | undefined): OAuthPin {
+  return {
+    issuer: metadata?.issuer ?? null,
+    authorizationEndpoint: metadata?.authorization_endpoint ?? new URL('/authorize', authorizationServerUrl).href,
+    tokenEndpoint: metadata?.token_endpoint ?? new URL('/token', authorizationServerUrl).href,
+  };
+}
+
+/** Descobre o servidor de autorização do MCP pelo transporte fixado por IP (para gravar o pin). */
+export async function discoverOAuthPin(serverUrl: string, fetchFn: FetchLike = upstreamFetch({ headersTimeoutMs: 10_000 })): Promise<OAuthPin> {
+  const info = await discoverOAuthServerInfo(serverUrl, { fetchFn });
+  return pinFromMetadata(info.authorizationServerUrl, info.authorizationServerMetadata);
+}
+
+/** Confere o servidor de autorização descoberto contra o pin. Sem pin, não há o que conferir. */
+export function assertPin(pin: OAuthPin, tokenUrl: URL, metadata: AuthorizationServerMetadata | undefined) {
+  if (!sameEndpoint(tokenUrl.href, pin.tokenEndpoint)) throw new OAuthPinError();
+  if (pin.issuer && metadata?.issuer && metadata.issuer !== pin.issuer) throw new OAuthPinError();
+}
+
 function stateMac(payload: string) {
   return createHmac('sha256', `${env.encryptionKey}:upstream-state`).update(payload).digest('base64url');
 }
@@ -93,7 +140,25 @@ export class InstallationOAuthProvider implements OAuthClientProvider {
     /** Client fixo (já decifrado): da instalação ou do template. Sem ele, usa CIMD ou DCR. */
     private readonly staticClient?: { clientId: string; clientSecret?: string | null } | null,
     private readonly scope?: string,
+    /** Pin do servidor de autorização para o client estático; `savePin` grava o pin aprendido (legado sem pin). */
+    private pin: OAuthPin | null = null,
+    private readonly savePin?: (pin: OAuthPin) => Promise<void>,
   ) {}
+
+  /** O client é do template ou do usuário (tem secret compartilhado ou próprio): exige pin. */
+  get usesStaticClient() {
+    return Boolean(this.staticClient?.clientId);
+  }
+
+  get oauthPin() {
+    return this.pin;
+  }
+
+  /** Grava o pin (ex.: no início do fluxo, antes de enviar o usuário ao provedor). */
+  async setPin(pin: OAuthPin) {
+    this.pin = pin;
+    await this.savePin?.(pin);
+  }
 
   get redirectUrl() {
     return normalizedOrigin() + UPSTREAM_CALLBACK_PATH;
@@ -165,7 +230,49 @@ export class InstallationOAuthProvider implements OAuthClientProvider {
   }
 
   redirectToAuthorization(url: URL) {
+    // Não envia o usuário a um authorization endpoint diferente do fixado (RN-OC-001).
+    if (this.usesStaticClient && this.pin?.authorizationEndpoint && !sameEndpoint(url.href, this.pin.authorizationEndpoint)) {
+      throw new OAuthPinError();
+    }
     this.authorizationUrl = withProviderAuthorizationParams(url);
+  }
+
+  /**
+   * Chamado pelo SDK antes de cada requisição ao token endpoint (code e refresh).
+   * Confere o pin antes de colocar o secret na requisição; com divergência, nada é enviado.
+   */
+  // Propriedade (não método): o SDK repassa `provider.addClientAuthentication` sem o `this`.
+  addClientAuthentication = (headers: Headers, params: URLSearchParams, url: string | URL, metadata?: AuthorizationServerMetadata) =>
+    this.authenticateClient(headers, params, url, metadata);
+
+  private async authenticateClient(headers: Headers, params: URLSearchParams, url: string | URL, metadata?: AuthorizationServerMetadata) {
+    const tokenUrl = new URL(String(url));
+    if (this.usesStaticClient) {
+      if (this.pin) assertPin(this.pin, tokenUrl, metadata);
+      else {
+        // Legado sem pin: fixa no primeiro uso e registra.
+        const learned = pinFromMetadata(tokenUrl.origin, metadata);
+        learned.tokenEndpoint = tokenUrl.href;
+        console.warn(`[oauth] pin aprendido no primeiro uso para a instalação ${this.installationId}: ${learned.issuer ?? tokenUrl.origin}`);
+        await this.setPin(learned);
+      }
+    }
+    const info = await this.clientInformation();
+    if (!info) throw new Error('client OAuth ausente');
+    const method = selectClientAuthMethod(info, metadata?.token_endpoint_auth_methods_supported ?? []);
+    const secret = 'client_secret' in info ? info.client_secret : undefined;
+    if (method === 'client_secret_basic') {
+      if (!secret) throw new Error('client_secret_basic exige client_secret');
+      // Mesmo formato do SDK (sem form-encoding), para não mudar o comportamento com provedores existentes.
+      headers.set('Authorization', `Basic ${Buffer.from(`${info.client_id}:${secret}`).toString('base64')}`);
+    } else if (method === 'client_secret_post') {
+      params.set('client_id', info.client_id);
+      if (secret) params.set('client_secret', secret);
+    } else if (method === 'none') {
+      params.set('client_id', info.client_id);
+    } else {
+      throw new Error(`método de autenticação de client não suportado: ${method}`);
+    }
   }
 
   async saveCodeVerifier(verifier: string) {
@@ -192,9 +299,9 @@ export class InstallationOAuthProvider implements OAuthClientProvider {
   }
 
   async invalidateCredentials(scope: 'all' | 'client' | 'tokens' | 'verifier' | 'discovery') {
-    if (scope === 'all') await this.save({ tokens: null, clientRegistration: null, codeVerifier: null });
+    if (scope === 'all') await this.save({ tokens: null, clientRegistration: null, codeVerifier: null, expiresAt: null });
     else if (scope === 'client') await this.save({ clientRegistration: null });
-    else if (scope === 'tokens') await this.save({ tokens: null });
+    else if (scope === 'tokens') await this.save({ tokens: null, expiresAt: null });
     else if (scope === 'verifier') await this.save({ codeVerifier: null });
   }
 }

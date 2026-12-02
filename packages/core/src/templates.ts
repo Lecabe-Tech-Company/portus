@@ -72,7 +72,12 @@ export interface InstallationConfig {
   /** Headers livres (instalação remota sem template). */
   headers?: { name: string; value: string }[];
   /** Client OAuth próprio do usuário (provedores sem DCR, ex.: GitHub, Google). */
-  oauthClient?: { clientId: string; clientSecret?: string };
+  oauthClient?: {
+    clientId: string;
+    clientSecret?: string;
+    /** Servidor de autorização fixado para este client (RN-OC-001). Some quando o client muda. */
+    pin?: { issuer: string | null; authorizationEndpoint: string | null; tokenEndpoint: string };
+  };
   /** Escopos pedidos ao provedor (separados por espaço). */
   oauthScopes?: string;
   /** IDs de endpoints REST liberados nesta instalação builtin (vazio/omitido = todos os ativos). */

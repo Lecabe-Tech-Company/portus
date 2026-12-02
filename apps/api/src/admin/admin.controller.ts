@@ -1,6 +1,6 @@
 import { BadRequestException, Body, Controller, Delete, Get, HttpCode, NotFoundException, Param, ParseUUIDPipe, Patch, Post, Query } from '@nestjs/common';
 import { z } from 'zod';
-import { connectorLogoSchema, encrypt, prisma, remotePool, stopStdio, type TemplateStatus, type User } from '@plugway/core';
+import { connectorLogoSchema, discoverOAuthPin, encrypt, logUpstreamError, prisma, publicUpstreamError, remotePool, stopStdio, type TemplateStatus, type User } from '@plugway/core';
 import { AdminOnly, CurrentUser } from '../common/session';
 import { ZodPipe } from '../common/zod';
 import { publicTemplate, templateSelect } from '../catalog/catalog.controller';
@@ -57,9 +57,25 @@ export class AdminController {
   /** SPEC §9.2: client OAuth estático para provedores sem DCR. */
   @Patch('templates/:id/oauth-client')
   async oauthClient(@Param('id', ParseUUIDPipe) id: string, @Body(new ZodPipe(oauthClientSchema)) body: z.infer<typeof oauthClientSchema>) {
+    const current = await prisma.template.findUnique({ where: { id }, select: { url: true, oauthClientId: true, oauthTokenEndpoint: true } });
+    if (!current) throw new NotFoundException('Template não encontrado');
+    // RN-OC-001: o client estático só vale com o servidor de autorização fixado. Trocar o client refaz o pin.
+    let pin: { oauthIssuer: string | null; oauthAuthorizationEndpoint: string | null; oauthTokenEndpoint: string | null } | undefined;
+    if (body.clientId === null) pin = { oauthIssuer: null, oauthAuthorizationEndpoint: null, oauthTokenEndpoint: null };
+    else if (body.clientId !== current.oauthClientId || !current.oauthTokenEndpoint) {
+      if (!current.url) throw new BadRequestException('Template sem URL não usa OAuth');
+      try {
+        const found = await discoverOAuthPin(current.url);
+        pin = { oauthIssuer: found.issuer, oauthAuthorizationEndpoint: found.authorizationEndpoint, oauthTokenEndpoint: found.tokenEndpoint };
+      } catch (err) {
+        logUpstreamError(`pin do template ${id}`, err);
+        throw new BadRequestException({ message: `Não foi possível descobrir o servidor de autorização do conector (${publicUpstreamError(err).code}). O app OAuth não foi salvo.` });
+      }
+    }
     const updated = await prisma.template.update({
       where: { id },
       data: {
+        ...(pin ?? {}),
         oauthClientId: body.clientId,
         ...(body.scopes !== undefined ? { oauthScopes: body.scopes || null } : {}),
         ...(body.clientId === null ? { oauthClientSecret: null } : body.clientSecret ? { oauthClientSecret: encrypt(body.clientSecret) } : {}),

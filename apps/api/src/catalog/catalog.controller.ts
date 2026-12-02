@@ -5,6 +5,7 @@ import {
   assertPublicUrl,
   configSchemaSchema,
   connectorLogoSchema,
+  backfillTemplateOAuthPins,
   ensureBuiltinTemplates,
   isBarePackageRef,
   prisma,
@@ -81,6 +82,8 @@ export class CatalogController implements OnModuleInit {
 
   async onModuleInit() {
     await ensureBuiltinTemplates().catch((err) => this.log.warn(`builtin templates seed: ${err}`));
+    // RN-OC-001: templates legados com app OAuth e sem servidor de autorização fixado.
+    void backfillTemplateOAuthPins((msg) => this.log.log(msg)).catch((err) => this.log.warn(`oauth pin backfill: ${err}`));
   }
 
   /** Catálogo: aprovados públicos + privados do usuário, só a versão mais nova de cada linha. */

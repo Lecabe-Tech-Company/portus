@@ -142,6 +142,10 @@ model Template {
   oauthClientSecret String?
   /// Escopos OAuth pedidos ao provedor (separados por espaço).
   oauthScopes       String?
+  /// Servidor de autorização fixado para o app OAuth do template (RN-OC-001).
+  oauthIssuer                String?
+  oauthAuthorizationEndpoint String?
+  oauthTokenEndpoint         String?
   visibility        Visibility     @default(public)
   status            TemplateStatus @default(pending)
   reviewedById      String?

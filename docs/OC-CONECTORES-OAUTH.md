@@ -1,6 +1,6 @@
 # OC — Conectores OAuth: conexão, documentação e segurança
 
-> Proposta SDD. Estado: **aguardando aprovação do dono**. Nada aqui altera comportamento até a aprovação (RN-EVO-001).
+> Proposta SDD aprovada com o merge do PR #51. **OC-01 implementada** (aguardando aceite após deploy). Demais etapas pendentes.
 > Fonte normativa: [SPEC.md](../SPEC.md) §9.2 e §16. Análise de segurança: [SEGURANCA-OAUTH-PREVIA](SEGURANCA-OAUTH-PREVIA.md).
 > Origem: sessão de grilling de 2026-12-02 (decisões Q1–Q17 no §6).
 
@@ -142,3 +142,13 @@ A coluna "Precisa app?" ainda não foi verificada na rede: este ambiente não al
 
 - SPEC §9.2 diz que o `state` expira em 10 min; o código usa 15 min (`STATE_TTL_MS`). Corrigir a SPEC ou o código em OC-01, com decisão do dono.
 - SPEC §9.2 coloca "app do template" antes de DCR na sequência descritiva (itens 1–3) e a ordem por instalação (ADR-17) inclui CIMD, que não aparece na lista. Consolidar na atualização de §9.2 em OC-01.
+
+## 9. OC-01 — notas de implementação, deploy e rollback
+
+- **Código:** `packages/core/src/upstream-fetch.ts` (transporte fixado), `upstream-errors.ts` (erros públicos e redação), `upstream-oauth.ts` (pin e autenticação do client), `upstream.ts` (transportes, pin por origem do client, backfill), API (`installations.service.ts`, `admin.controller.ts`, `catalog.controller.ts`) e hub (`hub.ts`).
+- **Migration:** `20261202020000_template_oauth_pin` (três colunas nulas em `Template`, aditiva).
+- **Pin legado (decisão de implementação):** templates com app e sem pin são fixados na inicialização da API, pela descoberta atual, e a linha "pin fixado" vai para o log. Instalações com app do próprio usuário e sem pin aprendem o pin no primeiro refresh. Falhar fechado desconectaria todos os usuários atuais no deploy; aprender no primeiro uso mantém o serviço e protege dali em diante.
+- **Depois do deploy:** conferir no log da API as linhas `[oauth] pin fixado para o template …` e confirmar que o issuer de cada template é o esperado. Se algum estiver errado, remover e cadastrar de novo o app no admin (o pin é refeito).
+- **Salvar app OAuth no admin agora exige descoberta:** se o MCP não responder aos metadados, o app não é salvo e a mensagem traz o código do erro.
+- **Rollback:** a migration é aditiva, e o código anterior ignora as colunas novas. Reverter o deploy não exige reverter o banco.
+- **Pendente:** decidir a expiração do `state` (SPEC §9.2 diz 10 min; o código usa 15 min).

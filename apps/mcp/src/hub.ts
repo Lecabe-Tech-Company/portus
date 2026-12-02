@@ -8,7 +8,9 @@ import {
   CALL_TIMEOUT_MS,
   authorizedSkill, authorizedSkillArtifact, publishedSkills, randomToken, sha256,
   listSkillFiles, getSkillFile, getSkillFileMetadata, SkillFileError, type SkillArtifact, type SkillAccess,
-  NeedsAuthError,
+  logUpstreamError,
+  publicUpstreamError,
+  publicUpstreamErrorText,
   builtinToolsFor,
   callUpstreamTool,
   countTokens,
@@ -479,16 +481,18 @@ export function buildHubServer(ctx: { grantId: string; userId: string; role?: 'u
           await log('upstream_error', 0, 'UPSTREAM_ERROR');
           return failT('Falha na execução REST (UPSTREAM_ERROR).');
         }
-        const msg = err instanceof Error ? err.message : String(err);
-        if (err instanceof NeedsAuthError) {
-          await prisma.installation.update({ where: { id: entry.id }, data: { status: 'needs_auth', lastError: msg } }).catch(() => undefined);
-          await log('upstream_error', 0, 'needs_auth');
-          return failT(`MCP "${mcp}" precisa de nova autorização. Conecte em ${env.appUrl}/installations/${entry.id}`);
+        // RN-OC-003: agente, painel e CallLog recebem só código e mensagem fixa; o detalhe vai redigido para o log técnico.
+        const pub = publicUpstreamError(err);
+        logUpstreamError(`call ${entry.slug}/${tool}`, err, [], traceId);
+        if (pub.code === 'NEEDS_AUTH' || pub.code === 'OAUTH_ISSUER_MISMATCH') {
+          await prisma.installation.update({ where: { id: entry.id }, data: { status: 'needs_auth', lastError: publicUpstreamErrorText(err) } }).catch(() => undefined);
+          await log('upstream_error', 0, pub.code);
+          return failT(`MCP "${mcp}" precisa de nova autorização (${pub.code}). Conecte em ${env.appUrl}/installations/${entry.id}`);
         }
-        await log('upstream_error', 0, msg);
+        await log(pub.code === 'UPSTREAM_TIMEOUT' ? 'timeout' : 'upstream_error', 0, pub.code);
         // Falha de conexão: atualiza o status para o painel refletir.
         void refreshToolCache(entry.id).catch(() => undefined);
-        return failT(`Erro ao chamar "${mcp}/${tool}": ${msg}`);
+        return failT(`Erro ao chamar "${mcp}/${tool}" (${pub.code}): ${pub.message}`);
       }
     },
   );
