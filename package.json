@@ -11,7 +11,7 @@
     "typecheck": "npm run typecheck --workspaces --if-present",
     "local:up": "docker compose -f docker-compose.yml -f docker-compose.local.yml up --build -d",
     "local:down": "docker compose -f docker-compose.yml -f docker-compose.local.yml down",
-    "test": "node --test --test-concurrency=1 --test-timeout=30000 tests/baseline.test.cjs tests/migrations.test.cjs tests/egress.test.cjs tests/rest-bounds.test.cjs tests/stored-values-schema.test.cjs tests/stored-values-core.test.cjs tests/openapi-import.test.cjs tests/rest-service-auth.test.cjs tests/connector-logo.test.cjs tests/mcp-admin-tools.test.cjs tests/upstream-oauth-cimd.test.cjs tests/oauth-registration-probe.test.cjs tests/skill*.test.cjs"
+    "test": "node --test --test-concurrency=1 --test-timeout=30000 tests/baseline.test.cjs tests/migrations.test.cjs tests/egress.test.cjs tests/rest-bounds.test.cjs tests/stored-values-schema.test.cjs tests/stored-values-core.test.cjs tests/openapi-import.test.cjs tests/rest-service-auth.test.cjs tests/connector-logo.test.cjs tests/mcp-admin-tools.test.cjs tests/upstream-oauth-cimd.test.cjs tests/oauth-registration-probe.test.cjs tests/oc01-upstream-security.test.cjs tests/skill*.test.cjs"
   },
   "engines": {
     "node": ">=24"

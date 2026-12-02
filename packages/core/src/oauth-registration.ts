@@ -1,6 +1,6 @@
 import { discoverOAuthServerInfo } from '@modelcontextprotocol/sdk/client/auth.js';
 import type { FetchLike } from '@modelcontextprotocol/sdk/shared/transport.js';
-import { assertPublicUrl } from './net';
+import { upstreamFetch } from './upstream-fetch';
 import { upstreamClientMetadataUrl } from './upstream-oauth';
 
 /**
@@ -138,11 +138,9 @@ export function oauthProviderGuide(...urls: (string | null | undefined)[]): OAut
   return null;
 }
 
-/** fetch com política de rede pública (SSRF) e timeout curto para a descoberta. */
-const publicFetch: FetchLike = async (input, init) => {
-  await assertPublicUrl(String(input));
-  return fetch(input, { ...init, signal: AbortSignal.timeout(6_000) });
-};
+/** fetch fixado por IP (RN-OC-002) com prazo curto para a descoberta. */
+const publicFetch: FetchLike = (input, init) =>
+  upstreamFetch({ headersTimeoutMs: 6_000 })(input instanceof URL ? input : String(input), { ...init, signal: AbortSignal.timeout(6_000) });
 
 const cache = new Map<string, { at: number; value: OAuthRegistrationProbe }>();
 const OK_TTL_MS = 10 * 60_000;

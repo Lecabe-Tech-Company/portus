@@ -33,6 +33,7 @@ Correção: quando houver client estático (template ou instalação), fixar `is
 
 - **DNS rebinding (SSRF):** o host resolve para IP público na validação e para IP interno na conexão.
 - **Vazamento de headers estáticos em redirect:** o `fetch` remove `Authorization` em redirect cross-origin, mas **encaminha headers customizados** (ex.: `X-API-Key` definido em `configSchema` com `target: header`).
+  - *Correção da análise (OC-01):* o SDK 1.32.2 já segue redirect só dentro da origem (`redirectPolicy: 'same-origin'`), então este item estava mitigado. Em compensação, o SDK mescla `requestInit.headers` também nas chamadas OAuth (descoberta, registro e token), que vão a **outro host**: os headers configurados na instalação iam para o authorization server. OC-01 corrige isso (headers só para a origem do MCP).
 - **Metadados OAuth com endpoints internos:** `token_endpoint`/`registration_endpoint` apontando para `169.254.169.254` ou rede interna → requisição a partir do container da API/MCP.
 
 A SPEC (E1-01, "Limites") já registra que o pinning e os redirects do SDK HTTP/SSE/OAuth não estão garantidos. Correção: reutilizar `pinnedHttpRequest`/`assertRedirectOrigin` (`packages/core/src/pinned-http.ts`) em um `fetch` próprio passado aos transportes (`fetch`) e a `auth({ fetchFn })`. Redirect só na mesma origem, deadline e limite de corpo.
@@ -77,3 +78,8 @@ Correção: mensagem pública com código estável e texto fixo. Detalhe só no 
 ## 4. Fora do escopo desta análise
 
 Runner stdio/nsjail, sessão web e CSRF do painel, Caddy/CSP atual, banco e backups no Coolify e o OAuth AS do hub em profundidade (apenas verificado por amostragem).
+
+## 5. Achados durante a implementação de OC-01
+
+- **SDK chama `addClientAuthentication` sem `this`:** o SDK repassa `provider.addClientAuthentication` solto. Como método de classe, quebraria toda troca de token com client estático. Implementado como propriedade ligada à instância, com teste do caminho feliz.
+- **Header duplicado no SSE (bug que já existia):** o código antigo reinjetava os headers da instalação no `fetch` do EventSource, mas o SDK já os incluía. O GET inicial do SSE enviava `X-API-Key: K, K`, o que quebraria a autenticação por header em conectores SSE. Corrigido; o teste de integração cobre.

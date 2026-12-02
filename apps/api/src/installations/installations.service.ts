@@ -9,8 +9,14 @@ import {
   installationConfig,
   loadInstallation,
   maskConfig,
+  OAuthPinError,
+  ensureOAuthPin,
+  logUpstreamError,
+  oauthFetchFor,
   oauthProviderFor,
   oauthProviderGuide,
+  publicUpstreamError,
+  publicUpstreamErrorText,
   prisma,
   probeOAuthRegistration,
   refreshToolCache,
@@ -488,17 +494,21 @@ export class InstallationsService {
     }
     const provider = oauthProviderFor(inst);
     try {
-      const result = await auth(provider, { serverUrl: inst.url! });
+      // RN-OC-001: com client estático, fixa o servidor de autorização antes de enviar o usuário ao provedor.
+      await ensureOAuthPin(inst, provider);
+      const result = await auth(provider, { serverUrl: inst.url!, fetchFn: oauthFetchFor(inst) });
       if (result === 'AUTHORIZED') {
         await refreshToolCache(id);
         return { authorized: true };
       }
     } catch (err) {
       const msg = err instanceof Error ? err.message : String(err);
+      logUpstreamError(`startOAuth ${id}`, err);
+      if (err instanceof OAuthPinError) await this.markOAuthFailure(id, err);
       if (!hasClient && /regist/i.test(msg)) {
         throw oauthClientRequired(await probeOAuthRegistration(inst.url!, { noCache: true }));
       }
-      throw new BadRequestException({ message: oauthErrorMessage(err) });
+      throw new BadRequestException({ message: oauthErrorMessage(err), code: publicUpstreamError(err).code });
     }
     return { authorizationUrl: provider.authorizationUrl?.toString() };
   }
@@ -512,12 +522,26 @@ export class InstallationsService {
     if (inst.userId !== parsed.userId) throw new BadRequestException('Instalação inválida');
     const provider = oauthProviderFor(inst);
     await provider.assertNonce(parsed.nonce);
-    await auth(provider, { serverUrl: inst.url!, authorizationCode: code });
-    // O verifier é de uso único.
-    await prisma.upstreamOAuthToken.update({ where: { installationId: inst.id }, data: { codeVerifier: null } });
+    try {
+      await auth(provider, { serverUrl: inst.url!, authorizationCode: code, fetchFn: oauthFetchFor(inst) });
+    } catch (err) {
+      logUpstreamError(`finishOAuth ${inst.id}`, err);
+      await this.markOAuthFailure(inst.id, err);
+      throw new BadRequestException({ message: oauthErrorMessage(err), code: publicUpstreamError(err).code });
+    } finally {
+      // O verifier é de uso único, inclusive quando a troca do code falha.
+      await prisma.upstreamOAuthToken.updateMany({ where: { installationId: inst.id }, data: { codeVerifier: null } });
+    }
     await remotePool.drop(inst.id);
     await refreshToolCache(inst.id);
     return inst.id;
+  }
+
+  /** Falha OAuth: status needs_auth com erro sanitizado (RN-OC-003). */
+  private async markOAuthFailure(id: string, err: unknown) {
+    await prisma.installation
+      .update({ where: { id }, data: { status: 'needs_auth', lastError: publicUpstreamErrorText(err) } })
+      .catch(() => undefined);
   }
 
   async disconnectOAuth(user: User, id: string) {
@@ -564,7 +588,8 @@ export function oauthErrorMessage(err: unknown) {
     }
     return 'Este provedor não aceita registro automático de cliente (nem CIMD nem DCR). Crie um app OAuth no provedor usando a URL de callback do Plugway e informe o Client ID (e Secret, se houver) em "Usar meu app OAuth".';
   }
-  return `Falha ao iniciar OAuth: ${msg}`;
+  // RN-OC-003: nunca devolve a mensagem bruta do provedor ou do SDK.
+  return `Falha no OAuth: ${publicUpstreamError(err).message}`;
 }
 
 function prefix(errors: Record<string, string>) {

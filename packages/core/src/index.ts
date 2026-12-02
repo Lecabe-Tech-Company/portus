@@ -5,6 +5,8 @@ export * from './net';
 export * from './templates';
 export * from './upstream';
 export * from './upstream-oauth';
+export * from './upstream-fetch';
+export * from './upstream-errors';
 export * from './oauth-registration';
 export * from './oauth-as';
 export * from './tokens';
