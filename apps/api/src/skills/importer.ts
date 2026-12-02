@@ -2,7 +2,7 @@ import { posix } from 'node:path';
 import { parse } from 'yaml';
 import type { SkillArtifact, SkillEntry } from '@plugway/core';
 import { checkPath, digest, readTar, saveBundle, SkillImportError, type Files, type SourceFile } from './importer-archive';
-import { fetchBytes, githubRevision, npmBytes, npmPackage, parseSource } from './importer-source';
+import { fetchBytes, githubRevision, npmBytes, npmPackage, parseSource, sourceKeyOf } from './importer-source';
 export { SkillImportError };
 
 export interface ImportedSkillPackage {
@@ -89,7 +89,14 @@ async function skillsArchive(files: Files, directory: string, deadline: AbortSig
   const allRoots = new Set([...files.keys()].filter(p => posix.basename(p) === 'SKILL.md').map(p => p.slice(0, -8)));
   const roots = [...allRoots].filter(root => !declared || declared.some(path =>
     path.endsWith('SKILL.md') ? root + 'SKILL.md' === path : root.startsWith(path)));
-  if (!roots.length || roots.length > 256) throw new SkillImportError('O repositório deve conter entre 1 e 256 skills.');
+  if (!roots.length) {
+    throw new SkillImportError(declared && allRoots.size
+      ? 'O .claude-plugin/plugin.json declara caminhos de skills que não contêm nenhum SKILL.md.'
+      : 'Nenhuma skill encontrada: o repositório (ou a pasta) precisa ter ao menos um arquivo SKILL.md.');
+  }
+  if (roots.length > 256) {
+    throw new SkillImportError(`O repositório tem ${roots.length} skills e o limite por importação é 256. Importe uma pasta por vez, ex.: https://github.com/dono/repo/tree/main/<pasta>.`);
+  }
   const folders = new Map(roots.map(root => [root, new Map<string, SourceFile>()]));
   const licenses: Files = new Map();
   for (const [path, f] of files) {
@@ -241,19 +248,23 @@ async function impeccablePackage(repo: string, version: string, directory: strin
 
 export async function buildSkillImport(source: string, artifactDirectory: string, previousSkills: PreviousSkill[] = []): Promise<ImportedSkillPackage> {
   const input = parseSource(source);
-  const sourceKey = 'github:' + input.repo;
+  const sourceKey = sourceKeyOf(input);
   const deadline = AbortSignal.timeout(8 * 60 * 1000);
   const installer = input.installer ? await npmPackage('skills',input.installer,deadline) : undefined;
   let pkg: Omit<ImportedSkillPackage,'sourceKey'>;
   if (input.repo === 'open-gsd/gsd-core') pkg = await gsdPackage(input.npmVersion ?? 'latest',artifactDirectory,deadline);
   else if (input.repo === 'pbakaus/impeccable') pkg = await impeccablePackage(input.repo,input.npmVersion ?? 'latest',artifactDirectory,deadline);
   else {
-    const commit = await githubRevision(input.repo,'HEAD',deadline);
-    const files = await getRepo(input.repo,commit,deadline,input.repo === 'mattpocock/skills'
-      ? p => p.startsWith('skills/') || sameLicense.test(p) || p === '.claude-plugin/plugin.json'
-      : undefined);
+    const commit = await githubRevision(input.repo,input.ref ?? 'HEAD',deadline);
+    // Pasta: só ela e a licença da raiz; o manifesto do plugin vale para o repositório inteiro e fica de fora.
+    const files = await getRepo(input.repo,commit,deadline,input.path
+      ? p => p.startsWith(input.path + '/') || sameLicense.test(p)
+      : input.repo === 'mattpocock/skills'
+        ? p => p.startsWith('skills/') || sameLicense.test(p) || p === '.claude-plugin/plugin.json'
+        : undefined);
     const {skills, artifacts, fingerprint} = await skillsArchive(files,artifactDirectory,deadline,previousSkills,commit);
-    pkg = {name:input.repo,revision:commit+'-'+fingerprint,provenance:{commit},skills,artifacts};
+    pkg = {name:input.path ? input.repo + '/' + input.path : input.repo,revision:commit+'-'+fingerprint,
+      provenance:{commit,...(input.path && {path:input.path})},skills,artifacts};
   }
   if (installer) {
     pkg.provenance.installer = 'skills@' + installer.version;

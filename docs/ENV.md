@@ -103,3 +103,10 @@ Legenda:
 | `MAIL_FROM` | não | configurada |
 | `RUNNER_MEM_LIMIT` | não | padrão (`4g`) |
 | `RUNNER_CPUS` | não | padrão (`2`) |
+
+## PLUGWAY_OAUTH_<PROVEDOR>_CLIENT_ID / _CLIENT_SECRET
+
+- **Opcionais** · Serviços: `api`, `mcp`
+- Apps OAuth dos conectores oficiais (OC-03). Provedores atuais: `GOOGLE`, `GITHUB` e `SLACK`. Sem o par completo, os conectores daquele provedor ficam ocultos no catálogo.
+- Passo a passo de como criar cada app e obter os valores: [OAUTH-APPS-COOLIFY](OAUTH-APPS-COOLIFY.md).
+- Nunca são gravadas no banco. Para trocar, siga a seção 6 do guia.

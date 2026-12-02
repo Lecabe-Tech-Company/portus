@@ -54,6 +54,8 @@ RUN install -d -m 0700 -o node -g node /var/lib/plugway/skills
 FROM node-runtime AS api
 COPY --from=build /repo/apps/api/package.json apps/api/
 COPY --from=build /repo/apps/api/dist apps/api/dist
+# OC-00/Q31: relatório somente leitura dos modos OAuth (node scripts/oauth-probe-report.mjs).
+COPY --from=build /repo/scripts/oauth-probe-report.mjs apps/api/scripts/oauth-probe-report.mjs
 WORKDIR /repo/apps/api
 USER node
 EXPOSE 3001

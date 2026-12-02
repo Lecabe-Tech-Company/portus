@@ -312,6 +312,8 @@ export interface Template {
   author: { id: string; name: string; email?: string } | null;
   installCount: number;
   hasStaticOAuthClient: boolean;
+  /** OC-03: conector oficial definido no código (somente leitura). */
+  official: boolean;
   /** OC-02: guias em markdown e vídeo (URL de embed normalizada). */
   setupGuide: string | null;
   usageGuide: string | null;
@@ -373,7 +375,7 @@ export interface InstallationSummary {
 }
 
 export interface InstallationDetail extends Omit<InstallationSummary, 'template' | 'tools'> {
-  template: Pick<Template, 'id' | 'name' | 'slug' | 'logoUrl' | 'transport' | 'runtime' | 'packageRef' | 'configSchema' | 'upstreamAuth' | 'setupGuide' | 'usageGuide' | 'videoUrl'> | null;
+  template: Pick<Template, 'id' | 'name' | 'slug' | 'logoUrl' | 'transport' | 'runtime' | 'packageRef' | 'configSchema' | 'upstreamAuth' | 'setupGuide' | 'usageGuide' | 'videoUrl' | 'official'> | null;
   config: { values: Record<string, string | null>; secretKeysSet: string[]; headers: { name: string; valueSet: boolean }[] };
   endpointIds?: string[];
   oauth: {
@@ -388,7 +390,7 @@ export interface InstallationDetail extends Omit<InstallationSummary, 'template'
     expiresAt: string | null;
   } | null;
   tools: Tool[];
-  newerVersion: { id: string; packageRef: string | null; url: string | null; createdAt: string } | null;
+  newerVersion: { id: string; packageRef: string | null; url: string | null; createdAt: string; official?: boolean } | null;
 }
 
 export interface OAuthProviderGuide {

@@ -231,3 +231,54 @@ test('generic revision identifies the selected catalog and archive bytes indepen
   assert.notEqual(both,await build([a,b,['a/script.py','print(1)']]));
   assert.notEqual(both,await build([a,b],[{key:'one',sourcePath:'old/SKILL.md',commit:sha}]));
 });
+
+test('URL de pasta do GitHub importa só a pasta, com identidade própria', async t => {
+  const { sourceKeyOf } = require('../apps/api/dist/skills/importer-source');
+  const parsed = parseSource('https://github.com/Org/Big-Skills/tree/main/skills/devops/');
+  assert.deepEqual(parsed, { repo: 'org/big-skills', ref: 'main', path: 'skills/devops' });
+  assert.equal(sourceKeyOf(parsed), 'github:org/big-skills#skills/devops');
+  assert.equal(sourceKeyOf(parseSource('https://github.com/org/big-skills')), 'github:org/big-skills');
+  for (const bad of ['https://github.com/o/r/tree/main/../x', 'https://github.com/o/r/tree/main/a/./b', 'https://github.com/o/r/tree/ma%2Fin/x', 'https://github.com/o/r/blob/main/x']) {
+    assert.throws(() => parseSource(bad), bad);
+  }
+
+  const dir = await mkdtemp(join(tmpdir(), 'plugway-import-path-'));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  const sha = 'b'.repeat(40);
+  const md = (name) => `---\nname: ${name}\ndescription: ${name}\n---\nRun.`;
+  const archive = await tgz([
+    ['LICENSE', 'license'],
+    ['.claude-plugin/plugin.json', JSON.stringify({ skills: ['./other/'] })],
+    ['skills/devops/deploy/SKILL.md', md('deploy')],
+    ['skills/devops/rollback/SKILL.md', md('rollback')],
+    ['skills/design/figma/SKILL.md', md('figma')],
+  ]);
+  const refs = [];
+  t.mock.method(http, 'pinnedHttpRequest', async (url) => {
+    if (url.hostname === 'api.github.com') { refs.push(url.pathname); return Response.json({ sha }); }
+    return new Response(archive);
+  });
+  const result = await buildSkillImport('https://github.com/org/big-skills/tree/main/skills/devops', dir);
+  assert.deepEqual(result.skills.map((s) => s.key).sort(), ['deploy', 'rollback']);
+  assert.equal(result.sourceKey, 'github:org/big-skills#skills/devops');
+  assert.equal(result.name, 'org/big-skills/skills/devops');
+  assert.equal(result.provenance.path, 'skills/devops');
+  assert.ok(refs[0].endsWith('/commits/main'), 'usa a ref da URL');
+});
+
+test('mensagens distintas para nenhuma skill e para mais de 256', async t => {
+  const dir = await mkdtemp(join(tmpdir(), 'plugway-import-count-'));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  const sha = 'c'.repeat(40);
+  let archive;
+  t.mock.method(http, 'pinnedHttpRequest', async (url) => (url.hostname === 'api.github.com' ? Response.json({ sha }) : new Response(archive)));
+
+  archive = await tgz([['README.md', 'sem skills']]);
+  await assert.rejects(buildSkillImport('https://github.com/o/empty', dir), /Nenhuma skill encontrada/);
+
+  archive = await tgz([['.claude-plugin/plugin.json', JSON.stringify({ skills: ['./missing/'] })], ['real/SKILL.md', '---\nname: real\ndescription: d\n---\nx']]);
+  await assert.rejects(buildSkillImport('https://github.com/o/manifest', dir), /plugin\.json declara caminhos/);
+
+  archive = await tgz(Array.from({ length: 257 }, (_, i) => [`s${i}/SKILL.md`, `---\nname: s${i}\ndescription: d\n---\nx`]));
+  await assert.rejects(buildSkillImport('https://github.com/o/huge', dir), /tem 257 skills e o limite por importação é 256\. Importe uma pasta/);
+});

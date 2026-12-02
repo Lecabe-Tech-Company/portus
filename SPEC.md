@@ -255,7 +255,7 @@ Ordem de escolha do client OAuth, por instalação:
 2. **App do template**: cadastrado pelo admin em Admin → Templates → App OAuth.
 3. **DCR**: registro dinâmico no authorization server do upstream, guardado por instalação.
 
-Controles: PKCE S256 sempre; `state` aleatório de uso único, amarrado à sessão e com expiração de 10 min; `redirect_uri` fixo; `resource` (RFC 8707) enviado quando o upstream anuncia; escopos padrão do template, sobrescrevíveis por instalação. A UI mostra a URL de callback para o usuário cadastrar no provedor.
+Controles: PKCE S256 sempre; `state` aleatório de uso único, amarrado à sessão e com expiração de 15 min (Q30: o consentimento do Google com MFA pode passar de 10 min); `redirect_uri` fixo; `resource` (RFC 8707) enviado quando o upstream anuncia; escopos padrão do template, sobrescrevíveis por instalação. A UI mostra a URL de callback para o usuário cadastrar no provedor.
 
 ### 9.3 Outros controles
 
@@ -377,7 +377,6 @@ Três resources:
 ## 15. Perguntas em aberto
 
 - Host do Coolify permite as capabilities do nsjail? Passou em Docker local; rodar `selftest` após o primeiro deploy. Plano B: `privileged` no runner ou gVisor (`runsc`).
-- Quais conectores OAuth estão em modo `manual` em produção? Rodar `scripts/oauth-probe-report.mjs` (OC-00) no container da API. Expiração do `state` OAuth upstream: §9.2 diz 10 min, o código usa 15 min (decidir em OC-01).
 
 ---
 
@@ -470,7 +469,7 @@ Detalhes de uso, limitações e smoke: [E3-SECRETS-VARIABLES](docs/E3-SECRETS-VA
 
 ### OC — Conectores OAuth: conexão, documentação e segurança
 
-Proposta em [OC-CONECTORES-OAUTH](docs/OC-CONECTORES-OAUTH.md), com análise prévia em [SEGURANCA-OAUTH-PREVIA](docs/SEGURANCA-OAUTH-PREVIA.md). Etapas OC-00 a OC-04: conectores oficiais definidos no código, com app OAuth do Plugway configurado por variável de ambiente, como caminho principal para provedores sem CIMD/DCR, guias de configuração e uso e vídeo por conector, e confiabilidade do refresh. Proposta aprovada com o merge do PR #51. Vigentes: RN-OC-001 a 003 e ADR-OC-02 (OC-01); RN-OC-010 a 014 e ADR-OC-03/04 (OC-02, após aceite). Os demais requisitos (RN-OC-004 em diante) e ADRs passam a valer quando a etapa correspondente for aceita. §9.2 e ADR-17 seguem vigentes, complementados pelos itens abaixo. Bloqueio: nenhum app OAuth compartilhado em produção antes do aceite de OC-01 (issuer fixado, egress fixado por IP no MCP remoto e no OAuth, erros sanitizados). OC-00 entrega apenas o script somente leitura `scripts/oauth-probe-report.mjs`.
+Proposta em [OC-CONECTORES-OAUTH](docs/OC-CONECTORES-OAUTH.md), com análise prévia em [SEGURANCA-OAUTH-PREVIA](docs/SEGURANCA-OAUTH-PREVIA.md). Etapas OC-00 a OC-04: conectores oficiais definidos no código, com app OAuth do Plugway configurado por variável de ambiente, como caminho principal para provedores sem CIMD/DCR, guias de configuração e uso e vídeo por conector, e confiabilidade do refresh. Proposta aprovada com o merge do PR #51. Vigentes: RN-OC-001 a 003 e ADR-OC-02 (OC-01); RN-OC-010 a 014 e ADR-OC-03/04 (OC-02). OC-03 e OC-04 passam a valer após aceite. Os demais requisitos (RN-OC-004 em diante) e ADRs passam a valer quando a etapa correspondente for aceita. §9.2 e ADR-17 seguem vigentes, complementados pelos itens abaixo. Bloqueio: nenhum app OAuth compartilhado em produção antes do aceite de OC-01 (issuer fixado, egress fixado por IP no MCP remoto e no OAuth, erros sanitizados). OC-00 entrega apenas o script somente leitura `scripts/oauth-probe-report.mjs`.
 
 **OC-01 (vigente):**
 
@@ -487,3 +486,24 @@ Proposta em [OC-CONECTORES-OAUTH](docs/OC-CONECTORES-OAUTH.md), com análise pr�
 - **RN-OC-013:** na página da instalação, o `setupGuide` aparece junto do aviso de diagnóstico sempre que o conector precisa de ação (`needs_auth`, erro, ou modo manual sem client). Os guias e o vídeo ficam na aba **Guia**, que só aparece quando há conteúdo. O admin vê os guias na revisão do template. O guia por provedor do código continua no formulário do app OAuth.
 - **RN-OC-014:** `list_mcp_tools({ mcp })` inclui `usage` (`source: connector_author`, aviso de que é dado e não instrução, até 4 000 caracteres, `truncated` quando cortado). O guia não aparece na visão geral nem na busca por `query`. Instalação em `needs_auth` traz `reconnectUrl` na visão geral e na consulta por `mcp`.
 - **Aceite:** `tests/oc02-connector-guides.test.cjs` (normalização e rejeição de vídeo, uso do agente, hub com banco, XSS no markdown e iframe só de origem permitida).
+
+**OC-03 (conectores oficiais):**
+
+- **RN-OC-040/041:** definições em `packages/core/src/official-connectors.ts` (os guias ficam em TS, não em `.md`, para seguirem no `dist` da imagem). Primeiro lote (Q26): Google Calendar, Docs, Sheets, Slides, Tasks, Contacts e Chat, GitHub e Slack. Canva fica para quando a URL do MCP for confirmada. Credenciais em `PLUGWAY_OAUTH_<GOOGLE|GITHUB|SLACK>_CLIENT_ID/_SECRET`, repassadas pelo compose a `api` e `mcp`.
+- **RN-OC-001 aplicado aos oficiais:** o código fixa só o **issuer**. Na sincronização, os endpoints são descobertos a partir do próprio issuer (nunca a partir do MCP), exigindo que os metadados declarem o mesmo issuer. Oficial nunca aprende pin no primeiro uso.
+- **RN-OC-042/045:** sincronização na inicialização da API, idempotente. Na primeira vez, o oficial substitui (`supersedesId`) o template da comunidade com a mesma URL e herda o logo. Mudança de URL, escopos ou parâmetros gera nova versão.
+- **RN-OC-043/044:** coluna `official`, selo **Oficial** no catálogo (depois das tools nativas), slugs reservados, oficiais somente leitura no painel e nas ferramentas admin do MCP.
+- **RN-OC-046:** oficial sem credencial ou sem pin fica oculto, e o template da comunidade que ele substituiu volta a aparecer. Aba **Admin** → **Conectores oficiais** lista a situação e as variáveis pendentes (só nomes).
+- **RN-OC-047:** não se cadastra nem se troca app OAuth em template da comunidade. Os existentes continuam até serem removidos.
+- **Migração:** atualizar uma instalação para o oficial descarta os tokens do client antigo (status `needs_auth`), salvo se o usuário usa o próprio app.
+- **Q22–Q31:** escopos sem nenhum escopo restrito do Google; Drive, Gmail e Google Cloud ficam com "use seu próprio app"; `state` de 15 min; script de probe na imagem da API (`node scripts/oauth-probe-report.mjs`).
+- **Aceite:** `tests/oc03-official-connectors.test.cjs`. Guia de configuração no Coolify: [OAUTH-APPS-COOLIFY](docs/OAUTH-APPS-COOLIFY.md).
+
+**OC-04 (confiabilidade do refresh):**
+
+- **RN-OC-030:** confirmado no SDK 1.32: num `invalid_grant` ele chama `invalidateCredentials('tokens')` e tenta de novo, o que apagava o token novo salvo por outro processo. Agora, antes de cada refresh (gancho `addClientAuthentication`), o provider obtém a trava `UpstreamOAuthToken.refreshLockUntil` (30 s, espera de até 10 s, compartilhada por `api` e `mcp` via banco; desvio do Redis previsto na proposta, porque o core não tem cliente Redis) e relê o token: se outro processo já renovou, usa o refresh token novo. `saveTokens` libera a trava. `invalidateCredentials('tokens')` só apaga se o token ainda for o que falhou (compare-and-swap).
+- **RN-OC-031:** já coberto pelo SDK: após `invalid_grant`/`invalid_client`, ele tenta de novo, cai no fluxo de autorização e devolve `UnauthorizedError`, que vira `needs_auth`. No refresh proativo, a revogação vira `needs_auth` explicitamente.
+- **RN-OC-032:** job da API (a cada 10 min) envia um e-mail ao dono quando a instalação cai para `needs_auth` com código `NEEDS_AUTH`, `OAUTH_ERROR` ou `OAUTH_ISSUER_MISMATCH` (ações do usuário não têm código e não avisam). No máximo um e-mail por instalação a cada 24 h. O nome do conector é escapado.
+- **RN-OC-033:** job da API (a cada 5 min) renova tokens que expiram nos próximos 10 min, usando só o refresh do SDK (não o `auth()` completo, que numa falha transitória iniciaria um novo login). Falha transitória mantém o status e libera a trava; um `invalid_grant` que veio só da corrida não derruba a instalação.
+- **RN-OC-034:** trigger no Postgres grava cada mudança de status de `Installation` em `InstallationStatusEvent` (de, para e código do `lastError` sanitizado, sem texto), com retenção de 30 dias junto com os logs.
+- **Aceite:** `tests/oc04-oauth-refresh.test.cjs`, incluindo dois refreshes simultâneos contra um provedor que rotaciona o refresh token (o teste falha sem a trava).

@@ -10,6 +10,7 @@ import {
   loadInstallation,
   maskConfig,
   OAuthPinError,
+  officialAvailable,
   ensureOAuthPin,
   logUpstreamError,
   oauthFetchFor,
@@ -193,8 +194,12 @@ export class InstallationsService {
     const newer = inst.template
       ? await prisma.template.findFirst({
           where: { supersedesId: inst.template.id, status: 'approved' },
-          select: { id: true, packageRef: true, url: true, createdAt: true },
+          select: { id: true, packageRef: true, url: true, createdAt: true, official: true, slug: true, oauthTokenEndpoint: true },
         })
+      : null;
+    // Versão oficial só aparece quando está configurada neste ambiente (RN-OC-046).
+    const newerVersion = newer && officialAvailable(newer)
+      ? { id: newer.id, packageRef: newer.packageRef, url: newer.url, createdAt: newer.createdAt, official: newer.official }
       : null;
     return {
       ...this.summary(inst),
@@ -208,6 +213,7 @@ export class InstallationsService {
         packageRef: inst.template.packageRef,
         configSchema: inst.template.configSchema,
         upstreamAuth: inst.template.upstreamAuth,
+        official: inst.template.official,
         setupGuide: inst.template.setupGuide,
         usageGuide: inst.template.usageGuide,
         videoUrl: inst.template.videoUrl,
@@ -229,7 +235,7 @@ export class InstallationsService {
             }
           : null,
       tools: inst.toolCache?.tools ?? [],
-      newerVersion: newer,
+      newerVersion,
     };
   }
 
@@ -260,6 +266,7 @@ export class InstallationsService {
         },
       });
       if (!t) throw new NotFoundException('Template não encontrado ou não aprovado');
+      if (!officialAvailable(t)) throw new BadRequestException({ code: 'OFFICIAL_APP_UNAVAILABLE', message: 'Este conector oficial ainda não está configurado neste ambiente.' });
       const errors = validateConfigValues(t.configSchema, input.values);
       if (Object.keys(errors).length) throw new BadRequestException({ message: 'Preencha os campos obrigatórios', fields: prefix(errors) });
       const endpointIds = t.transport === 'builtin' ? await this.assertOwnEndpoints(user.id, input.endpointIds) : undefined;
@@ -446,11 +453,20 @@ export class InstallationsService {
     if (!inst.templateId) throw new BadRequestException('Instalação sem template');
     const newer = await prisma.template.findFirst({ where: { supersedesId: inst.templateId, status: 'approved' } });
     if (!newer) throw new BadRequestException('Nenhuma versão nova aprovada');
+    if (!officialAvailable(newer)) throw new BadRequestException({ code: 'OFFICIAL_APP_UNAVAILABLE', message: 'A nova versão oficial ainda não está configurada neste ambiente.' });
     await this.disconnect(inst);
+    // Migrar para um oficial troca o app OAuth: os tokens antigos não valem para o novo client,
+    // salvo quando o usuário usa o próprio app (que continua tendo prioridade).
+    const switchesClient = newer.official && newer.upstreamAuth === 'oauth' && !installationConfig(await loadInstallation(id)).oauthClient?.clientId;
+    if (switchesClient) await prisma.upstreamOAuthToken.deleteMany({ where: { installationId: id } });
     await prisma.installation.update({
       where: { id },
-      data: { templateId: newer.id, transport: newer.transport, url: newer.url, upstreamAuth: newer.upstreamAuth, status: 'pending' },
+      data: {
+        templateId: newer.id, transport: newer.transport, url: newer.url, upstreamAuth: newer.upstreamAuth,
+        status: switchesClient ? 'needs_auth' : 'pending', ...(switchesClient ? { lastError: null } : {}),
+      },
     });
+    if (switchesClient) return this.get(user, id);
     this.refreshInBackground(id);
     return this.get(user, id);
   }
@@ -464,7 +480,7 @@ export class InstallationsService {
     if (owned.upstreamAuth !== 'oauth' || !owned.url) throw new BadRequestException('Esta instalação não usa OAuth');
     const inst = await loadInstallation(id);
     const cfg = installationConfig(inst);
-    const hasClient = Boolean(cfg.oauthClient?.clientId || inst.template?.oauthClientId);
+    const hasClient = Boolean(cfg.oauthClient?.clientId || inst.template?.oauthClientId || inst.template?.official);
     const probe = await probeOAuthRegistration(inst.url!, { noCache: fresh });
     return registrationResult(probe, hasClient);
   }
@@ -474,11 +490,11 @@ export class InstallationsService {
     if (input.templateId) {
       const t = await prisma.template.findFirst({
         where: { id: input.templateId, status: 'approved', OR: [{ visibility: 'public' }, { authorId: user.id }] },
-        select: { url: true, upstreamAuth: true, oauthClientId: true },
+        select: { url: true, upstreamAuth: true, oauthClientId: true, official: true },
       });
       if (!t) throw new NotFoundException('Template não encontrado ou não aprovado');
       if (t.upstreamAuth !== 'oauth' || !t.url) throw new BadRequestException('Este conector não usa OAuth');
-      return registrationResult(await probeOAuthRegistration(t.url), Boolean(t.oauthClientId));
+      return registrationResult(await probeOAuthRegistration(t.url), Boolean(t.oauthClientId || t.official));
     }
     if (!input.url) throw new BadRequestException('Informe templateId ou url');
     await this.assertUrl(input.url);
@@ -490,7 +506,10 @@ export class InstallationsService {
     if (owned.upstreamAuth !== 'oauth' || !owned.url) throw new BadRequestException('Esta instalação não usa OAuth');
     const inst = await loadInstallation(id);
     const cfg = installationConfig(inst);
-    const hasClient = Boolean(cfg.oauthClient?.clientId || inst.template?.oauthClientId);
+    if (inst.template && !officialAvailable(inst.template)) {
+      throw new BadRequestException({ code: 'OFFICIAL_APP_UNAVAILABLE', message: 'O app OAuth deste conector oficial não está configurado neste ambiente. Avise o administrador.' });
+    }
+    const hasClient = Boolean(cfg.oauthClient?.clientId || inst.template?.oauthClientId || inst.template?.official);
     if (!hasClient) {
       const probe = await probeOAuthRegistration(inst.url!);
       if (probe.mode === 'manual') throw oauthClientRequired(probe);

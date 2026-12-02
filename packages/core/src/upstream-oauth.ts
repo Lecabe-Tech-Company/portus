@@ -16,6 +16,9 @@ export const UPSTREAM_CALLBACK_PATH = '/api/oauth/upstream/callback';
 export const UPSTREAM_CLIENT_METADATA_PATH = '/api/oauth/upstream/client-metadata.json';
 
 const STATE_TTL_MS = 15 * 60_000;
+/** Trava de refresh: validade e espera máxima por ela (RN-OC-030). */
+const REFRESH_LOCK_MS = 30_000;
+const REFRESH_WAIT_MS = 10_000;
 
 function normalizedOrigin(appUrl = env.appUrl) {
   return appUrl.replace(/\/+$/, '');
@@ -145,9 +148,24 @@ export class InstallationOAuthProvider implements OAuthClientProvider {
     private readonly savePin?: (pin: OAuthPin) => Promise<void>,
   ) {}
 
+  /** Parâmetros extras da URL de autorização (RN-OC-021), aplicados sem sobrescrever os do SDK. */
+  private authorizationParams: Record<string, string> = {};
+  /** Oficial: o pin vem do código e nunca é aprendido no primeiro uso. */
+  private pinRequired = false;
+
+  configure(opts: { authorizationParams?: Record<string, string>; pinRequired?: boolean }) {
+    if (opts.authorizationParams) this.authorizationParams = opts.authorizationParams;
+    if (opts.pinRequired !== undefined) this.pinRequired = opts.pinRequired;
+    return this;
+  }
+
   /** O client é do template ou do usuário (tem secret compartilhado ou próprio): exige pin. */
   get usesStaticClient() {
     return Boolean(this.staticClient?.clientId);
+  }
+
+  get requiresFixedPin() {
+    return this.pinRequired;
   }
 
   get oauthPin() {
@@ -189,7 +207,7 @@ export class InstallationOAuthProvider implements OAuthClientProvider {
     return prisma.upstreamOAuthToken.findUnique({ where: { installationId: this.installationId } });
   }
 
-  private async save(data: { tokens?: string | null; clientRegistration?: string | null; codeVerifier?: string | null; expiresAt?: Date | null }) {
+  private async save(data: { tokens?: string | null; clientRegistration?: string | null; codeVerifier?: string | null; expiresAt?: Date | null; refreshLockUntil?: Date | null }) {
     await prisma.upstreamOAuthToken.upsert({
       where: { installationId: this.installationId },
       create: { installationId: this.installationId, ...data },
@@ -226,13 +244,55 @@ export class InstallationOAuthProvider implements OAuthClientProvider {
     await this.save({
       tokens: encryptJson(tokens),
       expiresAt: tokens.expires_in ? new Date(Date.now() + tokens.expires_in * 1000) : null,
+      refreshLockUntil: null,
     });
+    this.refreshing = undefined;
+  }
+
+  /** Refresh token que esta instância enviou; usado no compare-and-swap de invalidateCredentials. */
+  private refreshing?: string;
+
+  /**
+   * RN-OC-030: um refresh por vez por instalação (api e mcp compartilham o banco).
+   * Com a trava, relê o token: se outro processo já renovou, usa o refresh token novo
+   * em vez de reenviar o antigo (que um provedor com rotação recusaria com invalid_grant).
+   */
+  private async serializeRefresh(params: URLSearchParams) {
+    const deadline = Date.now() + REFRESH_WAIT_MS;
+    for (;;) {
+      const now = new Date();
+      const got = await prisma.upstreamOAuthToken.updateMany({
+        where: { installationId: this.installationId, OR: [{ refreshLockUntil: null }, { refreshLockUntil: { lt: now } }] },
+        data: { refreshLockUntil: new Date(now.getTime() + REFRESH_LOCK_MS) },
+      });
+      // shortcut: após 10 s sem a trava, segue sem ela (comportamento antigo); trocar por fila se houver refresh lento > 10 s.
+      if (got.count || Date.now() > deadline) break;
+      await new Promise((r) => setTimeout(r, 200));
+    }
+    const latest = (await this.tokens())?.refresh_token;
+    if (latest && latest !== params.get('refresh_token')) params.set('refresh_token', latest);
+    this.refreshing = params.get('refresh_token') ?? undefined;
+  }
+
+  /** Apaga os tokens só se ainda forem os que falharam (outro processo pode ter salvo tokens novos). */
+  /** true = apagou; false = outro processo já salvou tokens novos (a falha era da corrida). */
+  async dropTokensIfUnchanged(): Promise<boolean> {
+    const row = await this.row();
+    const current = decryptJson<OAuthTokens | undefined>(row?.tokens, undefined)?.refresh_token;
+    const unchanged = !this.refreshing || current === this.refreshing;
+    await this.save(unchanged ? { tokens: null, expiresAt: null, refreshLockUntil: null } : { refreshLockUntil: null });
+    this.refreshing = undefined;
+    return unchanged;
   }
 
   redirectToAuthorization(url: URL) {
     // Não envia o usuário a um authorization endpoint diferente do fixado (RN-OC-001).
     if (this.usesStaticClient && this.pin?.authorizationEndpoint && !sameEndpoint(url.href, this.pin.authorizationEndpoint)) {
       throw new OAuthPinError();
+    }
+    if (this.usesStaticClient && this.pinRequired && !this.pin) throw new OAuthPinError('Servidor de autorização do conector oficial não fixado');
+    for (const [k, v] of Object.entries(this.authorizationParams)) {
+      if (!url.searchParams.has(k)) url.searchParams.set(k, v);
     }
     this.authorizationUrl = withProviderAuthorizationParams(url);
   }
@@ -247,8 +307,10 @@ export class InstallationOAuthProvider implements OAuthClientProvider {
 
   private async authenticateClient(headers: Headers, params: URLSearchParams, url: string | URL, metadata?: AuthorizationServerMetadata) {
     const tokenUrl = new URL(String(url));
+    if (params.get('grant_type') === 'refresh_token') await this.serializeRefresh(params);
     if (this.usesStaticClient) {
       if (this.pin) assertPin(this.pin, tokenUrl, metadata);
+      else if (this.pinRequired) throw new OAuthPinError('Servidor de autorização do conector oficial não fixado');
       else {
         // Legado sem pin: fixa no primeiro uso e registra.
         const learned = pinFromMetadata(tokenUrl.origin, metadata);
@@ -299,9 +361,9 @@ export class InstallationOAuthProvider implements OAuthClientProvider {
   }
 
   async invalidateCredentials(scope: 'all' | 'client' | 'tokens' | 'verifier' | 'discovery') {
-    if (scope === 'all') await this.save({ tokens: null, clientRegistration: null, codeVerifier: null, expiresAt: null });
+    if (scope === 'all') await this.save({ tokens: null, clientRegistration: null, codeVerifier: null, expiresAt: null, refreshLockUntil: null });
     else if (scope === 'client') await this.save({ clientRegistration: null });
-    else if (scope === 'tokens') await this.save({ tokens: null, expiresAt: null });
+    else if (scope === 'tokens') await this.dropTokensIfUnchanged();
     else if (scope === 'verifier') await this.save({ codeVerifier: null });
   }
 }

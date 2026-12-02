@@ -1,9 +1,11 @@
 import { BadRequestException, Body, Controller, Delete, Get, HttpCode, NotFoundException, Param, ParseUUIDPipe, Patch, Post, Query } from '@nestjs/common';
 import { z } from 'zod';
-import { connectorLogoSchema, discoverOAuthPin, encrypt, logUpstreamError, prisma, publicUpstreamError, remotePool, stopStdio, type TemplateStatus, type User } from '@plugway/core';
+import { connectorLogoSchema, discoverOAuthPin, encrypt, officialConnectorStatus, logUpstreamError, prisma, publicUpstreamError, remotePool, stopStdio, type TemplateStatus, type User } from '@plugway/core';
 import { AdminOnly, CurrentUser } from '../common/session';
 import { ZodPipe } from '../common/zod';
 import { publicTemplate, templateSelect } from '../catalog/catalog.controller';
+
+const OFFICIAL_READ_ONLY = 'Conectores oficiais são definidos no código do Plugway e não podem ser alterados pelo painel.';
 
 const reviewSchema = z.object({ note: z.string().trim().max(2000).optional() });
 const oauthClientSchema = z.object({
@@ -46,6 +48,7 @@ export class AdminController {
     const t = await prisma.template.findUnique({ where: { id } });
     if (!t) throw new NotFoundException('Template não encontrado');
     if (t.transport === 'builtin') throw new BadRequestException('Tools oficiais do Plugway não podem ser recusadas');
+    if (t.official) throw new BadRequestException(OFFICIAL_READ_ONLY);
     const updated = await prisma.template.update({
       where: { id },
       data: { status, reviewNote: note ?? null, reviewedById: admin.id, reviewedAt: new Date() },
@@ -57,8 +60,14 @@ export class AdminController {
   /** SPEC §9.2: client OAuth estático para provedores sem DCR. */
   @Patch('templates/:id/oauth-client')
   async oauthClient(@Param('id', ParseUUIDPipe) id: string, @Body(new ZodPipe(oauthClientSchema)) body: z.infer<typeof oauthClientSchema>) {
-    const current = await prisma.template.findUnique({ where: { id }, select: { url: true, oauthClientId: true, oauthTokenEndpoint: true } });
+    const current = await prisma.template.findUnique({ where: { id }, select: { url: true, oauthClientId: true, oauthTokenEndpoint: true, official: true } });
     if (!current) throw new NotFoundException('Template não encontrado');
+    if (current.official) throw new BadRequestException(OFFICIAL_READ_ONLY);
+    // RN-OC-047: app OAuth do Plugway só em conector oficial. Na comunidade, o app existente pode ser removido ou
+    // ter os escopos ajustados, mas não se cadastra nem se troca o client.
+    if (body.clientId !== null && body.clientId !== current.oauthClientId) {
+      throw new BadRequestException('O app OAuth do Plugway só existe em conectores oficiais (definidos no código). Para este conector, cada usuário usa o próprio app.');
+    }
     // RN-OC-001: o client estático só vale com o servidor de autorização fixado. Trocar o client refaz o pin.
     let pin: { oauthIssuer: string | null; oauthAuthorizationEndpoint: string | null; oauthTokenEndpoint: string | null } | undefined;
     if (body.clientId === null) pin = { oauthIssuer: null, oauthAuthorizationEndpoint: null, oauthTokenEndpoint: null };
@@ -88,8 +97,9 @@ export class AdminController {
   /** Atualiza ou remove o logo de um conector do catálogo. */
   @Patch('templates/:id/logo')
   async updateLogo(@Param('id', ParseUUIDPipe) id: string, @Body(new ZodPipe(templateLogoSchema)) body: z.infer<typeof templateLogoSchema>) {
-    const t = await prisma.template.findUnique({ where: { id }, select: { id: true } });
+    const t = await prisma.template.findUnique({ where: { id }, select: { id: true, official: true } });
     if (!t) throw new NotFoundException('Template não encontrado');
+    if (t.official) throw new BadRequestException(OFFICIAL_READ_ONLY);
     const updated = await prisma.template.update({
       where: { id },
       data: { logoUrl: body.logoUrl },
@@ -102,9 +112,10 @@ export class AdminController {
   @Delete('templates/:id')
   @HttpCode(200)
   async removeTemplate(@Param('id', ParseUUIDPipe) id: string) {
-    const t = await prisma.template.findUnique({ where: { id }, select: { id: true, transport: true } });
+    const t = await prisma.template.findUnique({ where: { id }, select: { id: true, transport: true, official: true } });
     if (!t) throw new NotFoundException('Template não encontrado');
     if (t.transport === 'builtin') throw new BadRequestException('Tools oficiais do Plugway não podem ser excluídas');
+    if (t.official) throw new BadRequestException(OFFICIAL_READ_ONLY);
     const insts = await prisma.installation.findMany({ where: { templateId: id }, select: { id: true, transport: true } });
     await Promise.all(insts.map((i) => (i.transport === 'stdio' ? stopStdio(i.id) : remotePool.drop(i.id))));
     await prisma.$transaction([
@@ -112,6 +123,12 @@ export class AdminController {
       prisma.template.delete({ where: { id } }),
     ]);
     return { ok: true, removedInstallations: insts.length };
+  }
+
+  /** RN-OC-046: situação dos conectores oficiais neste ambiente (só nomes de variáveis, nunca valores). */
+  @Get('official-connectors')
+  officialConnectors() {
+    return officialConnectorStatus();
   }
 
   @Get('users')

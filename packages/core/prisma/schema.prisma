@@ -148,6 +148,10 @@ model Template {
   oauthClientSecret String?
   /// Escopos OAuth pedidos ao provedor (separados por espaço).
   oauthScopes       String?
+  /// Conector oficial definido no código (RN-OC-043): somente leitura no painel, app OAuth por variável de ambiente.
+  official          Boolean        @default(false)
+  /// Parâmetros extras da URL de autorização (RN-OC-021): access_type, prompt ou audience.
+  authorizationParams Json?
   /// Servidor de autorização fixado para o app OAuth do template (RN-OC-001).
   oauthIssuer                String?
   oauthAuthorizationEndpoint String?
@@ -168,6 +172,7 @@ model Template {
 
   @@index([status, visibility])
   @@index([slug])
+  @@index([official])
 }
 
 enum InstallationStatus {
@@ -206,6 +211,7 @@ model Installation {
   logs       CallLog[]
 
   @@unique([userId, slug])
+  statusEvents InstallationStatusEvent[]
 }
 
 model ToolCache {
@@ -224,7 +230,24 @@ model UpstreamOAuthToken {
   clientRegistration String?
   codeVerifier       String?
   expiresAt          DateTime?
+  /// Trava de refresh entre processos (RN-OC-030).
+  refreshLockUntil   DateTime?
   updatedAt          DateTime     @updatedAt
+}
+
+/// Transição de status de instalação, gravada por trigger (RN-OC-034). Sem payload.
+model InstallationStatusEvent {
+  id             BigInt       @id @default(autoincrement())
+  installationId String
+  installation   Installation @relation(fields: [installationId], references: [id], onDelete: Cascade)
+  fromStatus     String
+  toStatus       String
+  code           String?      @db.VarChar(40)
+  notifiedAt     DateTime?
+  createdAt      DateTime     @default(now())
+
+  @@index([installationId, createdAt])
+  @@index([toStatus, notifiedAt])
 }
 
 enum GrantType {

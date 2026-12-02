@@ -11,7 +11,7 @@ import type { Response } from 'express';
 import { z } from 'zod';
 import { RedisService } from '../common/redis.service';
 import { buildSkillImport, SkillImportError } from './importer';
-import { parseSource } from './importer-source';
+import { parseSource, sourceKeyOf } from './importer-source';
 import type { PublishSkills, RecordSkillCheck } from './skills.controller';
 
 type BuiltPackage = Awaited<ReturnType<typeof buildSkillImport>>;
@@ -104,7 +104,7 @@ export class SkillsService {
         staging = join(this.directory, 'import-' + attemptId);
         await mkdir(staging, { mode: 0o700 });
         // Keep grants tied to their original path across moves, splits and rollbacks.
-        const sourceKey = 'github:' + parseSource(job.source).repo;
+        const sourceKey = sourceKeyOf(parseSource(job.source));
         const previousSkills = await prisma.$queryRaw<{ key: string; sourcePath: string | null; commit: string | null }[]>`
           SELECT DISTINCT meta.key, meta."sourcePath",
             CASE WHEN meta."sourcePath" IS NULL THEN r.provenance ->> 'commit' END AS commit
