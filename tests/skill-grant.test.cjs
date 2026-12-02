@@ -40,7 +40,15 @@ test('manual and OAuth grants scope search, pinned reads and shared downloads ac
   const digest = '4'.repeat(64);
   async function publish(version) {
     const skills = pkg.skills.map((s) => ({ key: s.key, name: s.key, description: 'questions about a plan',
-      body: version + '-' + s.key, references: { 'guide.md': version }, explicitOnly: s.id === alias.id,
+      body: version + '-' + s.key, explicitOnly: s.id === alias.id,
+      references: {
+        'guide.md': version,
+        'references/guide.md': 'nested guide',
+        'references/grading.md': version + ' edição 🧭',
+        'references/layout.txt': 'private layout A',
+        'samples/layout.txt': 'private layout B',
+        'references/empty.txt': '',
+      },
       ...(s.id === interview.id && { sourcePath: interviewPath }),
       dependencies: s.id === alias.id ? ['grilling'] : [] }));
     const revision = await prisma.skillRevision.create({ data: {
@@ -106,7 +114,33 @@ test('manual and OAuth grants scope search, pinned reads and shared downloads ac
   assert.equal((await call('prepare_skill_download', { ...selection, sha256: digest })).isError, true);
   const updated = await publish('second');
   assert.equal(parse(await call('search_skills', { query: 'grilling' })).results[0].revisionId, updated);
-  assert.equal(parse(await call('read_skill', { ...selection, reference: 'guide.md' })).content, 'first');
+  await t.test('read_skill resolves basenames within the authorized pinned revision and reports UTF-8 lengths', async () => {
+    const read = (reference) => call('read_skill', { ...selection, reference });
+    const content = 'first edição 🧭';
+    const expected = { ...selection, reference: 'references/grading.md', content, byteLength: Buffer.byteLength(content) };
+    assert.deepEqual(parse(await read('references/grading.md')), expected);
+    assert.deepEqual(parse(await read('grading.md')), expected);
+    assert.deepEqual(parse(await read('guide.md')), { ...selection, reference: 'guide.md', content: 'first', byteLength: 5 });
+    assert.deepEqual(parse(await read('empty.txt')), { ...selection, reference: 'references/empty.txt', content: '', byteLength: 0 });
+
+    const ambiguous = await read('layout.txt');
+    assert.equal(ambiguous.isError, true);
+    const message = resultText(ambiguous);
+    assert.ok(message.includes('references/layout.txt') && message.includes('samples/layout.txt'));
+    assert.ok(!message.includes('private layout A') && !message.includes('private layout B'));
+
+    for (const unavailable of ['missing.md', 'wrong/grading.md', 'Grading.md']) {
+      const missing = await read(unavailable);
+      assert.equal(missing.isError, true);
+      assert.match(resultText(missing), /references/);
+      assert.match(resultText(missing), /prepare_skill_download/);
+    }
+
+    const denied = await oauth('read_skill', { ...selection, reference: 'layout.txt' });
+    assert.equal(denied.isError, true);
+    assert.equal(denied._meta['plugway/status'], 'denied');
+    assert.doesNotMatch(resultText(denied), /references\/layout|samples\/layout|private layout/);
+  });
   await controller.update(user, manual.grant.id, { name: 'renamed' });
   assert.equal(parse(await call('read_skill', selection)).body, 'first-grilling');
   await controller.update(user, manual.grant.id, { skillIds: [alias.id, interview.id] });

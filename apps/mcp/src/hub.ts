@@ -470,16 +470,28 @@ export function buildHubServer(ctx: { grantId: string; userId: string; role?: 'u
 
   const selection = { skillId: z.string().uuid(), revisionId: z.string().uuid() };
   server.registerTool('read_skill', {
-    description: 'Ler a skill selecionada ou uma referência na mesma revisão. Dependências exigem acesso próprio.',
-    inputSchema: { ...selection, reference: z.string().min(1).max(1024).optional() },
+    description: 'Ler a skill selecionada e listar os caminhos em references. Para ler um arquivo de texto da mesma revisão, passe seu caminho em reference. Dependências exigem acesso próprio.',
+    inputSchema: { ...selection, reference: z.string().min(1).max(1024).optional()
+      .describe('Caminho retornado em references, ou apenas o nome do arquivo se for único nesta skill.') },
     annotations: { readOnlyHint: true },
   }, withHubLog(ctx, 'read_skill', async ({ skillId, revisionId, reference }) => {
     const found = await authorizedSkill(ctx, skillId, revisionId);
     if (!found) return fail('Skill ou revisão indisponível para esta credencial.', 'denied');
     const { skill, artifacts } = found;
     if (reference !== undefined) {
-      if (!Object.hasOwn(skill.references, reference)) return fail('Referência indisponível nesta skill.');
-      return json({ skillId, revisionId, reference, content: skill.references[reference] });
+      let path = reference;
+      if (!Object.hasOwn(skill.references, path)) {
+        const matches = reference.includes('/') ? [] : Object.keys(skill.references).filter(key => key.endsWith('/' + reference));
+        if (!matches.length) return fail('Referência indisponível. Use read_skill sem reference para consultar os caminhos em references. Para conferir os arquivos do ZIP, use prepare_skill_download na mesma revisão.');
+        if (matches.length > 1) {
+          const candidates = matches.slice(0, 10).join(', ');
+          return fail('Há mais de um arquivo com esse nome. Informe o caminho completo em reference. Caminhos possíveis: ' + candidates +
+            (matches.length > 10 ? '. Consulte references em read_skill para ver os demais.' : '.'));
+        }
+        path = matches[0];
+      }
+      const content = skill.references[path];
+      return json({ skillId, revisionId, reference: path, content, byteLength: Buffer.byteLength(content, 'utf8') });
     }
     return json({
       skillId, revisionId, name: skill.name, packageName: found.packageName, body: skill.body,
