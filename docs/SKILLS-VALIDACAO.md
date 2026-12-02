@@ -23,6 +23,8 @@ Conta e projetos descartáveis no Windows x64. A conexão já estava aberta no C
 | Codex CLI 0.172.0 | open-gsd/gsd-core · 1.24.0 → 1.23.0 · distribuição final `1293578f554de570` | Trocar a revisão depois de editar o plano | Na mesma conversa, o agente preparou a versão 1.23.0 em uma segunda pasta. O plano editado manteve o SHA-256 `be40c7a1d44ed5dad79a1e38580f95f4917ce41f2475cba9341d5042467e768e` antes e depois da troca. |
 | Claude Code 2.1.332 | mattpocock/skills, Impeccable e GSD | Executar os três cenários em uma sessão real | Pendente. A sessão local exigiu nova autenticação antes de iniciar os cenários. As revisões permanecem sem resultado conversacional para esse cliente. |
 
+Depois de publicar o ZIP final 1.24.0, solicitamos pelo MCP as duas distribuições históricas usando os identificadores das revisões antigas. Os downloads retornaram HTTP 200 e seus bytes mantiveram os hashes originais `135092575862284ebd08a6c95e4923b6df036e3beefc0c7f6723a12e4ed0b083` (44.167.688 bytes) e `6045144d2932203c37b5172c0296451927d09bbed460086b37003cd7a6e2e322` (43.756.089 bytes).
+
 ## Revisão Impeccable
 
 A revisão abrangeu a landing, autenticação, consentimento e rotas do painel. Os componentes compartilhados propagam as correções pelas telas. A suíte `route-shells.browser.py` enumera todos os `page.tsx` e testa renderização, exceções e largura do documento com falha de API injetada. Os cenários `connector-layout`, `monitoring`, `search-select` e `skills` exercitam interações específicas com dados. O detector de código complementa essas verificações.
