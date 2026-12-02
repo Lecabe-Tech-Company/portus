@@ -1,6 +1,6 @@
 # SPEC — Plugway
 
-> **Produto:** Plugway (`https://plugway.lecabe.com.br`) — SaaS público que agrega servidores MCP de cada usuário e os expõe a agentes por um único endpoint MCP com duas tools.
+> **Produto:** Plugway (`https://plugway.lecabe.com.br`) — SaaS público que agrega servidores MCP de cada usuário e os expõe a agentes por um único endpoint MCP com cinco tools fixas para integrações e skills.
 > **Versão:** 0.1.0 · **Data:** 2026-11-27 · **Estado:** rascunho para revisão do dono
 > **Modelo de desenvolvimento:** Spec Driven Development — este documento é a fonte da verdade.
 > Divergência entre código e SPEC: **o código está errado**, ou a SPEC é atualizada primeiro (com registro em §14).
@@ -33,15 +33,18 @@
 
 Agentes (Claude, Cursor, etc.) sofrem com contexto inflado quando dezenas de MCPs são conectados direto: cada tool de cada servidor entra no prompt.
 
-O Plugway resolve isso. O usuário instala seus MCPs **uma vez** no hub e conecta o agente a **um único endpoint** (`https://plugway.lecabe.com.br/mcp`) que expõe só duas tools:
+O Plugway resolve isso. O usuário instala seus MCPs **uma vez** no hub e conecta o agente a **um único endpoint** (`https://plugway.lecabe.com.br/mcp`) que oferece cinco operações estáveis.
 
 - `list_mcp_tools` — descoberta progressiva dos MCPs e tools liberados;
 - `call_mcp_tool` — executa uma tool de um MCP liberado.
+- `search_skills` — busca por nome ou intenção no catálogo publicado para a credencial.
+- `read_skill` — lê instruções ou referências da revisão escolhida.
+- `prepare_skill_download` — emite um link de cinco minutos para a distribuição autorizada.
 
 Objetivos:
 
-1. Reduzir o contexto do agente a 2 tools, independente de quantos MCPs o usuário tenha.
-2. Escopo fino: cada credencial de acesso (token ou grant OAuth) libera só as instalações escolhidas.
+1. Manter cinco operações no contexto inicial, independentemente do tamanho dos catálogos.
+2. Escopo fino: cada credencial de acesso (token ou grant OAuth) libera apenas as instalações e skills escolhidas.
 3. Suportar MCPs stdio (`npx`, `uvx`, GitHub), Streamable HTTP e SSE.
 4. Catálogo compartilhado de templates pré-configurados, moderado.
 5. Segurança de SaaS multi-tenant hostil: código de um usuário nunca alcança dados de outro.
@@ -56,8 +59,8 @@ Objetivos:
 - Instalações de MCP: stdio (de template aprovado), Streamable HTTP, SSE.
 - Autenticação upstream: headers estáticos e OAuth upstream.
 - Catálogo de templates com fila de aprovação por admin (público ou privado).
-- Credenciais de acesso: tokens manuais e grants OAuth 2.1 (DCR + PKCE), com escopo por instalação.
-- Endpoint MCP do hub com `list_mcp_tools` e `call_mcp_tool`.
+- Credenciais de acesso: tokens manuais e grants OAuth 2.1 (DCR + PKCE), com escopo explícito por instalação e skill.
+- Endpoint MCP do hub com descoberta e execução de ferramentas, busca e leitura de skills e preparação de download.
 - Log de auditoria de chamadas (só metadados, 30 dias).
 - Painel admin: moderação de templates e usuários.
 - Exclusão e exportação de conta (LGPD).
@@ -81,7 +84,7 @@ Objetivos:
 |-------|-----------|
 | **Template** | Item do catálogo: transport, comando ou URL, versão fixada e schema dos campos de config. Nunca contém valores de segredo. |
 | **Instalação** | Template (ou URL remota) + valores de config/segredos de um usuário. Tem slug único por usuário (ex. `github-pessoal`). |
-| **Credencial de acesso** (`AccessGrant`) | Token manual ou grant OAuth que um agente usa para falar com `/mcp`. Libera um conjunto de instalações. |
+| **Credencial de acesso** (`AccessGrant`) | Token manual ou grant OAuth que um agente usa para falar com `/mcp`. Libera um conjunto de instalações e skills. |
 | **Runner** | Serviço que executa processos stdio em sandbox. |
 | **Upstream** | O MCP de destino que o hub chama em nome do usuário. |
 | **Cache de tools** | Resultado de `tools/list` de uma instalação, guardado no banco. |
@@ -187,14 +190,14 @@ AccessGrant 1──* CallLog
 
 ## 8. Interface MCP do hub
 
-Endpoint: `POST/GET https://plugway.lecabe.com.br/mcp` — Streamable HTTP.
+Endpoint: `POST https://plugway.lecabe.com.br/mcp` — Streamable HTTP.
 
 Autenticação (qualquer uma):
 
 - `Authorization: Bearer plw_...` (token manual);
 - OAuth 2.1 com o hub como authorization server: metadata em `/.well-known/oauth-authorization-server` e `/.well-known/oauth-protected-resource`, DCR, PKCE obrigatório.
 
-`instructions` do servidor: explica que o agente deve chamar `list_mcp_tools` primeiro e depois `call_mcp_tool`.
+O agente descobre e executa integrações com `list_mcp_tools` e `call_mcp_tool`. Para skills, busca por intenção ou nome com `search_skills` e passa os IDs da skill e da revisão a `read_skill`. A leitura identifica as referências e variantes disponíveis. Quando o projeto precisa de arquivos, `prepare_skill_download` verifica a autorização de toda a distribuição e emite um link temporário com tamanho e SHA-256. [Plano de skills v1](docs/PLANO-SKILLS-V1.md).
 
 ### `list_mcp_tools`
 
@@ -364,6 +367,7 @@ Três resources:
 | ADR-19 | Endpoints REST nativos via MCP oficial `plugway-rest` (`transport=builtin`) | Permite comunicação via MCP e REST mantendo o hub estritamente com 2 tools (`list_mcp_tools` e `call_mcp_tool`). Endpoints validam `body` contra `inputSchema`, expõem `outputSchema` na descoberta, suportam mapeamento de path/query params e mesclam cabeçalhos padrões (protegendo cabeçalhos marcados como `secret` contra sobrescrita pelo agente). |
 | ADR-20 | Acumulador de tokens por conta, com trigger PostgreSQL após inserção de `CallLog` e backfill transacional | Evita perda pela retenção, dupla contagem na migração e alteração dos caminhos de logging; API retorna BigInt como strings decimais. |
 | ADR-21 | Escopo granular por tool e por endpoint REST em `AccessGrantInstallation` (`allowedTools` e `allowedEndpoints`) | Permite restringir quais tools de cada MCP e quais endpoints REST (no MCP `builtin`) uma credencial (token ou OAuth) pode descobrir e executar. `null` mantém compatibilidade (todos, inclusive futuros); array restringe `list_mcp_tools`, `list_api_endpoints` e bloqueia em `call_mcp_tool` sem vazar slugs/identificadores não autorizados. |
+| ADR-SKILLS-01 | Adicionar três operações estáveis ao gateway | A descoberta de skills funciona em conversas abertas. A regra de cinco ferramentas em §8 substitui o limite histórico de duas em ADR-08, ADR-19 e ADR-EVO-01. |
 | ADR-EVO-01 | Preservar exatamente as duas tools públicas do hub durante a evolução; novas capacidades por MCPs nativos ou contratos internos | Compatibilidade com consumidores atuais e redução do contexto; reafirma ADR-08/19. Processo incremental descrito em §16. |
 
 ---
@@ -379,7 +383,7 @@ Três resources:
 O [SDD-EVO-001](docs/SDD-EVO-001.md) registra o roadmap E0–E13, dependências, gates de release, decisões a validar e matriz inicial de regressões. É planejamento, não aprovação automática de alterações de comportamento. As regras e ADRs desta SPEC (inclusive RN-06/08/10/11/14 e ADR-07/15/19/20) permanecem vigentes até revisão explícita.
 
 - **RN-EVO-001** Cada mudança de contrato deve ser rastreável a requisito, critérios de aceite, teste, issue e PR; registrar ADR quando houver decisão arquitetural ou alteração de política. Atualizar a SPEC ou documento normativo referenciado e obter aprovação da mudança antes de alterar código. Não sobrescrever regras vigentes para acomodar a implementação.
-- **RN-EVO-002** A interface principal do hub mantém exatamente `list_mcp_tools` e `call_mcp_tool`. Novas capacidades usam contratos internos ou MCPs nativos, sem ampliar a interface principal; preservar consumidores e isolamento por usuário.
+- **RN-EVO-002** O hub expõe cinco operações fixas (§8), inclusive para credenciais com escopo vazio. As permissões vigentes filtram os resultados de descoberta e as operações sobre cada recurso.
 - **RN-EVO-003** Testes de desenvolvimento/CI usam recursos descartáveis e credenciais sintéticas, nunca segredos ou APIs de produção. Fixtures sem saída externa por padrão; testes de rede isolados e controlados são a exceção explícita. Evidências não contêm segredos.
 
 ### Ciclo de entrega
@@ -452,7 +456,7 @@ Detalhes de uso, limitações e smoke: [E3-SECRETS-VARIABLES](docs/E3-SECRETS-VA
 
 ### E7 — Agrupamento por Serviço (App) e Importação de APIs (OpenAPI, Swagger, Knuckles Scribe e Postman)
 
-- **RestService (App):** entidade persistente por `userId` (`id`, `userId`, `slug`, `name`, `description`, `baseUrl`, `docsUrl`, `sourceFormat`) com unicidade `(userId, slug)`. `RestEndpoint.serviceId` é opcional (`onDelete: SetNull`), permitindo agrupar endpoints por serviço/app na UI (`/endpoints`), no seletor de escopo por credencial (`McpPicker`) e na descoberta do MCP `plugway-rest` (`list_api_endpoints({ service })` e `get_api_endpoint`), mantendo exatamente as 2 tools no hub `/mcp` (RN-EVO-002).
+- **RestService (App):** entidade persistente por `userId` (`id`, `userId`, `slug`, `name`, `description`, `baseUrl`, `docsUrl`, `sourceFormat`) com unicidade `(userId, slug)`. `RestEndpoint.serviceId` é opcional (`onDelete: SetNull`), permitindo agrupar endpoints por serviço/app na UI (`/endpoints`), no seletor de escopo por credencial (`McpPicker`) e na descoberta do MCP `plugway-rest` (`list_api_endpoints({ service })` e `get_api_endpoint`), mantendo a interface de descoberta REST do hub.
 - **RN-EVO-070 (Parser seguro sem rede):** `@plugway/core/openapi-import` analisa OpenAPI 3.0/3.1 (JSON/YAML), Swagger 2.0 (JSON/YAML) e Postman Collection v2.x (incluindo saídas do Knuckles Scribe) sem resolver `$ref` externos nem executar tags YAML customizadas. Limites: documento até 10 MiB, sem limite fixo de operações no preview ou no commit, schema resolvido até 64 KiB e profundidade máxima 16.
 - **RN-EVO-071 (Não-sobrescrita, validação e importação assíncrona via SSE):** preview não altera banco. A importação assíncrona (`POST /api/rest-endpoints/import/jobs` + `GET /api/rest-endpoints/import/jobs/:jobId/stream` em SSE) valida todas as URLs (`assertPublicEndpointUrl` com cache de DNS por origem), slugs (`SLUG_RE`), unicidade de `urlParams`, limites de schema e colisões contra o banco antes de persistir em lotes (com rollback em caso de erro inesperado), nunca sobrescrevendo endpoints existentes.
 - **RN-EVO-072 (Credenciais nunca importadas da spec):** esquemas de autenticação (`bearer`, `apiKey`, `basic`, `oauth2`) são apenas sinalizados para configuração manual pelo usuário com `secret: true` (cifrados em AES-256-GCM no commit); valores literais de tokens/chaves jamais são copiados da especificação.

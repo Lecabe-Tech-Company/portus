@@ -40,7 +40,7 @@ test('B17/T59 migration of populated legacy schema and repeat deploy', { timeout
     const copy = (name) => fs.cpSync(path.join(source, 'migrations', name), path.join(dir, name), { recursive: true });
     previous.forEach(copy);
     function deploy() {
-      const p = spawnSync('npm', ['exec', '-w', '@plugway/core', '--', 'prisma', 'migrate', 'deploy', '--schema', path.join(temp, 'schema.prisma')], {
+      const p = spawnSync(process.execPath, [require.resolve('prisma/build/index.js'), 'migrate', 'deploy', '--schema', path.join(temp, 'schema.prisma')], {
         cwd: root, env: { ...process.env, DATABASE_URL: url }, encoding: 'utf8', timeout: 45000,
       });
       assert.equal(p.status, 0, 'migration command failed: ' + (p.error?.message ?? p.stderr ?? ''));
@@ -87,7 +87,13 @@ test('B17/T59 migration of populated legacy schema and repeat deploy', { timeout
     deploy();
     copy(grantAdminToolsMigration);
     deploy();
+    const previousGrant = await db.accessGrant.create({data: {userId: user.id, type: 'token', name: 'Legacy', tokenPrefix: 'test', tokenHash: randomUUID()}});
+    copy('20261202000000_skills');
     deploy();
+    deploy();
+    const migratedGrant = await db.accessGrant.findUniqueOrThrow({where: {id: previousGrant.id}, include: {skills: true}});
+    assert.deepEqual(migratedGrant.skills, []);
+    assert.equal(migratedGrant.tokenHash, previousGrant.tokenHash);
     const epAfter = await db.restEndpoint.findUniqueOrThrow({ where: { id: legacy.id } });
     assert.equal(epAfter.serviceId, null);
     assert.equal(epAfter.useServiceAuth, true);

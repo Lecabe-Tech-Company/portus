@@ -8,6 +8,7 @@ import {
   ChevronsUpDown,
   Coins,
   KeyRound,
+  Library,
   LayoutDashboard,
   LockKeyhole,
   LogOut,
@@ -53,6 +54,7 @@ function navGroups(user: Me): NavGroup[] {
       items: [
         { href: '/installations', label: 'Conectores', icon: Plug, match: ['/installations', '/catalog'] },
         { href: '/endpoints', label: 'APIs', icon: Webhook },
+        { href: '/skills', label: 'Skills', icon: Library },
       ],
     },
     {
@@ -420,8 +422,9 @@ function Shell({ children }: { children: React.ReactNode }) {
 
       <main
         id="main"
+        tabIndex={-1}
         className={cn(
-          'min-w-0 transition-[padding] duration-200',
+          'min-w-0 outline-none motion-safe:transition-[padding] motion-safe:duration-200',
           collapsed ? 'lg:pl-[var(--sidebar-width-collapsed)]' : 'lg:pl-[var(--sidebar-width)]',
         )}
       >

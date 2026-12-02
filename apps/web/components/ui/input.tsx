@@ -3,7 +3,7 @@ import { cn } from '@/lib/utils';
 
 /** Classes compartilhadas por todos os controles de formulário (Input, Select, Combobox…). */
 export const controlClasses = cn(
-  'w-full rounded-[var(--radius-field)] border border-[var(--border)] bg-[var(--surface)] text-[13px] text-[var(--title)] outline-none',
+  'w-full rounded-[var(--radius-field)] border border-[var(--border)] bg-[var(--surface)] text-base sm:text-[13px] text-[var(--title)] outline-none',
   'transition-[border-color,box-shadow] duration-150 placeholder:text-[var(--placeholder)]',
   'hover:border-[var(--border-strong)]',
   'focus-visible:border-[var(--accent)] focus-visible:ring-[3px] focus-visible:ring-[var(--focus-ring)]',

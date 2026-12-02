@@ -32,6 +32,8 @@ services:
   api:
     build: { context: ., target: api }
     expose: ["3001"]
+    volumes:
+      - skill-artifacts:/var/lib/plugway/skills
     environment:
       DATABASE_URL: ${DATABASE_URL:?}
       REDIS_URL: ${REDIS_URL:?}
@@ -114,3 +116,4 @@ networks:
 volumes:
   runner-installs: {}
   mcp-models: {}
+  skill-artifacts: {}

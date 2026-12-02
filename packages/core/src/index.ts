@@ -19,3 +19,4 @@ export {
   type StoredValueErrorCode, type StoredValueMetadata, type CreateStoredValueInput, type UpdateStoredValueInput,
 } from './stored-values';
 export { compileRestReferences, replaceRestReferences, adminMappings, publicMappings, RestReferenceError } from './rest-references';
+export * from './skill-access';

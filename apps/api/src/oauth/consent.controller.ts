@@ -7,6 +7,7 @@ import {
   oauthCodeKey,
   oauthRequestKey,
   prisma,
+  publishedSkills,
   randomToken,
   type IssuedCode,
   type PendingAuthorization,
@@ -15,9 +16,10 @@ import {
 import { CurrentUser } from '../common/session';
 import { RedisService } from '../common/redis.service';
 import { ZodPipe } from '../common/zod';
-import { grantScopeItemSchema, normalizeGrantScopes } from '../grants/grants.controller';
+import { grantScopeItemSchema, normalizeGrantScopes, normalizeSkillIds, skillIdsSchema } from '../grants/grants.controller';
 
 const approveSchema = z.object({
+  skillIds: skillIdsSchema,
   installationIds: z.array(z.string().uuid()).max(500).optional(),
   installations: z.array(grantScopeItemSchema).max(500).optional(),
   name: z.string().trim().min(1).max(80).optional(),
@@ -69,6 +71,7 @@ export class ConsentController {
         })
       : [];
     return {
+      skills: await publishedSkills(user.id),
       clientName: req.clientName ?? 'Cliente MCP',
       redirectHost: new URL(req.redirectUri).host,
       scopes: req.scopes,
@@ -97,6 +100,7 @@ export class ConsentController {
       userId: user.id,
       installationIds: installationScopes.map((s) => s.installationId),
       installationScopes,
+      skillIds: await normalizeSkillIds(user.id, body.skillIds),
       grantName: body.name || req.clientName || 'Cliente OAuth',
       allowAdminTools: user.role === 'admin' && Boolean(body.allowAdminTools),
     };

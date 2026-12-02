@@ -1,6 +1,6 @@
 import { BadRequestException, Body, Controller, Delete, Get, HttpCode, NotFoundException, Param, ParseUUIDPipe, Patch, Post } from '@nestjs/common';
 import { z } from 'zod';
-import { configuredEndpointIds, newAccessToken, Prisma, prisma, type GrantInstallationScope, type User } from '@plugway/core';
+import { configuredEndpointIds, publishedSkills, newAccessToken, Prisma, prisma, type GrantInstallationScope, type User } from '@plugway/core';
 import { CurrentUser } from '../common/session';
 import { ZodPipe } from '../common/zod';
 
@@ -12,7 +12,10 @@ export const grantScopeItemSchema = z.object({
   allowedEndpoints: z.array(z.string().uuid()).max(500).nullable().optional(),
 });
 
+export const skillIdsSchema = z.array(z.string().uuid()).max(500).optional();
+
 const createSchema = z.object({
+  skillIds: skillIdsSchema,
   name: z.string().trim().min(1, 'Informe um nome').max(80),
   installationIds: z.array(z.string().uuid()).max(500).optional(),
   installations: z.array(grantScopeItemSchema).max(500).optional(),
@@ -20,6 +23,7 @@ const createSchema = z.object({
   allowAdminTools: z.boolean().optional().default(false),
 });
 const updateSchema = z.object({
+  skillIds: skillIdsSchema,
   name: z.string().trim().min(1).max(80).optional(),
   installationIds: z.array(z.string().uuid()).max(500).optional(),
   installations: z.array(grantScopeItemSchema).max(500).optional(),
@@ -29,6 +33,7 @@ const updateSchema = z.object({
 });
 
 export const grantInclude = {
+  skills: { select: { skillId: true } },
   installations: {
     include: {
       installation: {
@@ -58,6 +63,7 @@ export function publicGrant(
   return {
     id: g.id,
     type: g.type,
+    skillIds: g.skills.map((s) => s.skillId),
     name: g.name,
     tokenPrefix: g.tokenPrefix,
     clientName: meta?.client_name ?? null,
@@ -112,6 +118,15 @@ export async function assertOwnInstallations(userId: string, ids: string[]) {
   return unique;
 }
 
+export async function normalizeSkillIds(userId: string, ids: string[] = []) {
+  const unique = [...new Set(ids)];
+  if (unique.length) {
+    const count = await prisma.skill.count({ where: { id: { in: unique }, package: { userId } } });
+    if (count !== unique.length) throw new BadRequestException({ message: 'Skill inválida', fields: { skillIds: 'Skill inválida' } });
+  }
+  return unique;
+}
+
 export async function normalizeGrantScopes(
   userId: string,
   input: { installations?: z.infer<typeof grantScopeItemSchema>[]; installationIds?: string[] },
@@ -149,6 +164,11 @@ export class GrantsController {
     });
   }
 
+  @Get('skills')
+  async skills(@CurrentUser() user: User) {
+    return publishedSkills(user.id);
+  }
+
   @Get()
   async list(@CurrentUser() user: User) {
     const since30d = new Date(Date.now() - 30 * 86400_000);
@@ -169,12 +189,14 @@ export class GrantsController {
   @Post()
   async create(@CurrentUser() user: User, @Body(new ZodPipe(createSchema)) body: z.infer<typeof createSchema>) {
     const scopes = await normalizeGrantScopes(user.id, body);
+    const skillIds = await normalizeSkillIds(user.id, body.skillIds);
     const { token, hash, display } = newAccessToken('token');
     const [g, endpoints] = await Promise.all([
       prisma.accessGrant.create({
         data: {
           userId: user.id,
           type: 'token',
+          skills: { create: skillIds.map((skillId) => ({ skillId })) },
           name: body.name,
           tokenPrefix: display,
           tokenHash: hash,
@@ -206,6 +228,10 @@ export class GrantsController {
     const hasScope = body.installations !== undefined || body.installationIds !== undefined;
     const scopes = hasScope ? await normalizeGrantScopes(user.id, body) : undefined;
     const updateData: Prisma.AccessGrantUpdateInput = {};
+    if (body.skillIds !== undefined) {
+      const skillIds = await normalizeSkillIds(user.id, body.skillIds);
+      updateData.skills = { deleteMany: {}, create: skillIds.map((skillId) => ({ skillId })) };
+    }
     if (body.name !== undefined) updateData.name = body.name;
     if (body.allowAdminTools !== undefined) {
       updateData.allowAdminTools = user.role === 'admin' && Boolean(body.allowAdminTools);

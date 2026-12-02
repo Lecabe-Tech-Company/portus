@@ -4,6 +4,7 @@ import { Suspense, useEffect, useRef, useState } from 'react';
 import { useSearchParams } from 'next/navigation';
 import { ShieldCheck } from 'lucide-react';
 import { Logo } from '@/components/brand';
+import { SkillPicker, type SkillOption } from '@/components/skill-picker';
 import { McpPicker } from '@/components/mcp-picker';
 import { FormAlert } from '@/components/auth/auth-field';
 import { Button } from '@/components/ui/button';
@@ -19,6 +20,7 @@ type Request = {
   clientName: string;
   redirectHost: string;
   scopes: string[];
+  skills: SkillOption[];
   canGrantAdminTools?: boolean;
   installations: {
     id: string;
@@ -45,6 +47,7 @@ function ConsentRequest({ id }: { id: string }) {
   const lifetime = useRef<AbortController | null>(null);
   const [req, setReq] = useState<Request | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [skillIds, setSkillIds] = useState<string[]>([]);
   const [scope, setScope] = useState<GrantScopeMap>({});
   const [name, setName] = useState('');
   const [allowAdminTools, setAllowAdminTools] = useState(false);
@@ -90,7 +93,7 @@ function ConsentRequest({ id }: { id: string }) {
       }));
       const res = await api.post<{ redirectUrl: string }>(
         `/oauth/requests/${encodeURIComponent(id)}/${kind}`,
-        kind === 'approve' ? { installations, name, ...(req?.canGrantAdminTools ? { allowAdminTools } : {}) } : {},
+        kind === 'approve' ? { installations, skillIds, name, ...(req?.canGrantAdminTools ? { allowAdminTools } : {}) } : {},
       );
       if (isCurrent(id, signal)) window.location.href = res.redirectUrl;
     } catch (err) {
@@ -107,10 +110,10 @@ function ConsentRequest({ id }: { id: string }) {
     <div className="grid gap-6">
       <div className="border-b border-[var(--border)] pb-4">
         <h1 className="text-[22px] font-semibold tracking-[-0.02em] text-[var(--title)]">
-          <span className="text-[var(--accent)]">{req.clientName}</span> quer acessar seus conectores
+          <span className="text-[var(--accent)]">{req.clientName}</span> quer acessar seus recursos do Plugway
         </h1>
         <p className="mt-1.5 text-[13.5px] text-[var(--muted)]">
-          Depois de autorizar, você volta para <strong className="code-block text-[var(--title)]">{req.redirectHost}</strong>. O cliente só vê os conectores, ferramentas e endpoints liberados abaixo.
+          Depois de autorizar, você volta para <strong className="code-block text-[var(--title)]">{req.redirectHost}</strong>. O cliente só vê os conectores, ferramentas, endpoints e skills liberados abaixo.
         </p>
       </div>
 
@@ -135,6 +138,7 @@ function ConsentRequest({ id }: { id: string }) {
       )}
 
       <McpPicker items={req.installations} value={scope} onChange={setScope} />
+      <SkillPicker items={req.skills ?? []} selected={skillIds} onChange={setSkillIds} />
 
       <div className="max-w-md">
         <FormField id="cname" label="Nome desta credencial" hint="Use um nome que ajude a reconhecer este cliente.">

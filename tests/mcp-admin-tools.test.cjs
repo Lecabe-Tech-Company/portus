@@ -31,7 +31,7 @@ async function listToolsFor(ctx) {
   }
 }
 
-test('hub ALWAYS exposes strictly list_mcp_tools and call_mcp_tool at top level (including for admin with allowAdminTools=true)', async () => {
+test('hub ALWAYS exposes the five fixed tools at top level (including for admin with allowAdminTools=true)', async () => {
   for (const ctx of [
     { grantId: 'g-1', userId: 'u-1' },
     { grantId: 'g-1', userId: 'u-1', role: 'user', allowAdminTools: true },
@@ -39,7 +39,7 @@ test('hub ALWAYS exposes strictly list_mcp_tools and call_mcp_tool at top level 
     { grantId: 'g-1', userId: 'u-1', role: 'admin', allowAdminTools: true },
   ]) {
     const tools = await listToolsFor(ctx);
-    assert.deepEqual(tools, ['call_mcp_tool', 'list_mcp_tools']);
+    assert.deepEqual(tools, ['call_mcp_tool', 'list_mcp_tools', 'prepare_skill_download', 'read_skill', 'search_skills']);
   }
 });
 

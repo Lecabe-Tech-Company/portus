@@ -63,7 +63,7 @@ app.post('/mcp', express.json({ limit: '4mb' }), bearer, async (req, res) => {
     userId: extra.userId,
     role: extra.role,
     allowAdminTools: Boolean(extra.allowAdminTools),
-  });
+  }, redis);
   const transport = new StreamableHTTPServerTransport({ sessionIdGenerator: undefined, enableJsonResponse: true });
   res.on('close', () => {
     void transport.close();

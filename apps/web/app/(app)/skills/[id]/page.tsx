@@ -1,0 +1,123 @@
+'use client';
+
+import Link from 'next/link';
+import { use, useState } from 'react';
+import { useSearchParams } from 'next/navigation';
+import { toast } from 'react-toastify';
+import { ErrorState } from '@/components/empty-state';
+import { PageHeader } from '@/components/page-header';
+import { SkillPicker } from '@/components/skill-picker';
+import { Button } from '@/components/ui/button';
+import { FormField } from '@/components/ui/form-field';
+import { Input } from '@/components/ui/input';
+import { SearchSelect } from '@/components/ui/search-select';
+import { Skeleton } from '@/components/ui/skeleton';
+import { api, errorMessage } from '@/lib/api';
+import { formatDate, useApi } from '@/lib/hooks';
+import type { CompatibilityCheck, PackageDetail, SkillRevision } from '@/lib/skill-packages';
+
+const outcomes = {passed: 'Confirmado', failed: 'Falhou', limited: 'Com limitação'};
+const clients = {codex: 'Codex', 'claude-code': 'Claude Code'};
+
+function Evidence({revision, reload}: { revision: SkillRevision; reload: () => Promise<void> }) {
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  const [client, setClient] = useState<CompatibilityCheck['client']>('codex');
+  const [status, setStatus] = useState<CompatibilityCheck['status']>('passed');
+  async function save(event: React.FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const form = event.currentTarget;
+    const data = new FormData(form);
+    setError('');
+    setBusy(true);
+    try {
+      await api.post('/skills/revisions/' + revision.id + '/checks', {...Object.fromEntries(data), client, status, platform: 'win32-x64'});
+      await reload();
+      form.reset();
+      toast.success('Teste registrado nesta revisão.');
+    } catch (cause) { setError(errorMessage(cause)); }
+    finally { setBusy(false); }
+  }
+  return <section className="grid gap-4">
+    <h2 className="text-lg font-semibold">Compatibilidade desta revisão</h2>
+    <div className="grid gap-5 sm:grid-cols-2">{(['codex', 'claude-code'] as const).map(key => {
+      const checks = revision.checks.filter(check => check.client === key);
+      return <section key={key} className="border-t border-[var(--border)] pt-3">
+        <h3 className="font-semibold">{clients[key]}</h3>
+        {checks.length === 0 && <p className="text-sm text-[var(--muted)]">Ainda não testada.</p>}
+        {checks.map(check => <div key={check.id} className="mt-3 break-words text-sm">
+          <p><strong>{outcomes[check.status]}</strong> · {check.action}</p>
+          <p>{check.evidence}</p>
+          <p className="text-[var(--muted)]">{check.clientVersion} · {check.platform} · {formatDate(check.createdAt)}{check.installer ? ' · ' + check.installer : ''}</p>
+        </div>)}
+      </section>;
+    })}</div>
+    <details>
+      <summary className="cursor-pointer font-medium">Registrar teste em Windows x64</summary>
+      <form onSubmit={save} className="mt-4 grid gap-4 sm:grid-cols-2">
+        <FormField id="client" label="Cliente"><SearchSelect value={client} onValueChange={v => setClient(v as typeof client)}><option value="codex">Codex</option><option value="claude-code">Claude Code</option></SearchSelect></FormField>
+        <FormField id="version" label="Versão do cliente"><Input name="clientVersion" required /></FormField>
+        <FormField id="action" label="Ação testada"><Input name="action" required placeholder="Gerar um plano no projeto" /></FormField>
+        <FormField id="outcome" label="Resultado"><SearchSelect value={status} onValueChange={v => setStatus(v as typeof status)}>{Object.entries(outcomes).map(([v,label]) => <option key={v} value={v}>{label}</option>)}</SearchSelect></FormField>
+        <FormField id="installer" label="Instalador utilizado" optional><Input name="installer" /></FormField>
+        <FormField id="evidence" label="O que aconteceu"><Input name="evidence" required placeholder="Arquivo gerado, saída observada ou limitação" /></FormField>
+        {error && <ErrorState message={error} />}
+        <Button className="justify-self-start" loading={busy}>Salvar teste</Button>
+      </form>
+    </details>
+  </section>;
+}
+
+function RevisionView({pkg, revision, reload}: {pkg: PackageDetail; revision: SkillRevision; reload: () => Promise<void>}) {
+  const [ids, setIds] = useState<string[]>(revision.selectedSkillIds);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  async function publish() {
+    setBusy(true); setError('');
+    try {
+      await api.post('/skills/packages/' + pkg.id + '/publish', {revisionId: revision.id, skillIds: ids, expectedRevisionId: pkg.publishedRevisionId});
+      await reload();
+      toast.success('Seleção publicada. Gerencie o acesso em Credenciais.');
+    } catch (cause) { setError(errorMessage(cause)); }
+    finally { setBusy(false); }
+  }
+  return <div className="grid gap-7">
+    <p className="font-medium">{revision.artifacts.some(a => a.requiresInstaller) ? 'Este pacote requer preparação com instalador no projeto.' : 'Esta revisão pode ser usada sem instalador.'}</p>
+    <Evidence revision={revision} reload={reload} />
+    <details>
+      <summary className="cursor-pointer font-medium">Origem e arquivos da distribuição</summary>
+      <dl className="mt-3 grid gap-2 break-words text-sm">{Object.entries(revision.provenance).map(([key, value]) => <div key={key}><dt className="font-medium">{key}</dt><dd className="break-all">{typeof value === 'string' ? value : JSON.stringify(value)}</dd></div>)}</dl>
+      <ul className="mt-4 divide-y divide-[var(--border)] text-sm">{revision.artifacts.map((a,i) => <li key={i} className="py-2">
+        <p>{a.client === 'any' ? 'Ambos os clientes' : clients[a.client as keyof typeof clients] ?? a.client} · {a.platform === 'any' ? 'Independente do sistema' : a.platform === 'win32-x64' ? 'Windows x64' : a.platform} · {(a.size / 1048576).toLocaleString('pt-BR', {maximumFractionDigits: 2})} MiB</p>
+        <p>{a.requiresInstaller ? 'Executa instalador no projeto' : 'Pronto para uso após extração'} · {a.skillKeys.join(', ')}</p>
+        <p className="whitespace-pre-wrap break-words text-[var(--muted)]">{a.instructions}</p>
+      </li>)}</ul>
+    </details>
+    {revision.artifacts.some(a => a.skillKeys.length > 1) && <p className="text-sm">Esta revisão tem uma distribuição compartilhada. Para baixá-la, publique e libere na credencial todas as skills que constam nesse arquivo.</p>}
+    {error && <ErrorState message={error} />}
+    <div className="flex flex-wrap items-center gap-4">
+      <Button loading={busy} disabled={!ids.length} onClick={() => void publish()}>Publicar seleção desta revisão</Button>
+      <Link href="/credentials" className="text-sm underline underline-offset-4">Liberar por credencial</Link>
+    </div>
+    <SkillPicker items={revision.skills} selected={ids} onChange={setIds} legend="Skills para publicar" />
+  </div>;
+}
+
+export default function SkillPackagePage({params}: {params: Promise<{id: string}>}) {
+  const {id} = use(params);
+  const query = useSearchParams();
+  const pkg = useApi<PackageDetail>('/skills/packages/' + id);
+  const [selected, setSelected] = useState('');
+  const revision = pkg.data?.revisions.find(r => r.id === (selected || query.get('revision') || pkg.data?.publishedRevisionId)) ?? pkg.data?.revisions[0];
+  return <>
+    <PageHeader title={pkg.data?.name ?? 'Pacote de skills'} description={pkg.data?.sourceKey} back={{label:'Skills',href:'/skills'}} />
+    {pkg.error && <ErrorState message={pkg.error} onRetry={() => void pkg.reload()} />}
+    {pkg.loading && <Skeleton className="h-48" />}
+    {pkg.data && revision && <>
+      <FormField id="revision" label="Revisão" className="mb-5 max-w-lg">
+        <SearchSelect value={revision.id} onValueChange={setSelected}>{pkg.data.revisions.map(r => <option key={r.id} value={r.id}>{r.revision}{r.id === pkg.data?.publishedRevisionId ? ' · Publicada' : ''}</option>)}</SearchSelect>
+      </FormField>
+      <RevisionView key={revision.id} pkg={pkg.data} revision={revision} reload={pkg.reload} />
+    </>}
+  </>;
+}

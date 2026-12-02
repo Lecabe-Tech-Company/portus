@@ -1125,7 +1125,7 @@ export default function ImportApiPage() {
                               disabled={committing}
                               className={cn(
                                 'code-block h-8 text-[12px]',
-                                conflict && 'border-[var(--destructive)] focus-visible:ring-[var(--destructive)]/25',
+                                conflict && 'border-[var(--danger)] focus-visible:ring-[var(--danger)]/25',
                               )}
                               value={curSlug}
                               onChange={(e) => {
@@ -1134,7 +1134,7 @@ export default function ImportApiPage() {
                               }}
                             />
                             {conflict && (
-                              <p className="mt-0.5 text-[11px] text-[var(--destructive)]">Slug já existe ou duplicado</p>
+                              <p className="mt-0.5 text-[11px] text-[var(--danger)]">Slug já existe ou duplicado</p>
                             )}
                           </div>
                         )}
@@ -1185,7 +1185,7 @@ export default function ImportApiPage() {
                 importJob.status === 'completed'
                   ? 'border-[var(--success)]/40 bg-[var(--success)]/5'
                   : importJob.status === 'failed'
-                    ? 'border-[var(--destructive)]/40 bg-[var(--destructive)]/5'
+                    ? 'border-[var(--danger)]/40 bg-[var(--danger)]/5'
                     : 'border-[var(--accent)]/40 bg-[var(--surface)]',
               )}
             >
@@ -1194,7 +1194,7 @@ export default function ImportApiPage() {
                   {importJob.status === 'completed' ? (
                     <CheckCircle2 className="h-4 w-4 text-[var(--success)]" />
                   ) : importJob.status === 'failed' ? (
-                    <AlertTriangle className="h-4 w-4 text-[var(--destructive)]" />
+                    <AlertTriangle className="h-4 w-4 text-[var(--danger)]" />
                   ) : (
                     <Loader2 className="h-4 w-4 animate-spin text-[var(--accent-strong)]" />
                   )}
@@ -1234,7 +1234,7 @@ export default function ImportApiPage() {
                         ? 'bg-[var(--warning)]'
                         : 'bg-[var(--success)]'
                       : importJob.status === 'failed'
-                        ? 'bg-[var(--destructive)]'
+                        ? 'bg-[var(--danger)]'
                         : 'bg-[var(--accent)]',
                   )}
                   style={{ width: `${Math.max(2, Math.min(100, importJob.percent))}%` }}
@@ -1261,7 +1261,7 @@ export default function ImportApiPage() {
                       <li key={`${item.slug}-${idx}`} className="flex flex-wrap items-baseline gap-2 py-1.5">
                         <HttpMethodBadge method={item.method} />
                         <code className="code-block font-medium text-[var(--title)]">{item.slug}</code>
-                        <span className="text-[var(--destructive)]">{item.reason}</span>
+                        <span className="text-[var(--danger)]">{item.reason}</span>
                       </li>
                     ))}
                   </ul>

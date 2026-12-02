@@ -34,6 +34,8 @@ model User {
   sessions      Session[]
   authTokens    AuthToken[]
   installations Installation[]
+  skillPackages SkillPackage[]
+  skillImportJobs SkillImportJob[]
   grants        AccessGrant[]
   templates     Template[]     @relation("TemplateAuthor")
   reviewed      Template[]     @relation("TemplateReviewer")
@@ -242,6 +244,7 @@ model AccessGrant {
   allowAdminTools  Boolean   @default(false)
   createdAt        DateTime  @default(now())
 
+  skills        AccessGrantSkill[]
   installations AccessGrantInstallation[]
   logs          CallLog[]
 
@@ -446,4 +449,91 @@ model RestEndpointStoredValueRef {
 
   @@id([userId, endpointId, storedValueId])
   @@index([userId, storedValueId])
+}
+
+model SkillPackage {
+  id                  String @id @default(uuid())
+  userId              String
+  user                User @relation(fields: [userId], references: [id], onDelete: Cascade)
+  sourceKey           String
+  name                String
+  publishedRevisionId String? @unique
+  publishedRevision   SkillRevision? @relation("PublishedRevision", fields: [publishedRevisionId], references: [id], onDelete: SetNull)
+  revisions           SkillRevision[] @relation("PackageRevisions")
+  skills              Skill[]
+  createdAt           DateTime @default(now())
+  updatedAt           DateTime @updatedAt
+
+  @@unique([userId, sourceKey])
+}
+
+model Skill {
+  id        String @id @default(uuid())
+  packageId String
+  package   SkillPackage @relation(fields: [packageId], references: [id], onDelete: Cascade)
+  key       String
+  grants    AccessGrantSkill[]
+
+  @@unique([packageId, key])
+}
+
+model SkillRevision {
+  id               String @id @default(uuid())
+  packageId        String
+  package          SkillPackage @relation("PackageRevisions", fields: [packageId], references: [id], onDelete: Cascade)
+  publishedBy      SkillPackage? @relation("PublishedRevision")
+  revision         String
+  provenance       Json
+  manifest         Json
+  selectedSkillIds String[] @default([])
+  publishedAt      DateTime?
+  createdAt        DateTime @default(now())
+  checks           SkillCheck[]
+
+  @@unique([packageId, revision])
+  @@index([packageId, createdAt])
+}
+
+model AccessGrantSkill {
+  grantId String
+  grant   AccessGrant @relation(fields: [grantId], references: [id], onDelete: Cascade)
+  skillId String
+  skill   Skill @relation(fields: [skillId], references: [id], onDelete: Cascade)
+
+  @@id([grantId, skillId])
+  @@index([skillId])
+}
+
+model SkillImportJob {
+  id         String @id @default(uuid())
+  userId     String
+  user       User @relation(fields: [userId], references: [id], onDelete: Cascade)
+  source     String
+  status     String
+  leaseUntil DateTime?
+  attemptId  String?
+  error      String?
+  packageId  String?
+  revisionId String?
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+
+  @@index([status, leaseUntil])
+  @@index([userId, createdAt])
+}
+
+model SkillCheck {
+  id            String @id @default(uuid())
+  revisionId    String
+  revision      SkillRevision @relation(fields: [revisionId], references: [id], onDelete: Cascade)
+  client        String
+  clientVersion String
+  platform      String
+  action        String
+  status        String
+  evidence      String
+  installer     String?
+  createdAt     DateTime @default(now())
+
+  @@index([revisionId])
 }

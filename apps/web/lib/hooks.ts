@@ -38,8 +38,18 @@ export function useApi<T>(path: string | null, opts: { pollMs?: number } = {}) {
 
   useEffect(() => {
     if (!opts.pollMs) return;
-    const t = setInterval(() => void reload(), opts.pollMs);
-    return () => clearInterval(t);
+    let polling = false;
+    const refreshVisible = async () => {
+      if (document.hidden || polling) return;
+      polling = true;
+      try { await reload(); } finally { polling = false; }
+    };
+    const t = setInterval(refreshVisible, opts.pollMs);
+    document.addEventListener('visibilitychange', refreshVisible);
+    return () => {
+      clearInterval(t);
+      document.removeEventListener('visibilitychange', refreshVisible);
+    };
   }, [opts.pollMs, reload]);
 
   return { data, error, loading, reload, setData };
