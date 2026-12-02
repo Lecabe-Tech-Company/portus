@@ -13,6 +13,7 @@ import { ZodPipe } from '../common/zod';
 import { RestEndpointsService } from './rest-endpoints.service';
 
 const slug = z.string().trim().toLowerCase();
+const activateDraftsSchema = z.object({ serviceId: z.string().uuid().nullable() });
 const name = z.string().trim().min(1, 'Informe um nome').max(80);
 const jsonObject = z.record(z.unknown()).nullable();
 
@@ -72,6 +73,15 @@ export class RestEndpointsController {
   @Post()
   create(@CurrentUser() user: User, @Body(new ZodPipe(createSchema)) body: z.infer<typeof createSchema>) {
     return this.svc.create(user, body);
+  }
+
+  @Post('activate-drafts')
+  @HttpCode(200)
+  activateDrafts(
+    @CurrentUser() user: User,
+    @Body(new ZodPipe(activateDraftsSchema)) body: z.infer<typeof activateDraftsSchema>,
+  ) {
+    return this.svc.activateDrafts(user, body.serviceId);
   }
 
   @Get(':id')

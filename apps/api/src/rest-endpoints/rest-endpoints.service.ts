@@ -390,6 +390,20 @@ export class RestEndpointsService {
     return this.detail(updated);
   }
 
+  async activateDrafts(user: User, serviceId: string | null) {
+    await this.assertOwnService(user, serviceId);
+    const result = await prisma.restEndpoint.updateMany({
+      where: { userId: user.id, serviceId, enabled: false },
+      data: { enabled: true },
+    });
+    try {
+      await refreshUserBuiltinInstallations(user.id);
+    } catch {
+      throw new HttpException('Endpoints ativos. Repita a ação para atualizar o catálogo do conector REST.', 503);
+    }
+    return result;
+  }
+
   async remove(user: User, id: string) {
     await this.owned(user, id);
     await prisma.restEndpoint.delete({ where: { id } });

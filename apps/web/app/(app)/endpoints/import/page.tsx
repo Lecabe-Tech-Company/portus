@@ -938,7 +938,7 @@ export default function ImportApiPage() {
               <label className="flex cursor-pointer items-start gap-2.5 rounded-[var(--radius-control)] border border-[var(--border)] bg-[var(--surface-footer)] p-3 text-[12.5px] text-[var(--title)]">
                 <Checkbox checked={draftMode} onCheckedChange={(v) => setDraftMode(Boolean(v))} className="mt-0.5" />
                 <span>
-                  <strong>Salvar como rascunho (recomendado)</strong> — endpoints ficam desativados até você revisar credenciais e ativá-los individualmente. Desmarque para já ativar imediatamente para o MCP Plugway REST.
+                  <strong>Salvar como rascunho (recomendado)</strong> — revise as credenciais e depois ative os endpoints individualmente ou em massa na página da API. Desmarque para ativá-los já na importação.
                 </span>
               </label>
             </div>

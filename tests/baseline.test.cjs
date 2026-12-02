@@ -130,6 +130,30 @@ after(async () => {
   globalThis.fetch = realFetch;
 });
 
+test('bulk activation enables all 112 drafts of the selected API once', async () => {
+  const [bulkOwner, bulkCookie] = await newUser('bulk');
+  const service = await prisma.restService.create({ data: { userId: bulkOwner.id, name: 'Bulk', slug: 'bulk' } });
+  const draft = { userId: bulkOwner.id, serviceId: service.id, name: 'Bulk', method: 'GET',
+    headers: core.encryptEndpointHeaders([]), url: fixture.origin + '/echo', enabled: false };
+  await prisma.restEndpoint.createMany({
+    data: Array.from({ length: 112 }, (_, i) => ({ ...draft, slug: 'bulk-' + i })),
+  });
+  const unassigned = await createRest('bulk-unassigned', { enabled: false }, bulkCookie);
+  const installation = await prisma.installation.create({ data: {
+    userId: bulkOwner.id, slug: 'plugway-rest', name: 'REST', transport: 'builtin', status: 'ok',
+    config: core.encryptJson({ values: {} }),
+  } });
+  const activate = (cookie) => api('POST', '/activate-drafts', { serviceId: service.id }, cookie);
+  assert.equal((await activate(outsiderCookie)).status, 400);
+  assert.deepEqual(await (await activate(bulkCookie)).json(), { count: 112 });
+  const cacheKey = { installationId: installation.id };
+  await prisma.toolCache.delete({ where: cacheKey });
+  assert.deepEqual(await (await activate(bulkCookie)).json(), { count: 0 });
+  assert.ok(await prisma.toolCache.findUnique({ where: cacheKey }));
+  assert.equal(await prisma.restEndpoint.count({ where: { serviceId: service.id, enabled: true } }), 112);
+  assert.equal((await prisma.restEndpoint.findUniqueOrThrow({ where: { id: unassigned.id } })).enabled, false);
+});
+
 test('B01/T01 GET path encoded and query mapped', async () => {
   const mappings = core.parseUrlParams([{ name: 'id', in: 'path' }, { name: 'page', in: 'query', type: 'integer' }]);
   const result = await core.executeRestEndpoint(endpoint({ url: fixture.origin + '/items/{id}', urlParams: mappings }), { pathParams: { id: 'a/b' }, query: { page: 2 } });
