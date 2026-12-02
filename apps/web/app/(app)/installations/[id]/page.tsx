@@ -886,8 +886,14 @@ export default function InstallationDetailPage({ params }: { params: Promise<{ i
           <div className="flex flex-wrap items-center gap-3 rounded-[var(--radius-control)] border border-[var(--info-border)] bg-[var(--info-soft)] px-4 py-3 text-[13px]">
             <ArrowUpCircle className="h-4 w-4 text-[var(--accent)]" aria-hidden="true" />
             <span className="flex-1">
-              Nova versão aprovada:{' '}
-              <code className="code-block">{inst.newerVersion.packageRef ?? inst.newerVersion.url}</code>
+              {inst.newerVersion.official ? (
+                <>Há um <strong>conector oficial</strong> para este MCP, com o app OAuth do Plugway. Ao atualizar, você autoriza de novo.</>
+              ) : (
+                <>
+                  Nova versão aprovada:{' '}
+                  <code className="code-block">{inst.newerVersion.packageRef ?? inst.newerVersion.url}</code>
+                </>
+              )}
             </span>
             <Button size="sm" onClick={() => run('upgrade')} loading={busy === 'upgrade'}>
               Atualizar

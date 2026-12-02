@@ -255,7 +255,7 @@ Ordem de escolha do client OAuth, por instalação:
 2. **App do template**: cadastrado pelo admin em Admin → Templates → App OAuth.
 3. **DCR**: registro dinâmico no authorization server do upstream, guardado por instalação.
 
-Controles: PKCE S256 sempre; `state` aleatório de uso único, amarrado à sessão e com expiração de 10 min; `redirect_uri` fixo; `resource` (RFC 8707) enviado quando o upstream anuncia; escopos padrão do template, sobrescrevíveis por instalação. A UI mostra a URL de callback para o usuário cadastrar no provedor.
+Controles: PKCE S256 sempre; `state` aleatório de uso único, amarrado à sessão e com expiração de 15 min (Q30: o consentimento do Google com MFA pode passar de 10 min); `redirect_uri` fixo; `resource` (RFC 8707) enviado quando o upstream anuncia; escopos padrão do template, sobrescrevíveis por instalação. A UI mostra a URL de callback para o usuário cadastrar no provedor.
 
 ### 9.3 Outros controles
 
@@ -377,7 +377,6 @@ Três resources:
 ## 15. Perguntas em aberto
 
 - Host do Coolify permite as capabilities do nsjail? Passou em Docker local; rodar `selftest` após o primeiro deploy. Plano B: `privileged` no runner ou gVisor (`runsc`).
-- Quais conectores OAuth estão em modo `manual` em produção? Rodar `scripts/oauth-probe-report.mjs` (OC-00) no container da API. Expiração do `state` OAuth upstream: §9.2 diz 10 min, o código usa 15 min (decidir em OC-01).
 
 ---
 
@@ -487,3 +486,15 @@ Proposta em [OC-CONECTORES-OAUTH](docs/OC-CONECTORES-OAUTH.md), com análise pr�
 - **RN-OC-013:** na página da instalação, o `setupGuide` aparece junto do aviso de diagnóstico sempre que o conector precisa de ação (`needs_auth`, erro, ou modo manual sem client). Os guias e o vídeo ficam na aba **Guia**, que só aparece quando há conteúdo. O admin vê os guias na revisão do template. O guia por provedor do código continua no formulário do app OAuth.
 - **RN-OC-014:** `list_mcp_tools({ mcp })` inclui `usage` (`source: connector_author`, aviso de que é dado e não instrução, até 4 000 caracteres, `truncated` quando cortado). O guia não aparece na visão geral nem na busca por `query`. Instalação em `needs_auth` traz `reconnectUrl` na visão geral e na consulta por `mcp`.
 - **Aceite:** `tests/oc02-connector-guides.test.cjs` (normalização e rejeição de vídeo, uso do agente, hub com banco, XSS no markdown e iframe só de origem permitida).
+
+**OC-03 (conectores oficiais):**
+
+- **RN-OC-040/041:** definições em `packages/core/src/official-connectors.ts` (os guias ficam em TS, não em `.md`, para seguirem no `dist` da imagem). Primeiro lote (Q26): Google Calendar, Docs, Sheets, Slides, Tasks, Contacts e Chat, GitHub e Slack. Canva fica para quando a URL do MCP for confirmada. Credenciais em `PLUGWAY_OAUTH_<GOOGLE|GITHUB|SLACK>_CLIENT_ID/_SECRET`, repassadas pelo compose a `api` e `mcp`.
+- **RN-OC-001 aplicado aos oficiais:** o código fixa só o **issuer**. Na sincronização, os endpoints são descobertos a partir do próprio issuer (nunca a partir do MCP), exigindo que os metadados declarem o mesmo issuer. Oficial nunca aprende pin no primeiro uso.
+- **RN-OC-042/045:** sincronização na inicialização da API, idempotente. Na primeira vez, o oficial substitui (`supersedesId`) o template da comunidade com a mesma URL e herda o logo. Mudança de URL, escopos ou parâmetros gera nova versão.
+- **RN-OC-043/044:** coluna `official`, selo **Oficial** no catálogo (depois das tools nativas), slugs reservados, oficiais somente leitura no painel e nas ferramentas admin do MCP.
+- **RN-OC-046:** oficial sem credencial ou sem pin fica oculto, e o template da comunidade que ele substituiu volta a aparecer. Aba **Admin** → **Conectores oficiais** lista a situação e as variáveis pendentes (só nomes).
+- **RN-OC-047:** não se cadastra nem se troca app OAuth em template da comunidade. Os existentes continuam até serem removidos.
+- **Migração:** atualizar uma instalação para o oficial descarta os tokens do client antigo (status `needs_auth`), salvo se o usuário usa o próprio app.
+- **Q22–Q31:** escopos sem nenhum escopo restrito do Google; Drive, Gmail e Google Cloud ficam com "use seu próprio app"; `state` de 15 min; script de probe na imagem da API (`node scripts/oauth-probe-report.mjs`).
+- **Aceite:** `tests/oc03-official-connectors.test.cjs`. Guia de configuração no Coolify: [OAUTH-APPS-COOLIFY](docs/OAUTH-APPS-COOLIFY.md).

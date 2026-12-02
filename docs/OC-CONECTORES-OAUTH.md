@@ -1,6 +1,6 @@
 # OC — Conectores OAuth: conexão, documentação e segurança
 
-> Proposta SDD aprovada com o merge do PR #51. **OC-01** entregue (PR #52). **OC-02** implementada (aguardando aceite). OC-03 e OC-04 pendentes.
+> Proposta SDD aprovada com o merge do PR #51. **OC-01** entregue (PR #52). **OC-02** e **OC-03** implementadas (PR #53, aguardando aceite). OC-04 pendente.
 > Fonte normativa: [SPEC.md](../SPEC.md) §9.2 e §16. Análise de segurança: [SEGURANCA-OAUTH-PREVIA](SEGURANCA-OAUTH-PREVIA.md).
 > Origem: sessão de grilling de 2026-12-02 (decisões Q1–Q17 no §6).
 
@@ -160,3 +160,18 @@ A coluna "Precisa app?" ainda não foi verificada na rede: este ambiente não al
 - **Formato de erro do painel:** junto com a OC-02 entrou a correção do diagnóstico (códigos `UPSTREAM_UNAUTHORIZED`, `UPSTREAM_NOT_FOUND`, `UPSTREAM_UNREACHABLE` e `OAUTH_CLIENT_REQUIRED`), que a página da instalação usa para escolher o aviso.
 - **Fora desta etapa:** a ferramenta admin do MCP que cria conectores no catálogo ainda não aceita os guias. Eles entram pelo painel.
 - **Rollback:** migration aditiva; o código anterior ignora as colunas novas. O header CSP pode ser removido do Caddy sem efeito colateral.
+
+## 11. OC-03 — resultado do OC-00 e decisões
+
+Saída do probe em produção (2026-12-02): de ~150 conectores OAuth, 13 provedores exigem app próprio (`manual`): Google (23 conectores), GitHub (só como URL própria), Slack, Canva, Asana, HubSpot, Zoom, Box, Docusign, Wrike e Render. Nuvemshop, Atlassian e Outlook (Pipedream) aceitam registro automático e não precisam de app.
+
+| Q | Decisão |
+|---|---|
+| Q26 | Primeiro lote: Google (Calendar, Docs, Sheets, Slides, Tasks, Contacts, Chat), GitHub e Slack; Canva em seguida (URL do MCP a confirmar). |
+| Q27 | Google Cloud (13 conectores) fora do app oficial (`cloud-platform` é amplo demais). |
+| Q28 | Drive e Gmail continuam com "use seu próprio app" (escopos restritos). |
+| Q29 | GitHub oficial criado do zero; a instalação de URL própria continua até o usuário migrar. |
+| Q30 | `state` OAuth de 15 min (SPEC §9.2 atualizada). |
+| Q31 | Script de probe incluído na imagem da API. |
+
+Desvios da proposta: os guias dos oficiais ficaram em TS (não em `.md`) para irem no `dist`; o pin dos oficiais usa o issuer do código e descobre os endpoints a partir dele, em vez de fixar também o token endpoint no código (só o do Google pôde ser conferido daqui).

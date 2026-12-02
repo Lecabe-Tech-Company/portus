@@ -9,6 +9,9 @@ import {
   USAGE_GUIDE_MAX,
   VIDEO_URL_MAX,
   backfillTemplateOAuthPins,
+  isReservedOfficialSlug,
+  officialAvailable,
+  syncOfficialConnectors,
   normalizeVideoUrl,
   ensureBuiltinTemplates,
   isBarePackageRef,
@@ -82,6 +85,8 @@ export const templateSelect = {
   setupGuide: true,
   usageGuide: true,
   videoUrl: true,
+  official: true,
+  oauthTokenEndpoint: true,
   createdAt: true,
   author: { select: { id: true, name: true } },
   _count: { select: { installations: true } },
@@ -95,6 +100,8 @@ export class CatalogController implements OnModuleInit {
     await ensureBuiltinTemplates().catch((err) => this.log.warn(`builtin templates seed: ${err}`));
     // RN-OC-001: templates legados com app OAuth e sem servidor de autorização fixado.
     void backfillTemplateOAuthPins((msg) => this.log.log(msg)).catch((err) => this.log.warn(`oauth pin backfill: ${err}`));
+    // OC-03 / RN-OC-042: conectores oficiais definidos no código.
+    void syncOfficialConnectors((msg) => this.log.log(msg)).catch((err) => this.log.warn(`official connectors sync: ${err}`));
   }
 
   /** Catálogo: aprovados públicos + privados do usuário, só a versão mais nova de cada linha. */
@@ -105,18 +112,24 @@ export class CatalogController implements OnModuleInit {
       where: {
         status: 'approved',
         OR: [{ visibility: 'public' }, { authorId: user.id }],
-        supersededBy: { none: { status: 'approved' } },
+        // Versões substituídas por um oficial entram na consulta e saem abaixo se o oficial estiver disponível.
+        supersededBy: { none: { status: 'approved', official: false } },
         ...(term
           ? { AND: [{ OR: [{ name: { contains: term, mode: 'insensitive' } }, { description: { contains: term, mode: 'insensitive' } }, { slug: { contains: term } }] }] }
           : {}),
       },
-      select: templateSelect,
+      select: { ...templateSelect, supersededBy: { where: { status: 'approved', official: true }, select: { slug: true, official: true, oauthTokenEndpoint: true } } },
       orderBy: [{ installations: { _count: 'desc' } }, { name: 'asc' }],
       take: 200,
     });
-    // Tools oficiais do Plugway aparecem primeiro no catálogo.
-    rows.sort((a, b) => Number(b.transport === 'builtin') - Number(a.transport === 'builtin'));
-    return rows.map(publicTemplate);
+    const visible = rows.filter(({ supersededBy, ...t }) =>
+      t.official
+        ? supersededBy.length === 0 && officialAvailable(t)
+        : !supersededBy.some(officialAvailable));
+    // Tools oficiais do Plugway primeiro, depois os conectores oficiais (RN-OC-043).
+    // Oficial sem credencial ou sem servidor de autorização fixado fica oculto neste ambiente (RN-OC-046).
+    const rank = (t: (typeof visible)[number]) => (t.transport === 'builtin' ? 2 : t.official ? 1 : 0);
+    return visible.sort((a, b) => rank(b) - rank(a)).map(({ supersededBy: _s, ...t }) => publicTemplate(t));
   }
 
   @Get('catalog/:id')
@@ -125,7 +138,7 @@ export class CatalogController implements OnModuleInit {
       where: { id, status: 'approved', OR: [{ visibility: 'public' }, { authorId: user.id }] },
       select: templateSelect,
     });
-    if (!t) throw new NotFoundException('Template não encontrado');
+    if (!t || !officialAvailable(t)) throw new NotFoundException('Template não encontrado');
     return publicTemplate(t);
   }
 
@@ -155,6 +168,10 @@ export class CatalogController implements OnModuleInit {
       const err = validatePackageRef(body.runtime, body.packageRef);
       if (err) throw new BadRequestException({ message: 'Pacote inválido', fields: { packageRef: err } });
     }
+    // RN-OC-044: slugs dos oficiais são reservados e oficiais não recebem versão pela comunidade.
+    if (isReservedOfficialSlug(body.slug)) {
+      throw new BadRequestException({ message: 'Slug reservado', fields: { slug: 'Este slug pertence a um conector oficial do Plugway' } });
+    }
     let videoUrl: string | null = null;
     if (body.videoUrl) {
       try {
@@ -166,7 +183,7 @@ export class CatalogController implements OnModuleInit {
     let category: string | undefined;
     if (body.supersedesId) {
       const prev = await prisma.template.findUnique({ where: { id: body.supersedesId } });
-      if (!prev || (prev.authorId !== user.id && user.role !== 'admin')) throw new BadRequestException('Versão anterior inválida');
+      if (!prev || prev.official || (prev.authorId !== user.id && user.role !== 'admin')) throw new BadRequestException('Versão anterior inválida');
       category = prev.category;
     }
     const isAdmin = user.role === 'admin';
@@ -193,6 +210,6 @@ export class CatalogController implements OnModuleInit {
 }
 
 export function publicTemplate(t: Prisma.TemplateGetPayload<{ select: typeof templateSelect }>) {
-  const { _count, oauthClientId, ...rest } = t;
-  return { ...rest, installCount: _count.installations, hasStaticOAuthClient: Boolean(oauthClientId) };
+  const { _count, oauthClientId, oauthTokenEndpoint: _pin, ...rest } = t;
+  return { ...rest, installCount: _count.installations, hasStaticOAuthClient: Boolean(oauthClientId) || t.official };
 }

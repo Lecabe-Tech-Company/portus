@@ -44,6 +44,13 @@ services:
       RESEND_API_KEY: ${RESEND_API_KEY:-}
       MAIL_FROM: ${MAIL_FROM:-Plugway <no-reply@lecabe.com.br>}
       ADMIN_EMAILS: ${ADMIN_EMAILS:-}
+      # OC-03: apps OAuth dos conectores oficiais (vazio = conector oculto). Ver docs/OAUTH-APPS-COOLIFY.md.
+      PLUGWAY_OAUTH_GOOGLE_CLIENT_ID: ${PLUGWAY_OAUTH_GOOGLE_CLIENT_ID:-}
+      PLUGWAY_OAUTH_GOOGLE_CLIENT_SECRET: ${PLUGWAY_OAUTH_GOOGLE_CLIENT_SECRET:-}
+      PLUGWAY_OAUTH_GITHUB_CLIENT_ID: ${PLUGWAY_OAUTH_GITHUB_CLIENT_ID:-}
+      PLUGWAY_OAUTH_GITHUB_CLIENT_SECRET: ${PLUGWAY_OAUTH_GITHUB_CLIENT_SECRET:-}
+      PLUGWAY_OAUTH_SLACK_CLIENT_ID: ${PLUGWAY_OAUTH_SLACK_CLIENT_ID:-}
+      PLUGWAY_OAUTH_SLACK_CLIENT_SECRET: ${PLUGWAY_OAUTH_SLACK_CLIENT_SECRET:-}
     healthcheck:
       test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3001/api/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
       interval: 15s
@@ -66,6 +73,13 @@ services:
       RUNNER_SHARED_SECRET: ${RUNNER_SHARED_SECRET:?}
       # Busca por sentido no list_mcp_tools. "off" desliga (fica só palavra-chave).
       SEMANTIC_SEARCH: ${SEMANTIC_SEARCH:-on}
+      # OC-03: apps OAuth dos conectores oficiais (vazio = conector oculto). Ver docs/OAUTH-APPS-COOLIFY.md.
+      PLUGWAY_OAUTH_GOOGLE_CLIENT_ID: ${PLUGWAY_OAUTH_GOOGLE_CLIENT_ID:-}
+      PLUGWAY_OAUTH_GOOGLE_CLIENT_SECRET: ${PLUGWAY_OAUTH_GOOGLE_CLIENT_SECRET:-}
+      PLUGWAY_OAUTH_GITHUB_CLIENT_ID: ${PLUGWAY_OAUTH_GITHUB_CLIENT_ID:-}
+      PLUGWAY_OAUTH_GITHUB_CLIENT_SECRET: ${PLUGWAY_OAUTH_GITHUB_CLIENT_SECRET:-}
+      PLUGWAY_OAUTH_SLACK_CLIENT_ID: ${PLUGWAY_OAUTH_SLACK_CLIENT_ID:-}
+      PLUGWAY_OAUTH_SLACK_CLIENT_SECRET: ${PLUGWAY_OAUTH_SLACK_CLIENT_SECRET:-}
     volumes:
       - mcp-models:/models
       - skill-artifacts:/var/lib/plugway/skills:ro

@@ -145,9 +145,24 @@ export class InstallationOAuthProvider implements OAuthClientProvider {
     private readonly savePin?: (pin: OAuthPin) => Promise<void>,
   ) {}
 
+  /** Parâmetros extras da URL de autorização (RN-OC-021), aplicados sem sobrescrever os do SDK. */
+  private authorizationParams: Record<string, string> = {};
+  /** Oficial: o pin vem do código e nunca é aprendido no primeiro uso. */
+  private pinRequired = false;
+
+  configure(opts: { authorizationParams?: Record<string, string>; pinRequired?: boolean }) {
+    if (opts.authorizationParams) this.authorizationParams = opts.authorizationParams;
+    if (opts.pinRequired !== undefined) this.pinRequired = opts.pinRequired;
+    return this;
+  }
+
   /** O client é do template ou do usuário (tem secret compartilhado ou próprio): exige pin. */
   get usesStaticClient() {
     return Boolean(this.staticClient?.clientId);
+  }
+
+  get requiresFixedPin() {
+    return this.pinRequired;
   }
 
   get oauthPin() {
@@ -234,6 +249,10 @@ export class InstallationOAuthProvider implements OAuthClientProvider {
     if (this.usesStaticClient && this.pin?.authorizationEndpoint && !sameEndpoint(url.href, this.pin.authorizationEndpoint)) {
       throw new OAuthPinError();
     }
+    if (this.usesStaticClient && this.pinRequired && !this.pin) throw new OAuthPinError('Servidor de autorização do conector oficial não fixado');
+    for (const [k, v] of Object.entries(this.authorizationParams)) {
+      if (!url.searchParams.has(k)) url.searchParams.set(k, v);
+    }
     this.authorizationUrl = withProviderAuthorizationParams(url);
   }
 
@@ -249,6 +268,7 @@ export class InstallationOAuthProvider implements OAuthClientProvider {
     const tokenUrl = new URL(String(url));
     if (this.usesStaticClient) {
       if (this.pin) assertPin(this.pin, tokenUrl, metadata);
+      else if (this.pinRequired) throw new OAuthPinError('Servidor de autorização do conector oficial não fixado');
       else {
         // Legado sem pin: fixa no primeiro uso e registra.
         const learned = pinFromMetadata(tokenUrl.origin, metadata);

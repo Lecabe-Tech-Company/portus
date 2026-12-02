@@ -2,8 +2,8 @@
 // Responde "quais apps OAuth o Plugway precisa criar". Ver docs/OC-CONECTORES-OAUTH.md (OC-00).
 //
 // Uso no container da API (Coolify → terminal do serviço api), a partir de /repo/apps/api:
-//   node --input-type=module - < oauth-probe-report.mjs            (cole/envie o arquivo pelo stdin)
-//   node --input-type=module - --json < oauth-probe-report.mjs     (saída JSON)
+//   node scripts/oauth-probe-report.mjs            (tabela em markdown)
+//   node scripts/oauth-probe-report.mjs --json     (saída JSON)
 // Local, na raiz do repo, após `npm run build`: node scripts/oauth-probe-report.mjs
 //
 // Garantias: não grava no banco, não lê nem decifra tokens/secrets, não imprime IDs de usuário

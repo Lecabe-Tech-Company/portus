@@ -439,6 +439,11 @@ export default function ConnectorsPage() {
                             </p>
 
                             <div className="mt-2.5 flex flex-wrap items-center gap-1.5">
+                              {t.official && (
+                                <Badge variant="golden" title="Conector oficial do Plugway: o app OAuth já está configurado, é só autorizar.">
+                                  Oficial
+                                </Badge>
+                              )}
                               <Badge variant={builtin ? 'info' : 'outline'}>{TRANSPORT_LABEL[t.transport]}</Badge>
                               {installed && (
                                 <Badge variant="positive" className="shrink-0 gap-1">
@@ -463,7 +468,7 @@ export default function ConnectorsPage() {
                               >
                                 <Download className="h-3.5 w-3.5" aria-hidden="true" /> {t.installCount}
                               </span>
-                              {canManageTemplate && (
+                              {canManageTemplate && !t.official && (
                                 <IconButton
                                   size="sm"
                                   aria-label={`Alterar logo de ${t.name}`}
@@ -474,7 +479,7 @@ export default function ConnectorsPage() {
                                   <ImagePlus aria-hidden="true" />
                                 </IconButton>
                               )}
-                              {canManageTemplate && !builtin && (
+                              {canManageTemplate && !builtin && !t.official && (
                                 <IconButton
                                   size="sm"
                                   aria-label={`Excluir ${t.name}`}

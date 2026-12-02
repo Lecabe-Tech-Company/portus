@@ -148,6 +148,10 @@ model Template {
   oauthClientSecret String?
   /// Escopos OAuth pedidos ao provedor (separados por espaço).
   oauthScopes       String?
+  /// Conector oficial definido no código (RN-OC-043): somente leitura no painel, app OAuth por variável de ambiente.
+  official          Boolean        @default(false)
+  /// Parâmetros extras da URL de autorização (RN-OC-021), ex.: { "access_type": "offline" }.
+  authorizationParams Json?
   /// Servidor de autorização fixado para o app OAuth do template (RN-OC-001).
   oauthIssuer                String?
   oauthAuthorizationEndpoint String?
@@ -168,6 +172,7 @@ model Template {
 
   @@index([status, visibility])
   @@index([slug])
+  @@index([official])
 }
 
 enum InstallationStatus {

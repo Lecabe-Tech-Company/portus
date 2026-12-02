@@ -8,6 +8,7 @@ export * from './upstream-oauth';
 export * from './upstream-fetch';
 export * from './upstream-errors';
 export * from './connector-guides';
+export * from './official-connectors';
 export * from './oauth-registration';
 export * from './oauth-as';
 export * from './tokens';

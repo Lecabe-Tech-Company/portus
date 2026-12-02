@@ -26,6 +26,40 @@ import { formatDate, useApi } from '@/lib/hooks';
 import type { AdminUser, Template } from '@/lib/types';
 import { ConnectorGuides, hasGuides } from '@/components/connector-guides';
 
+type OfficialStatus = { slug: string; name: string; provider: string; envVars: string[]; credentials: boolean; pinned: boolean; available: boolean };
+
+/** RN-OC-046: oficiais e o que falta para cada um aparecer no catálogo deste ambiente. */
+function OfficialConnectors() {
+  const list = useApi<OfficialStatus[]>('/admin/official-connectors');
+  if (list.error) return <ErrorState message={list.error} onRetry={list.reload} />;
+  const rows = list.data ?? [];
+  const missing = [...new Set(rows.filter((r) => !r.credentials).flatMap((r) => r.envVars))];
+  return (
+    <Panel>
+      <PanelHead
+        title="Conectores oficiais"
+        description="Definidos no código do Plugway. Aparecem no catálogo quando as variáveis de ambiente do app OAuth estão configuradas e o servidor de autorização foi fixado."
+      />
+      {missing.length > 0 && (
+        <div className="mx-4 mb-3 rounded-[var(--radius-control)] border border-[var(--warning)]/40 bg-[var(--warning-soft)] px-3 py-2 text-[12.5px] text-[var(--title)]">
+          Variáveis pendentes neste ambiente: {missing.map((v) => <code key={v} className="code-block mx-0.5">{v}</code>)}
+        </div>
+      )}
+      <div className="divide-y divide-[var(--border)] border-t border-[var(--border)]">
+        {rows.map((r) => (
+          <div key={r.slug} className="flex flex-wrap items-center gap-2 px-4 py-2.5 text-[13px]">
+            <span className="min-w-40 flex-1 font-medium text-[var(--title)]">{r.name}</span>
+            <span className="text-[var(--muted)]">{r.provider}</span>
+            <Badge variant={r.credentials ? 'positive' : 'warning'}>{r.credentials ? 'Credenciais ok' : 'Sem credenciais'}</Badge>
+            <Badge variant={r.pinned ? 'positive' : 'warning'}>{r.pinned ? 'Issuer fixado' : 'Issuer não fixado'}</Badge>
+            <Badge variant={r.available ? 'positive' : 'neutral'}>{r.available ? 'No catálogo' : 'Oculto'}</Badge>
+          </div>
+        ))}
+      </div>
+    </Panel>
+  );
+}
+
 type Stats = { users: number; installations: number; pendingTemplates: number; calls24h: number };
 
 function ReviewDialog({ t, action, onClose, onDone }: { t: Template; action: 'approve' | 'reject'; onClose: () => void; onDone: () => void }) {
@@ -304,9 +338,11 @@ export default function AdminPage() {
         <TabsList aria-label="Áreas da administração">
           <TabsTrigger value="templates">Catálogo</TabsTrigger>
           <TabsTrigger value="users">Usuários</TabsTrigger>
+          <TabsTrigger value="official">Conectores oficiais</TabsTrigger>
         </TabsList>
         <TabsContent value="templates" className="mt-5"><Templates onChanged={() => void stats.reload()} /></TabsContent>
         <TabsContent value="users" className="mt-5"><Users /></TabsContent>
+        <TabsContent value="official" className="mt-5"><OfficialConnectors /></TabsContent>
       </Tabs>
     </>
   );

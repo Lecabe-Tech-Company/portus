@@ -10,6 +10,7 @@ import {
   assertPublicUrl,
   configSchemaSchema,
   decryptJson,
+  isReservedOfficialSlug,
   discoverApiSpecFromUrl,
   encryptEndpointHeaders,
   encryptJson,
@@ -631,10 +632,12 @@ export async function callAdminTool(
           validatedUrl = input.url;
         }
 
+        if (isReservedOfficialSlug(slug)) return fail(`O slug "${slug}" pertence a um conector oficial do Plugway.`);
         let category: string | undefined;
         if (input.supersedesId) {
-          const prev = await prisma.template.findUnique({ where: { id: input.supersedesId }, select: { category: true } });
+          const prev = await prisma.template.findUnique({ where: { id: input.supersedesId }, select: { category: true, official: true } });
           if (!prev) return fail('Versão anterior (supersedesId) não encontrada.');
+          if (prev.official) return fail('Conectores oficiais não recebem versões pela comunidade.');
           category = prev.category;
         }
 
@@ -687,7 +690,8 @@ export async function callAdminTool(
         const parsed = z.object({ connectorId: z.string().uuid(), category: z.string().trim().min(1).max(80) }).safeParse(rawArgs);
         if (!parsed.success) return fail(`Argumentos inválidos: ${formatZodError(parsed.error)}`);
         const { connectorId, category } = parsed.data;
-        const result = await prisma.template.updateMany({ where: { id: connectorId }, data: { category } });
+        // RN-OC-044: oficiais são definidos no código.
+        const result = await prisma.template.updateMany({ where: { id: connectorId, official: false }, data: { category } });
         return result.count ? json({ ok: true, connectorId, category }) : fail('Conector não encontrado no catálogo.');
       }
 
@@ -700,6 +704,7 @@ export async function callAdminTool(
           ? await prisma.template.findUnique({ where: { id: templateId } })
           : await prisma.template.findFirst({ where: { slug }, orderBy: { createdAt: 'desc' } });
         if (!t) return fail('Template não encontrado no catálogo.');
+        if (t.official) return fail('Conectores oficiais são definidos no código do Plugway e não podem ser alterados por aqui.');
 
         if (action === 'approve' || action === 'reject') {
           if (t.transport === 'builtin') return fail('Tools oficiais do Plugway não podem ser recusadas/moderadas.');

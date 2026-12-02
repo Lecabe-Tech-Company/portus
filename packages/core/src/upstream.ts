@@ -11,6 +11,7 @@ import { buildHeaders, buildStdioSpec, type InstallationConfig, type StdioSpec }
 import { discoverOAuthPin, InstallationOAuthProvider, type OAuthPin } from './upstream-oauth';
 import { NeedsAuthError, OAuthPinError, logUpstreamError, publicUpstreamErrorText } from './upstream-errors';
 import { upstreamFetch } from './upstream-fetch';
+import { officialConnector, officialCredentials, sanitizeAuthorizationParams } from './official-connectors';
 
 export { NeedsAuthError } from './upstream-errors';
 import { builtinToolsFor, callBuiltinTool } from './rest';
@@ -85,6 +86,17 @@ export function oauthProviderFor(inst: LoadedInstallation) {
       });
     });
   }
+  const authorizationParams = sanitizeAuthorizationParams(t?.authorizationParams);
+  if (t?.official) {
+    // Conector oficial (RN-OC-041): client das variáveis de ambiente, pin do código, sem aprender pin.
+    const def = officialConnector(t.slug);
+    const creds = def ? officialCredentials(def.provider) : null;
+    if (!creds) throw new NeedsAuthError('OFFICIAL_APP_UNAVAILABLE: app oficial não configurado neste ambiente');
+    const pin: OAuthPin | null = t.oauthTokenEndpoint
+      ? { issuer: t.oauthIssuer, authorizationEndpoint: t.oauthAuthorizationEndpoint, tokenEndpoint: t.oauthTokenEndpoint }
+      : null;
+    return new InstallationOAuthProvider(inst.id, inst.userId, creds, scope, pin).configure({ authorizationParams, pinRequired: true });
+  }
   if (t?.oauthClientId) {
     const client = { clientId: t.oauthClientId, clientSecret: t.oauthClientSecret ? decrypt(t.oauthClientSecret) : null };
     const pin: OAuthPin | null = t.oauthTokenEndpoint
@@ -96,9 +108,9 @@ export function oauthProviderFor(inst: LoadedInstallation) {
         where: { id: t.id, oauthClientId: t.oauthClientId, oauthTokenEndpoint: null },
         data: { oauthIssuer: p.issuer, oauthAuthorizationEndpoint: p.authorizationEndpoint, oauthTokenEndpoint: p.tokenEndpoint },
       });
-    });
+    }).configure({ authorizationParams });
   }
-  return new InstallationOAuthProvider(inst.id, inst.userId, null, scope);
+  return new InstallationOAuthProvider(inst.id, inst.userId, null, scope).configure({ authorizationParams });
 }
 
 /** fetch fixado por IP para o OAuth de uma instalação (descoberta, registro e token). */
@@ -112,6 +124,8 @@ export function oauthFetchFor(inst: LoadedInstallation) {
  */
 export async function ensureOAuthPin(inst: LoadedInstallation, provider: InstallationOAuthProvider) {
   if (!provider.usesStaticClient || provider.oauthPin || !inst.url) return;
+  // Oficial: o pin vem do issuer do código (sincronização), nunca da descoberta pelo MCP.
+  if (provider.requiresFixedPin) throw new OAuthPinError('Servidor de autorização do conector oficial não fixado');
   await provider.setPin(await discoverOAuthPin(inst.url));
 }
 
