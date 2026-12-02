@@ -69,7 +69,7 @@ Correção: mensagem pública com código estável e texto fixo. Detalhe só no 
 
 1. Um app por ambiente (produção e stage separados). Stage nunca usa o client de produção.
 2. Escopos mínimos por template. Escopo novo exige nova versão moderada.
-3. `client_secret` só entra pelo painel admin, cifrado com AAD do template, e nunca sai por API, export LGPD, ferramentas admin do MCP, logs ou mensagens de erro.
+3. O app compartilhado só existe em conector oficial definido no código. O `client_secret` vem de variável de ambiente, nunca é gravado no banco e nunca sai por API, export LGPD, ferramentas admin do MCP, logs ou mensagens de erro. O app legado anexado a template da comunidade fica cifrado com AAD do template.
 4. Issuer e token endpoint fixados (S1).
 5. Runbook de troca do secret sem desconectar usuários: o provedor aceita dois secrets durante a janela, e o refresh dos tokens existentes não depende do secret antigo após a troca.
 6. Provedores com escopos restritos (Gmail): sem app compartilhado na v1. O conector usa "use seu próprio app", guiado pelo `setupGuide` (decisão Q16).
