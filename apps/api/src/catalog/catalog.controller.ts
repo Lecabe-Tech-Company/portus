@@ -5,7 +5,11 @@ import {
   assertPublicUrl,
   configSchemaSchema,
   connectorLogoSchema,
+  SETUP_GUIDE_MAX,
+  USAGE_GUIDE_MAX,
+  VIDEO_URL_MAX,
   backfillTemplateOAuthPins,
+  normalizeVideoUrl,
   ensureBuiltinTemplates,
   isBarePackageRef,
   prisma,
@@ -34,6 +38,10 @@ const submitSchema = z
     oauthScopes: z.string().trim().max(1000).regex(/^[\w:./ -]*$/, 'Escopos inválidos').optional(),
     visibility: z.enum(['public', 'private']).default('public'),
     supersedesId: z.string().uuid().optional(),
+    // OC-02: guias e vídeo, moderados junto com o template (RN-OC-010).
+    setupGuide: z.string().max(SETUP_GUIDE_MAX, `Até ${SETUP_GUIDE_MAX} caracteres`).optional(),
+    usageGuide: z.string().max(USAGE_GUIDE_MAX, `Até ${USAGE_GUIDE_MAX} caracteres`).optional(),
+    videoUrl: z.string().trim().max(VIDEO_URL_MAX).optional(),
   })
   .superRefine((v, ctx) => {
     if (v.transport === 'stdio') {
@@ -71,6 +79,9 @@ export const templateSelect = {
   supersedesId: true,
   oauthClientId: true,
   oauthScopes: true,
+  setupGuide: true,
+  usageGuide: true,
+  videoUrl: true,
   createdAt: true,
   author: { select: { id: true, name: true } },
   _count: { select: { installations: true } },
@@ -144,6 +155,14 @@ export class CatalogController implements OnModuleInit {
       const err = validatePackageRef(body.runtime, body.packageRef);
       if (err) throw new BadRequestException({ message: 'Pacote inválido', fields: { packageRef: err } });
     }
+    let videoUrl: string | null = null;
+    if (body.videoUrl) {
+      try {
+        videoUrl = normalizeVideoUrl(body.videoUrl);
+      } catch (err) {
+        throw new BadRequestException({ message: 'Vídeo inválido', fields: { videoUrl: (err as Error).message } });
+      }
+    }
     let category: string | undefined;
     if (body.supersedesId) {
       const prev = await prisma.template.findUnique({ where: { id: body.supersedesId } });
@@ -154,6 +173,9 @@ export class CatalogController implements OnModuleInit {
     const t = await prisma.template.create({
       data: {
         ...body,
+        setupGuide: body.setupGuide?.trim() || null,
+        usageGuide: body.usageGuide?.trim() || null,
+        videoUrl,
         category,
         logoUrl: body.logoUrl ?? null,
         runtime: body.transport === 'stdio' ? body.runtime : null,

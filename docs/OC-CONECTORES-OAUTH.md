@@ -1,6 +1,6 @@
 # OC — Conectores OAuth: conexão, documentação e segurança
 
-> Proposta SDD aprovada com o merge do PR #51. **OC-01 implementada** (aguardando aceite após deploy). Demais etapas pendentes.
+> Proposta SDD aprovada com o merge do PR #51. **OC-01** entregue (PR #52). **OC-02** implementada (aguardando aceite). OC-03 e OC-04 pendentes.
 > Fonte normativa: [SPEC.md](../SPEC.md) §9.2 e §16. Análise de segurança: [SEGURANCA-OAUTH-PREVIA](SEGURANCA-OAUTH-PREVIA.md).
 > Origem: sessão de grilling de 2026-12-02 (decisões Q1–Q17 no §6).
 
@@ -152,3 +152,11 @@ A coluna "Precisa app?" ainda não foi verificada na rede: este ambiente não al
 - **Salvar app OAuth no admin agora exige descoberta:** se o MCP não responder aos metadados, o app não é salvo e a mensagem traz o código do erro.
 - **Rollback:** a migration é aditiva, e o código anterior ignora as colunas novas. Reverter o deploy não exige reverter o banco.
 - **Pendente:** decidir a expiração do `state` (SPEC §9.2 diz 10 min; o código usa 15 min).
+
+## 10. OC-02 — notas de implementação
+
+- **Código:** `packages/core/src/connector-guides.ts` (normalização do vídeo, limites, `agentUsage`), API (`catalog.controller.ts`, `installations.service.ts`), hub (`hub.ts`), web (`components/markdown.tsx`, `components/connector-guides.tsx`, formulário de template, página da instalação, revisão no admin) e `deploy/Caddyfile` (CSP `frame-src`).
+- **Sem dependência nova:** o markdown usa um renderizador próprio, seguro por construção (só elementos React). O preço é suportar só o subconjunto documentado no formulário.
+- **Formato de erro do painel:** junto com a OC-02 entrou a correção do diagnóstico (códigos `UPSTREAM_UNAUTHORIZED`, `UPSTREAM_NOT_FOUND`, `UPSTREAM_UNREACHABLE` e `OAUTH_CLIENT_REQUIRED`), que a página da instalação usa para escolher o aviso.
+- **Fora desta etapa:** a ferramenta admin do MCP que cria conectores no catálogo ainda não aceita os guias. Eles entram pelo painel.
+- **Rollback:** migration aditiva; o código anterior ignora as colunas novas. O header CSP pode ser removido do Caddy sem efeito colateral.

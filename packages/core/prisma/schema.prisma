@@ -124,6 +124,12 @@ model Template {
   name              String
   slug              String
   description       String         @default("")
+  /// Markdown: como configurar (RN-OC-010). Nunca renderizado como HTML.
+  setupGuide        String?
+  /// Markdown: como usar; também entregue ao agente em list_mcp_tools({ mcp }) (RN-OC-014).
+  usageGuide        String?
+  /// URL de embed normalizada (YouTube nocookie, Vimeo ou Loom) (RN-OC-011).
+  videoUrl          String?
   /// Logo em data URI validado (jpg, png, svg, webp, avif).
   logoUrl           String?
   transport         Transport

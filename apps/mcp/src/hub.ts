@@ -6,6 +6,7 @@ import type { CallToolResult } from '@modelcontextprotocol/sdk/types.js';
 import { z } from 'zod';
 import {
   CALL_TIMEOUT_MS,
+  agentUsage,
   authorizedSkill, authorizedSkillArtifact, publishedSkills, randomToken, sha256,
   listSkillFiles, getSkillFile, getSkillFileMetadata, SkillFileError, type SkillArtifact, type SkillAccess,
   logUpstreamError,
@@ -47,6 +48,8 @@ export interface ScopeEntry {
   transport: string;
   status: string;
   description: string;
+  /** usageGuide do template (OC-02): só em list_mcp_tools({ mcp }). */
+  usageGuide?: string | null;
   tools: CachedTool[];
   /** null = todas as tools liberadas; array = apenas as tools listadas. */
   allowedTools: string[] | null;
@@ -74,7 +77,7 @@ export function filterAllowedTools(tools: CachedTool[], allowedTools: string[] |
 async function scope(grantId: string, includeAdmin = false): Promise<ScopeEntry[]> {
   const rows = await prisma.accessGrantInstallation.findMany({
     where: { grantId },
-    include: { installation: { include: { toolCache: true, template: { select: { description: true } } } } },
+    include: { installation: { include: { toolCache: true, template: { select: { description: true, usageGuide: true } } } } },
   });
   const entries: ScopeEntry[] = await Promise.all(
     rows.map(async ({ installation: i, allowedTools: rawAllowed, allowedEndpoints: rawEndpoints }) => {
@@ -92,6 +95,7 @@ async function scope(grantId: string, includeAdmin = false): Promise<ScopeEntry[
         transport: i.transport,
         status: i.status,
         description: i.template?.description ?? '',
+        usageGuide: i.template?.usageGuide ?? null,
         tools: filterAllowedTools(cached, allowedTools),
         allowedTools,
         allowedEndpoints,
@@ -112,6 +116,11 @@ async function scope(grantId: string, includeAdmin = false): Promise<ScopeEntry[
     });
   }
   return entries.sort((a, b) => a.slug.localeCompare(b.slug));
+}
+
+/** Instalação que precisa de nova autorização: link direto para reconectar (RN-OC-014). */
+function reconnect(e: ScopeEntry) {
+  return e.status === 'needs_auth' && e.transport !== 'admin' ? { reconnectUrl: `${env.appUrl}/installations/${e.id}` } : {};
 }
 
 function summary(text: string | undefined, max = 160) {
@@ -349,6 +358,7 @@ export function buildHubServer(ctx: { grantId: string; userId: string; role?: 'u
             mcp: e.slug,
             name: e.name,
             status: e.status,
+            ...reconnect(e),
             ...(e.description ? { description: summary(e.description, 200) } : {}),
             tool_count: e.tools.length,
             ...(e.tools.length <= NAMES_IN_OVERVIEW ? { tools: e.tools.map((t) => t.name) } : {}),
@@ -361,12 +371,16 @@ export function buildHubServer(ctx: { grantId: string; userId: string; role?: 'u
       let tools = entry.tools;
       if (tool) tools = tools.filter((t) => t.name === tool);
       if (tool && !tools.length) return fail(`Tool "${tool}" não existe em "${mcp}". Use list_mcp_tools({ mcp: "${mcp}" }).`);
-      if (tool) return json({ mcp: entry.slug, name: entry.name, status: entry.status, tools: tools.map((t) => publicTool(entry, t)) });
+      if (tool) return json({ mcp: entry.slug, name: entry.name, status: entry.status, ...reconnect(entry), tools: tools.map((t) => publicTool(entry, t)) });
       // Só "mcp": lista compacta; o schema vem com "tool" ou "query" (evita dezenas de schemas de uma vez).
+      // O guia de uso do autor vem só aqui (RN-OC-014), delimitado e marcado como dado.
+      const usage = agentUsage(entry.usageGuide);
       return json({
         mcp: entry.slug,
         name: entry.name,
         status: entry.status,
+        ...reconnect(entry),
+        ...(usage ? { usage } : {}),
         tools: tools.map((t) => ({ name: t.name, summary: summary(t.description), read_only: t.annotations?.readOnlyHint === true })),
         next: `Use list_mcp_tools({ mcp: "${entry.slug}", tool: "<nome>" }) para o inputSchema, ou "query" para buscar.`,
       });
