@@ -5,11 +5,27 @@ import { SkillImportError } from './importer-archive';
 const selector = '(?:latest|[0-9]+\\.[0-9]+\\.[0-9]+(?:-[0-9A-Za-z.-]+)?)';
 const repo = '([A-Za-z0-9][A-Za-z0-9-]{0,38}/[A-Za-z0-9_.-]+)';
 const repoURL = new RegExp('^https://github\\.com/' + repo + '/?$','i');
+// Pasta de um repositório grande: https://github.com/dono/repo/tree/<ref>/<pasta> (ref sem barra).
+const treeURL = new RegExp('^https://github\\.com/' + repo + '/tree/([A-Za-z0-9._-]{1,100})/([A-Za-z0-9._ /-]{1,300}?)/?$','i');
 const wrapper = new RegExp('^npx skills(?:@(' + selector + '))? add (?:https://github\\.com/)?' + repo + '(?: -a (?:codex|claude-code))?$');
 const gsd = new RegExp('^npx @opengsd/gsd-core(?:@(' + selector + '))?$');
 const impeccable = new RegExp('^npx impeccable(?:@(' + selector + '))? install$');
-export function parseSource(source: string): {repo: string; npmVersion?: string; installer?: string} {
+export type SkillSource = {repo: string; npmVersion?: string; installer?: string; ref?: string; path?: string};
+
+/** Identidade do pacote: o repositório, ou o repositório + pasta quando a importação é parcial. */
+export const sourceKeyOf = (s: SkillSource) => 'github:' + s.repo + (s.path ? '#' + s.path : '');
+
+export function parseSource(source: string): SkillSource {
   const input = source.trim();
+  const tree = treeURL.exec(input);
+  if (tree) {
+    const value = tree[1].toLowerCase().replace(/\.git$/, '');
+    const path = tree[3];
+    const parts = path.split('/');
+    if (value.split('/').every(s => s && s !== '.' && s !== '..') && parts.every(s => s.trim() && s !== '.' && s !== '..')) {
+      return { repo: value, ref: tree[2], path };
+    }
+  }
   const git = repoURL.exec(input), skills = wrapper.exec(input);
   if (git || skills) {
     const value = (git?.[1] ?? skills![2]).toLowerCase().replace(/\.git$/, '');
@@ -18,7 +34,7 @@ export function parseSource(source: string): {repo: string; npmVersion?: string;
   const g = gsd.exec(input), i = impeccable.exec(input);
   if (g) return { repo: 'open-gsd/gsd-core', npmVersion: g[1] ?? 'latest' };
   if (i) return { repo: 'pbakaus/impeccable', npmVersion: i[1] ?? 'latest' };
-  throw new SkillImportError('Use uma URL de repositório público GitHub, npx skills add, npx @opengsd/gsd-core ou npx impeccable install. A versão pode ser explícita.');
+  throw new SkillImportError('Use uma URL de repositório público GitHub (ou de uma pasta dele: https://github.com/dono/repo/tree/main/pasta), npx skills add, npx @opengsd/gsd-core ou npx impeccable install. A versão pode ser explícita.');
 }
 
 const hosts = new Set(['registry.npmjs.org', 'api.github.com', 'codeload.github.com', 'raw.githubusercontent.com', 'nodejs.org']);
