@@ -312,6 +312,10 @@ export interface Template {
   author: { id: string; name: string; email?: string } | null;
   installCount: number;
   hasStaticOAuthClient: boolean;
+  /** OC-02: guias em markdown e vídeo (URL de embed normalizada). */
+  setupGuide: string | null;
+  usageGuide: string | null;
+  videoUrl: string | null;
 }
 
 export interface Tool {
@@ -369,7 +373,7 @@ export interface InstallationSummary {
 }
 
 export interface InstallationDetail extends Omit<InstallationSummary, 'template' | 'tools'> {
-  template: Pick<Template, 'id' | 'name' | 'slug' | 'logoUrl' | 'transport' | 'runtime' | 'packageRef' | 'configSchema' | 'upstreamAuth'> | null;
+  template: Pick<Template, 'id' | 'name' | 'slug' | 'logoUrl' | 'transport' | 'runtime' | 'packageRef' | 'configSchema' | 'upstreamAuth' | 'setupGuide' | 'usageGuide' | 'videoUrl'> | null;
   config: { values: Record<string, string | null>; secretKeysSet: string[]; headers: { name: string; valueSet: boolean }[] };
   endpointIds?: string[];
   oauth: {

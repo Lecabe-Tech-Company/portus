@@ -24,6 +24,7 @@ import { api, errorMessage } from '@/lib/api';
 import { useMe } from '@/lib/auth';
 import { formatDate, useApi } from '@/lib/hooks';
 import type { AdminUser, Template } from '@/lib/types';
+import { ConnectorGuides, hasGuides } from '@/components/connector-guides';
 
 type Stats = { users: number; installations: number; pendingTemplates: number; calls24h: number };
 
@@ -172,6 +173,14 @@ function Templates({ onChanged }: { onChanged?: () => void }) {
               </div>
               <code className="code-block break-all text-[12px] text-[var(--title)]">{t.packageRef ?? t.url}{t.args.length ? ` ${t.args.join(' ')}` : ''}</code>
               {t.description && <p className="text-[12.5px] text-[var(--muted)]">{t.description}</p>}
+              {hasGuides(t) && (
+                <details className="text-[12.5px]">
+                  <summary className="cursor-pointer select-none font-medium text-[var(--title)]">Ver guias e vídeo</summary>
+                  <div className="mt-2">
+                    <ConnectorGuides name={t.name} setupGuide={t.setupGuide} usageGuide={t.usageGuide} videoUrl={t.videoUrl} />
+                  </div>
+                </details>
+              )}
               {t.configSchema.length > 0 && (
                 <p className="flex flex-wrap gap-1">
                   {t.configSchema.map((c) => (

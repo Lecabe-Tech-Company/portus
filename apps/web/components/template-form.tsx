@@ -36,6 +36,9 @@ export function TemplateDialog({ open, onOpenChange, base, onSaved }: { open: bo
     upstreamAuth: (base?.upstreamAuth ?? 'none') as UpstreamAuth,
     oauthScopes: base?.oauthScopes ?? '',
     visibility: base?.visibility ?? 'public',
+    setupGuide: base?.setupGuide ?? '',
+    usageGuide: base?.usageGuide ?? '',
+    videoUrl: base?.videoUrl ?? '',
   });
   const [fields, setFields] = useState<ConfigField[]>(base?.configSchema ?? []);
   const [errors, setErrors] = useState<Record<string, string>>({});
@@ -58,6 +61,9 @@ export function TemplateDialog({ open, onOpenChange, base, onSaved }: { open: bo
         : { url: f.url, upstreamAuth: f.upstreamAuth, oauthScopes: f.upstreamAuth === 'oauth' ? f.oauthScopes || undefined : undefined }),
       configSchema: fields.filter((c) => c.key).map((c) => ({ ...c, name: c.name || (c.target === 'arg' ? '' : c.key) })),
       visibility: f.visibility,
+      setupGuide: f.setupGuide.trim() || undefined,
+      usageGuide: f.usageGuide.trim() || undefined,
+      videoUrl: f.videoUrl.trim() || undefined,
       ...(base ? { supersedesId: base.id } : {}),
     };
     try {
@@ -209,6 +215,36 @@ export function TemplateDialog({ open, onOpenChange, base, onSaved }: { open: bo
                   </div>
                 );
               })}
+            </div>
+
+            <div className="grid gap-3 border-t border-[var(--border)] pt-4">
+              <div>
+                <p className="text-[13px] font-medium text-[var(--title)]">Guias e vídeo</p>
+                <p className="text-[12.5px] text-[var(--muted)]">
+                  Opcionais e revisados junto com o conector. Markdown simples: títulos, listas, **negrito**, `código` e links https. HTML não é interpretado.
+                </p>
+              </div>
+              <FormField
+                id="t-setup"
+                label="Como configurar"
+                optional
+                hint="Aparece quando o conector precisa de ação (ex.: criar o app OAuth). Use {{callbackUrl}} para a URL de callback do Plugway; não peça para colar segredos fora do Plugway."
+                error={errors.setupGuide}
+              >
+                <Textarea rows={5} maxLength={20000} value={f.setupGuide} onChange={(e) => set('setupGuide', e.target.value)} />
+              </FormField>
+              <FormField
+                id="t-usage"
+                label="Como usar"
+                optional
+                hint="O que o conector faz, exemplos de pedidos e limites. Também é entregue ao agente (até 4.000 caracteres) quando ele consulta este MCP."
+                error={errors.usageGuide}
+              >
+                <Textarea rows={4} maxLength={8000} value={f.usageGuide} onChange={(e) => set('usageGuide', e.target.value)} />
+              </FormField>
+              <FormField id="t-video" label="Vídeo de apresentação" optional hint="Link do YouTube, Vimeo ou Loom." error={errors.videoUrl}>
+                <Input type="url" placeholder="https://www.youtube.com/watch?v=…" value={f.videoUrl} onChange={(e) => set('videoUrl', e.target.value)} />
+              </FormField>
             </div>
           </DialogBody>
           <DialogFooter>

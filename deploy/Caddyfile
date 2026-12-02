@@ -26,6 +26,8 @@
 		X-Content-Type-Options nosniff
 		Referrer-Policy strict-origin-when-cross-origin
 		X-Frame-Options DENY
+		# OC-02 / RN-OC-011: iframes só dos vídeos de conector permitidos (mesma lista de normalizeVideoUrl).
+		Content-Security-Policy "frame-src https://www.youtube-nocookie.com https://player.vimeo.com https://www.loom.com; frame-ancestors 'none'"
 		-Server
 	}
 

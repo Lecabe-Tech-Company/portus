@@ -1,4 +1,6 @@
 import { UnauthorizedError } from '@modelcontextprotocol/sdk/client/auth.js';
+import { SseError } from '@modelcontextprotocol/sdk/client/sse.js';
+import { StreamableHTTPError } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
 import { OAuthError } from '@modelcontextprotocol/sdk/server/auth/errors.js';
 import { NetworkPolicyError } from './net';
 
@@ -11,8 +13,12 @@ export type UpstreamErrorCode =
   | 'NEEDS_AUTH'
   | 'OAUTH_ISSUER_MISMATCH'
   | 'OAUTH_ERROR'
+  | 'OAUTH_CLIENT_REQUIRED'
+  | 'UPSTREAM_UNAUTHORIZED'
+  | 'UPSTREAM_NOT_FOUND'
   | 'NETWORK_POLICY'
   | 'UPSTREAM_TIMEOUT'
+  | 'UPSTREAM_UNREACHABLE'
   | 'UPSTREAM_UNAVAILABLE';
 
 export class NeedsAuthError extends Error {
@@ -35,8 +41,12 @@ const MESSAGES: Record<UpstreamErrorCode, string> = {
   NEEDS_AUTH: 'O MCP de destino precisa de nova autorização.',
   OAUTH_ISSUER_MISMATCH: 'O servidor de autorização anunciado pelo MCP difere do configurado para este conector. A conexão foi bloqueada por segurança; avise o administrador.',
   OAUTH_ERROR: 'O provedor OAuth recusou a solicitação.',
+  OAUTH_CLIENT_REQUIRED: 'O provedor não aceita registro automático de cliente. Informe o Client ID (e o Secret, se houver) do seu app OAuth.',
+  UPSTREAM_UNAUTHORIZED: 'O MCP de destino recusou as credenciais. Confira a chave ou o token configurado.',
+  UPSTREAM_NOT_FOUND: 'O endereço do MCP de destino não foi encontrado ou não aceita este método. Confira a URL.',
   NETWORK_POLICY: 'O destino foi bloqueado pela política de rede do Plugway.',
   UPSTREAM_TIMEOUT: 'O MCP de destino não respondeu a tempo.',
+  UPSTREAM_UNREACHABLE: 'Não foi possível conectar ao MCP de destino.',
   UPSTREAM_UNAVAILABLE: 'O MCP de destino está indisponível ou respondeu com erro.',
 };
 
@@ -47,12 +57,28 @@ const OAUTH_CODES = new Set([
   'insufficient_scope', 'invalid_client_metadata', 'invalid_redirect_uri',
 ]);
 
+/** Status HTTP do erro de transporte do SDK (não é dado sensível). */
+export function upstreamHttpStatus(err: unknown): number | undefined {
+  if ((err instanceof StreamableHTTPError || err instanceof SseError) && typeof err.code === 'number' && err.code >= 100 && err.code < 600) {
+    return err.code;
+  }
+  return undefined;
+}
+
 export function upstreamErrorCode(err: unknown): UpstreamErrorCode {
   if (err instanceof OAuthPinError) return 'OAUTH_ISSUER_MISMATCH';
+  const status = upstreamHttpStatus(err);
+  if (status === 401 || status === 403) return 'UPSTREAM_UNAUTHORIZED';
+  if (status === 404 || status === 405) return 'UPSTREAM_NOT_FOUND';
+  if (err instanceof Error && /does not support dynamic client registration/i.test(err.message)) return 'OAUTH_CLIENT_REQUIRED';
   if (err instanceof UnauthorizedError || err instanceof NeedsAuthError) return 'NEEDS_AUTH';
   if (err instanceof NetworkPolicyError) return err.code === 'UPSTREAM_TIMEOUT' ? 'UPSTREAM_TIMEOUT' : 'NETWORK_POLICY';
   if (err instanceof OAuthError) return 'OAUTH_ERROR';
   if (err instanceof Error && (err.name === 'TimeoutError' || err.name === 'AbortError')) return 'UPSTREAM_TIMEOUT';
+  const sys = (err as { code?: unknown; cause?: { code?: unknown } } | null)?.code ?? (err as { cause?: { code?: unknown } } | null)?.cause?.code;
+  if (typeof sys === 'string' && /^(ECONNREFUSED|ECONNRESET|ENOTFOUND|EAI_AGAIN|ETIMEDOUT|EHOSTUNREACH|ENETUNREACH|EPIPE|CERT_|ERR_TLS|DEPTH_ZERO|UNABLE_TO_VERIFY)/.test(sys)) {
+    return sys === 'ETIMEDOUT' ? 'UPSTREAM_TIMEOUT' : 'UPSTREAM_UNREACHABLE';
+  }
   return 'UPSTREAM_UNAVAILABLE';
 }
 
@@ -63,10 +89,17 @@ function oauthCode(err: unknown): string | undefined {
   return code && OAUTH_CODES.has(code) ? code : undefined;
 }
 
-export function publicUpstreamError(err: unknown): { code: UpstreamErrorCode; message: string; oauthCode?: string } {
+export function publicUpstreamError(err: unknown): { code: UpstreamErrorCode; message: string; oauthCode?: string; httpStatus?: number } {
   const code = upstreamErrorCode(err);
   const rfc = oauthCode(err);
-  return { code, message: MESSAGES[code] + (rfc ? ` (${rfc})` : ''), ...(rfc ? { oauthCode: rfc } : {}) };
+  const status = upstreamHttpStatus(err);
+  const detail = rfc ?? (status ? `HTTP ${status}` : undefined);
+  return {
+    code,
+    message: MESSAGES[code] + (detail ? ` (${detail})` : ''),
+    ...(rfc ? { oauthCode: rfc } : {}),
+    ...(status ? { httpStatus: status } : {}),
+  };
 }
 
 /** Texto gravado em `lastError` e no `CallLog`: código + mensagem fixa. */

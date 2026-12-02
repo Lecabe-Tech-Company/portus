@@ -25,6 +25,7 @@ import { ConfigFields, HeaderFields, type HeaderRow } from '@/components/config-
 import { ConnectorLogo, ConnectorLogoField } from '@/components/connector-logo';
 import { CopyButton } from '@/components/copy-button';
 import { EmptyState, ErrorState } from '@/components/empty-state';
+import { ConnectorGuides, SetupGuide, hasGuides } from '@/components/connector-guides';
 import { OAuthClientFields, validateRequiredOAuthClient, type OAuthClientValue } from '@/components/oauth-client-fields';
 import { PageHeader } from '@/components/page-header';
 import { CallStatusBadge, HttpMethodBadge, InstallationStatusBadge, TRANSPORT_LABEL } from '@/components/status';
@@ -56,6 +57,13 @@ function classifyError(inst: InstallationDetail): DiagnosticKind | null {
   if (inst.status === 'ok' || inst.status === 'disabled' || inst.status === 'pending') return null;
   if (inst.status === 'needs_auth') return 'needs_auth';
   const raw = inst.lastError ?? '';
+  // Erros sanitizados (RN-OC-003) começam com um código estável; texto bruto fica para registros antigos.
+  const code = /^([A-Z_]+):/.exec(raw)?.[1];
+  if (code === 'OAUTH_CLIENT_REQUIRED') return 'no_dcr';
+  if (code === 'UPSTREAM_UNAUTHORIZED') return 'unauthorized';
+  if (code === 'UPSTREAM_NOT_FOUND') return 'not_found';
+  if (code === 'UPSTREAM_TIMEOUT' || code === 'UPSTREAM_UNREACHABLE' || code === 'NETWORK_POLICY') return 'network';
+  if (code) return 'generic';
   if (/does not support dynamic client registration|registration_endpoint|não aceita registro/i.test(raw)) {
     return 'no_dcr';
   }
@@ -718,7 +726,7 @@ export default function InstallationDetailPage({ params }: { params: Promise<{ i
   });
   const [busy, setBusy] = useState<string | null>(null);
   const [q, setQ] = useState('');
-  const [activeTab, setActiveTab] = useState<'tools' | 'config' | 'calls' | null>(null);
+  const [activeTab, setActiveTab] = useState<'tools' | 'config' | 'calls' | 'guide' | null>(null);
   const [editingOAuth, setEditingOAuth] = useState(false);
   const registration = useApi<OAuthRegistrationInfo>(
     inst?.upstreamAuth === 'oauth' ? `/installations/${id}/oauth/registration` : null,
@@ -810,7 +818,10 @@ export default function InstallationDetailPage({ params }: { params: Promise<{ i
   const tools = inst.tools.filter((t) => !q || `${t.name} ${t.description ?? ''}`.toLowerCase().includes(q.toLowerCase()));
   const defaultTab: 'tools' | 'config' | 'calls' =
     inst.status === 'needs_auth' || (inst.status === 'error' && inst.tools.length === 0) ? 'config' : 'tools';
-  const currentTab = activeTab ?? defaultTab;
+  const showGuide = hasGuides(inst.template);
+  const currentTab = activeTab === 'guide' && !showGuide ? defaultTab : (activeTab ?? defaultTab);
+  // RN-OC-012: valores inseridos pelo sistema nos marcadores do guia.
+  const guideVars = { callbackUrl: inst.oauth?.callbackUrl, clientMetadataUrl: inst.oauth?.clientMetadataUrl };
 
   return (
     <MotionConfig reducedMotion="user">
@@ -845,7 +856,7 @@ export default function InstallationDetailPage({ params }: { params: Promise<{ i
         </Button>
       </PageHeader>
 
-      <div className="mb-5 grid gap-3">
+      <div className="mb-5 grid grid-cols-[minmax(0,1fr)] gap-3">
         <ConnectionDiagnosticBanner
           inst={inst}
           registration={registration.data}
@@ -859,6 +870,10 @@ export default function InstallationDetailPage({ params }: { params: Promise<{ i
           onSwitchAuth={switchAuthMode}
           onRetry={() => run('refresh')}
         />
+        {/* RN-OC-013: guia de configuração do autor quando o conector precisa de ação. */}
+        {inst.template?.setupGuide && (classifyError(inst) || registration.data?.needsClient) && (
+          <SetupGuide source={inst.template.setupGuide} vars={guideVars} />
+        )}
         {inst.status === 'pending' && (
           <div
             role="status"
@@ -881,12 +896,25 @@ export default function InstallationDetailPage({ params }: { params: Promise<{ i
         )}
       </div>
 
-      <Tabs value={currentTab} onValueChange={(v) => setActiveTab(v as 'tools' | 'config' | 'calls')}>
-        <TabsList aria-label="Seções do conector" className="mb-5 grid h-auto w-full grid-cols-3 rounded-lg p-1 sm:inline-flex sm:w-fit [&>button]:h-11 [&>button]:rounded-md [&>button]:px-1 sm:[&>button]:h-8 sm:[&>button]:px-3">
+      <Tabs value={currentTab} onValueChange={(v) => setActiveTab(v as 'tools' | 'config' | 'calls' | 'guide')}>
+        <TabsList aria-label="Seções do conector" className={`mb-5 grid h-auto w-full ${showGuide ? 'grid-cols-2' : 'grid-cols-3'} rounded-lg p-1 sm:inline-flex sm:w-fit [&>button]:h-11 [&>button]:rounded-md [&>button]:px-1 sm:[&>button]:h-8 sm:[&>button]:px-3`}>
           <TabsTrigger value="tools">Ferramentas</TabsTrigger>
           <TabsTrigger value="config">Configuração</TabsTrigger>
           <TabsTrigger value="calls">Chamadas</TabsTrigger>
+          {showGuide && <TabsTrigger value="guide">Guia</TabsTrigger>}
         </TabsList>
+
+        {showGuide && inst.template && (
+          <TabsContent value="guide">
+            <ConnectorGuides
+              name={inst.name}
+              setupGuide={inst.template.setupGuide}
+              usageGuide={inst.template.usageGuide}
+              videoUrl={inst.template.videoUrl}
+              vars={guideVars}
+            />
+          </TabsContent>
+        )}
 
         <TabsContent value="tools">
           <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
