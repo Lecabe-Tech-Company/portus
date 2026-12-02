@@ -67,7 +67,7 @@ export async function readTar(bytes: Buffer, select: (p: string) => boolean = ()
   return result;
 }
 
-export async function saveBundle(files: Files, directory: string) {
+export async function saveBundle(files: Files, directory: string, sourcePath?: string) {
   let totalBytes = 0, empty = 0;
   for (const f of files.values()) {
     totalBytes += f.data.length;
@@ -101,7 +101,7 @@ export async function saveBundle(files: Files, directory: string) {
   // Keep the baseline ZIP collation, including the generated manifest, regardless of the host locale.
   const order = new Intl.Collator('en-US');
   const entries: [string, SourceFile][] = paths.map(path => [path, files.get(path)!]);
-  entries.push(['.plugway-manifest.json', {data: Buffer.from(JSON.stringify({ files: manifest })), mode: 0o644}]);
+  entries.push(['.plugway-manifest.json', {data: Buffer.from(JSON.stringify({ files: manifest, sourcePath })), mode: 0o644}]);
   entries.sort(([a],[b]) => order.compare(a.toLowerCase(), b.toLowerCase()) || (a < b ? -1 : a > b ? 1 : 0));
   for (const [path, file] of entries) add(path,file);
   const content = await zip.toBufferPromise();

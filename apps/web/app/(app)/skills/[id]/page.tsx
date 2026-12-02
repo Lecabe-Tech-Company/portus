@@ -19,6 +19,10 @@ import type { CompatibilityCheck, PackageDetail, SkillRevision } from '@/lib/ski
 const outcomes = {passed: 'Confirmado', failed: 'Falhou', limited: 'Com limitação'};
 const clients = {codex: 'Codex', 'claude-code': 'Claude Code'};
 
+function revisionLabel(revision: string) {
+  return revision.replace(/^([a-f0-9]{12})[a-f0-9]{28}-([a-f0-9]{12})[a-f0-9]{52}/, '$1 · pacote $2');
+}
+
 function Evidence({revision, reload}: { revision: SkillRevision; reload: () => Promise<void> }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
@@ -73,6 +77,20 @@ function RevisionView({pkg, revision, reload}: {pkg: PackageDetail; revision: Sk
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [conflict, setConflict] = useState(false);
+  const repeatedNames = new Set(revision.skills.map(skill => skill.name)).size < revision.skills.length;
+  const byKey = new Map(revision.skills.map(skill => [skill.key, skill]));
+  const selected = new Set(ids);
+  const selectedSkills = revision.skills.filter(skill => selected.has(skill.id));
+  const unavailable = new Set(revision.skills.flatMap(skill => skill.dependencies.filter(key => !byKey.has(key))));
+  for (let previousSize = -1; unavailable.size > 0 && previousSize !== unavailable.size;) {
+    previousSize = unavailable.size;
+    for (const skill of revision.skills) {
+      if (skill.dependencies.some(key => unavailable.has(key))) unavailable.add(skill.key);
+    }
+  }
+  const unresolved = selectedSkills.filter(skill => unavailable.has(skill.key));
+  const required = new Set(selectedSkills.flatMap(skill => skill.dependencies));
+  const missing = revision.skills.filter(skill => required.has(skill.key) && !selected.has(skill.id) && !unavailable.has(skill.key));
   async function publish() {
     setBusy(true); setError(''); setConflict(false);
     try {
@@ -86,24 +104,35 @@ function RevisionView({pkg, revision, reload}: {pkg: PackageDetail; revision: Sk
   }
   return <div className="grid gap-7">
     <p className="font-medium">{revision.artifacts.some(a => a.requiresInstaller) ? 'Este pacote requer preparação com instalador no projeto.' : 'Esta revisão pode ser usada sem instalador.'}</p>
-    <Evidence revision={revision} reload={reload} />
-    <details>
-      <summary className="cursor-pointer font-medium">Origem e arquivos da distribuição</summary>
-      <dl className="mt-3 grid gap-2 break-words text-sm">{Object.entries(revision.provenance).map(([key, value]) => <div key={key}><dt className="font-medium">{key}</dt><dd className="break-all">{typeof value === 'string' ? value : JSON.stringify(value)}</dd></div>)}</dl>
-      <ul className="mt-4 divide-y divide-[var(--border)] text-sm">{revision.artifacts.map((a,i) => <li key={i} className="py-2">
-        <p>{a.client === 'any' ? 'Ambos os clientes' : clients[a.client as keyof typeof clients] ?? a.client} · {a.platform === 'any' ? 'Independente do sistema' : a.platform === 'win32-x64' ? 'Windows x64' : a.platform} · {(a.size / 1048576).toLocaleString('pt-BR', {maximumFractionDigits: 2})} MiB</p>
-        <p>{a.requiresInstaller ? 'Executa instalador no projeto' : 'Pronto para uso após extração'} · {a.skillKeys.join(', ')}</p>
-        <p className="whitespace-pre-wrap break-words text-[var(--muted)]">{a.instructions}</p>
-      </li>)}</ul>
-    </details>
+    {repeatedNames && <p className="text-sm">Este pacote tem skills com o mesmo nome em pastas diferentes. Confira o caminho em cada opção e marque as que deseja publicar.</p>}
+    <SkillPicker items={revision.skills} selected={ids} onChange={setIds} legend="Skills para publicar" selectAllRevision />
     {revision.artifacts.some(a => a.skillKeys.length > 1) && <p className="text-sm">Esta revisão tem uma distribuição compartilhada. Para baixá-la, publique e libere na credencial todas as skills que constam nesse arquivo.</p>}
+    {unresolved.length > 0 && <div className="grid justify-items-start gap-2 text-sm">
+      <p>Estes atalhos apontam para uma skill ausente ou com mais de uma origem possível. Remova os atalhos da seleção e marque diretamente as skills que deseja usar.</p>
+      <ul className="list-disc break-all pl-5">{unresolved.map(skill => <li key={skill.id}>{skill.sourcePath ?? skill.name} → {skill.dependencies.filter(key => unavailable.has(key)).map(key => byKey.get(key)?.sourcePath ?? key).join(', ')}</li>)}</ul>
+      <Button type="button" variant="outline" onClick={() => setIds(ids.filter(id => !unresolved.some(skill => skill.id === id)))}>Remover esses atalhos da seleção</Button>
+    </div>}
+    {missing.length > 0 && <div className="grid justify-items-start gap-2 text-sm">
+      <p className="break-all">Esta seleção também requer {missing.map(s => s.sourcePath ?? s.name).join(', ')}.</p>
+      <Button type="button" variant="outline" onClick={() => setIds([...ids, ...missing.map(s => s.id)])}>Incluir dependências</Button>
+    </div>}
     {error && <ErrorState message={error} />}
     {conflict && <Button variant="outline" className="justify-self-start" onClick={() => void reload()}>Recarregar seleção publicada</Button>}
     <div className="flex flex-wrap items-center gap-4">
-      <Button loading={busy} disabled={!ids.length || conflict} onClick={() => void publish()}>Publicar seleção desta revisão</Button>
+      <Button loading={busy} disabled={!ids.length || conflict || unresolved.length > 0 || missing.length > 0} onClick={() => void publish()}>Publicar seleção desta revisão</Button>
       <Link href="/credentials" className="text-sm underline underline-offset-4">Liberar por credencial</Link>
     </div>
-    <SkillPicker items={revision.skills} selected={ids} onChange={setIds} legend="Skills para publicar" />
+    <Evidence revision={revision} reload={reload} />
+    <details>
+      <summary className="cursor-pointer font-medium">Origem e arquivos da distribuição</summary>
+      <p className="mt-3 break-all text-sm">Revisão completa · {revision.revision}</p>
+      <dl className="mt-3 grid gap-2 break-words text-sm">{Object.entries(revision.provenance).map(([key, value]) => <div key={key}><dt className="font-medium">{key}</dt><dd className="break-all">{typeof value === 'string' ? value : JSON.stringify(value)}</dd></div>)}</dl>
+      <ul className="mt-4 divide-y divide-[var(--border)] text-sm">{revision.artifacts.map((a,i) => <li key={i} className="py-2">
+        <p>{a.client === 'any' ? 'Ambos os clientes' : clients[a.client as keyof typeof clients] ?? a.client} · {a.platform === 'any' ? 'Independente do sistema' : a.platform === 'win32-x64' ? 'Windows x64' : a.platform} · {(a.size / 1048576).toLocaleString('pt-BR', {maximumFractionDigits: 2})} MiB</p>
+        <p>{a.requiresInstaller ? 'Executa instalador no projeto' : 'Pronto para uso após extração'} · {a.skillKeys.map(key => byKey.get(key)?.sourcePath ?? byKey.get(key)?.name ?? key).join(', ')}</p>
+        <p className="whitespace-pre-wrap break-words text-[var(--muted)]">{a.instructions}</p>
+      </li>)}</ul>
+    </details>
   </div>;
 }
 
@@ -119,7 +148,7 @@ export default function SkillPackagePage({params}: {params: Promise<{id: string}
     {pkg.loading && <Skeleton className="h-48" />}
     {pkg.data && revision && <>
       <FormField id="revision" label="Revisão" className="mb-5 max-w-lg">
-        <SearchSelect value={revision.id} onValueChange={setSelected}>{pkg.data.revisions.map(r => <option key={r.id} value={r.id}>{r.revision}{r.id === pkg.data?.publishedRevisionId ? ' · Publicada' : ''}</option>)}</SearchSelect>
+        <SearchSelect value={revision.id} onValueChange={setSelected}>{pkg.data.revisions.map(r => <option key={r.id} value={r.id}>{revisionLabel(r.revision)}{r.id === pkg.data?.publishedRevisionId ? ' · Publicada' : ''}</option>)}</SearchSelect>
       </FormField>
       <RevisionView key={revision.id + ':' + pkg.data.publicationVersion} pkg={pkg.data} revision={revision} reload={pkg.reload} />
     </>}

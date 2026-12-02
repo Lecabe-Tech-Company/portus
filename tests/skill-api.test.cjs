@@ -38,13 +38,15 @@ test('imports recover after restart and publish atomically; the download recheck
     else process.env.SKILL_ARTIFACT_DIR = previousDir;
   });
   let version = 'r1';
+  let previousSkills;
   const skill = key => ({ key, name: key, description: 'fixture', body: 'body', references: {}, dependencies: [], explicitOnly: false });
-  t.mock.method(importer, 'buildSkillImport', async (source, stage) => {
+  t.mock.method(importer, 'buildSkillImport', async (source, stage, history) => {
+    previousSkills = history;
     if (source === broken) throw new importer.SkillImportError('Origem inválida');
     await writeFile(join(stage, hash + '.zip'), fixture);
     return {
-      name: 'Kit', sourceKey: 'github:fixture/kit', revision: version, provenance: { version },
-      skills: [skill('review'), skill('report')],
+      name: 'Kit', sourceKey: 'github:fixture/kit', revision: version, provenance: { version, commit: '1'.repeat(40) },
+      skills: [{ ...skill('review'), sourcePath: 'desktop/review/SKILL.md' }, skill('report')],
       artifacts: [{ filename: hash + '.zip', sha256: hash, size: fixture.length, client: 'any',
         platform: 'any', skillKeys: ['review', 'report'], instructions: 'Abra o pacote', requiresInstaller: false }],
     };
@@ -90,8 +92,15 @@ test('imports recover after restart and publish atomically; the download recheck
     throw new Error('Importação não terminou');
   }
   assert.equal((await importAgain(source)).revisionId, first.revisionId);
+  assert.deepEqual(previousSkills.sort((a, b) => a.key.localeCompare(b.key)), [
+    { key: 'report', sourcePath: null, commit: '1'.repeat(40) },
+    { key: 'review', sourcePath: 'desktop/review/SKILL.md', commit: null },
+  ]);
   await assert.rejects(svc.enqueue(user.id, 'invalid'), httpError(400));
-  assert.equal((await importAgain(broken)).status, 'failed');
+  const failed = await importAgain(broken);
+  assert.equal(failed.status, 'failed');
+  assert.equal(failed.source, broken);
+  await assert.rejects(svc.job(randomUUID(), failed.id), httpError(404));
   version = 'r2';
   const second = await importAgain(source);
   assert.equal(second.status, 'ready');

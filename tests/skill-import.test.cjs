@@ -79,7 +79,8 @@ test('GitHub import isolates skill bytes, preserves references and alias, produc
     return new Response(archive);
   });
   const r = await buildSkillImport('https://github.com/owner/demo',dir);
-  assert.equal(r.revision,sha);
+  assert.equal(r.provenance.commit,sha);
+  assert.match(r.revision,new RegExp('^'+sha+'-[a-f0-9]{64}$'));
   assert.equal(requests.length,2);
   const alias = r.skills.find(s=>s.key==='alias');
   assert.equal(alias.explicitOnly,true);
@@ -108,4 +109,125 @@ test('package metadata budget also applies across small individually valid skill
   t.mock.method(http,'pinnedHttpRequest',async url=>url.hostname==='api.github.com' ?
     Response.json({sha:'b'.repeat(40)}):new Response(archive));
   await assert.rejects(buildSkillImport('https://github.com/owner/budget',dir),/8 MiB/);
+});
+
+const document = (name, body = 'Run.') => '---\nname: ' + name + '\ndescription: A skill\n---\n' + body;
+
+test('explicit SKILL.md paths select only those files and exclude nested private roots from their ZIPs', async t => {
+  const dir = await mkdtemp(join(tmpdir(),'plugway-declared-files-'));
+  t.after(() => rm(dir,{recursive:true,force:true}));
+  const archive = await tgz([
+    ['.claude-plugin/plugin.json','{"skills":["./SKILL.md","./nested/SKILL.md"]}'],
+    ['SKILL.md',document('root')],
+    ['nested/SKILL.md',document('nested')],
+    ['nested/private/SKILL.md',document('private')],
+    ['nested/private/script.py','print("not published")'],
+    ['other/SKILL.md',document('other')],
+  ]);
+  t.mock.method(http,'pinnedHttpRequest',async url => url.hostname === 'api.github.com'
+    ? Response.json({sha:'e'.repeat(40)}) : new Response(archive));
+  const pkg = await buildSkillImport('https://github.com/owner/explicit',dir);
+  assert.deepEqual(pkg.skills.map(s=>s.key).sort(),['nested','root']);
+  for (const a of pkg.artifacts) {
+    const zip = new AdmZip(await readFile(join(dir,a.filename)));
+    assert.deepEqual(zip.getEntries().map(e=>e.entryName).filter(p=>p.includes('private') || p.includes('other')),[]);
+  }
+});
+
+test('string plugin root selects the installable copy and preserves its full script/data tree', async t => {
+  const dir = await mkdtemp(join(tmpdir(),'plugway-declared-'));
+  t.after(() => rm(dir,{recursive:true,force:true}));
+  const archive = await tgz([
+    ['.claude-plugin/plugin.json','{"skills":"./.claude/skills/"}'],
+    ['.claude/skills/design/SKILL.md',document('design')],
+    ['.claude/skills/design/scripts/search.py','print("canonical")'],
+    ['.claude/skills/design/data/index.csv','name,category'],
+    ['cli/assets/skills/design/SKILL.md',document('design')],
+    ['cli/assets/skills/design/scripts/search.py','print("build input")'],
+  ]);
+  t.mock.method(http,'pinnedHttpRequest',async url => url.hostname === 'api.github.com'
+    ? Response.json({sha:'f'.repeat(40)}) : new Response(archive));
+  const pkg = await buildSkillImport('https://github.com/owner/copies',dir);
+  assert.deepEqual(pkg.skills.map(s=>[s.key,s.sourcePath]),[['design','.claude/skills/design/SKILL.md']]);
+  const zip = new AdmZip(await readFile(join(dir,pkg.artifacts[0].filename)));
+  assert.equal(zip.readAsText('scripts/search.py'),'print("canonical")');
+  assert.equal(zip.readAsText('data/index.csv'),'name,category');
+});
+
+test('homonyms have stable independent bundles, local aliases and fail-closed grants across split and collapse',async t => {
+  const dir = await mkdtemp(join(tmpdir(),'plugway-homonyms-'));
+  t.after(() => rm(dir,{recursive:true,force:true}));
+  const a = ['a/skills/review/SKILL.md',document('review')];
+  const b = ['b/skills/review/SKILL.md',document('review')];
+  const local = ['a/skills/ask/SKILL.md',document('ask','Call the Skill tool with "review".')];
+  const ambiguous = ['other/ask/SKILL.md',document('elsewhere','Call the Skill tool with "review".')];
+  let archive = await tgz([a,local]);
+  t.mock.method(http,'pinnedHttpRequest',async url => url.hostname === 'api.github.com'
+    ? Response.json({sha:createHash('sha1').update(archive).digest('hex')}) : new Response(archive));
+  const build = keys => buildSkillImport('https://github.com/owner/variants',dir,keys);
+  assert.equal((await build()).skills.find(s=>s.name==='review').key,'review');
+  archive = await tgz([b,local,ambiguous,a]);
+  const split = await build();
+  const keyAt = path => split.skills.find(s=>s.sourcePath===path).key;
+  const aKey = keyAt(a[0]), bKey = keyAt(b[0]);
+  assert.match(aKey,/^review@[a-f0-9]{64}$/);
+  assert.notEqual(aKey,bKey);
+  assert(split.skills.every(s=>s.key!=='review'));
+  assert.deepEqual(split.skills.find(s=>s.name==='ask').dependencies,[aKey]);
+  assert.deepEqual(split.skills.find(s=>s.name==='elsewhere').dependencies,['review']);
+  const artifacts = [aKey,bKey].map(k=>split.artifacts.find(ar=>ar.skillKeys[0]===k));
+  assert.notEqual(artifacts[0].sha256,artifacts[1].sha256);
+  for (const [i,path] of [a[0],b[0]].entries()) {
+    const zip = new AdmZip(await readFile(join(dir,artifacts[i].filename)));
+    assert.equal(JSON.parse(zip.readAsText('.plugway-manifest.json')).sourcePath,path);
+  }
+  const history = split.skills.map(({key,sourcePath})=>({key,sourcePath,commit:split.provenance.commit}));
+  archive = await tgz([b,ambiguous]);
+  const collapsed = await build(history);
+  assert.equal(collapsed.skills.find(s=>s.name==='review').key,bKey);
+  assert.deepEqual(collapsed.skills.find(s=>s.name==='elsewhere').dependencies,[bKey]);
+  archive = await tgz([a,b]);
+  assert.deepEqual((await build(history)).skills.map(s=>s.key).sort(),[aKey,bKey].sort());
+});
+
+test('one homonym replacing another never inherits the old grant; legacy bare names require proof',async t => {
+  const dir = await mkdtemp(join(tmpdir(),'plugway-singleton-'));
+  t.after(() => rm(dir,{recursive:true,force:true}));
+  const sha = 'c'.repeat(40);
+  const archive = await tgz([['mobile/review/SKILL.md',document('review')]]);
+  t.mock.method(http,'pinnedHttpRequest',async url => url.hostname === 'api.github.com'
+    ? Response.json({sha}) : new Response(archive));
+  async function build(history) {
+    return (await buildSkillImport('https://github.com/owner/removed-path',dir,history)).skills[0].key;
+  }
+  const known = {key:'review',sourcePath:'mobile/review/SKILL.md',commit:'0'.repeat(40)};
+  assert.equal(await build([known]),'review');
+  const old = {...known,sourcePath:'desktop/review/SKILL.md'};
+  assert.match(await build([old]),/^review@/);
+  const legacy = {...known,sourcePath:null};
+  assert.match(await build([legacy]),/^review@/);
+  assert.equal(await build([{...legacy,commit:sha}]),'review');
+  assert.equal(await build([known,legacy]),'review');
+  assert.match(await build([old,{...legacy,commit:sha}]),/^review@/);
+});
+
+test('generic revision identifies the selected catalog and archive bytes independently of tar entry order',async t => {
+  const dir = await mkdtemp(join(tmpdir(),'plugway-fingerprint-'));
+  t.after(() => rm(dir,{recursive:true,force:true}));
+  const sha = 'd'.repeat(40);
+  let archive;
+  t.mock.method(http,'pinnedHttpRequest',async url => url.hostname === 'api.github.com'
+    ? Response.json({sha}) : new Response(archive));
+  const a = ['a/SKILL.md',document('one')], b = ['b/SKILL.md',document('two')];
+  async function build(entries,history=[]) {
+    archive = await tgz(entries);
+    const result = await buildSkillImport('https://github.com/owner/manifest',dir,history);
+    assert.equal(result.provenance.commit,sha);
+    return result.revision;
+  }
+  const both = await build([a,b]);
+  assert.equal(both,await build([b,a]));
+  assert.notEqual(both,await build([a,b,['.claude-plugin/plugin.json','{"skills":"a/"}']]));
+  assert.notEqual(both,await build([a,b,['a/script.py','print(1)']]));
+  assert.notEqual(both,await build([a,b],[{key:'one',sourcePath:'old/SKILL.md',commit:sha}]));
 });

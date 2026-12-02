@@ -5,6 +5,7 @@ export interface SkillEntry {
   key: string;
   name: string;
   description: string;
+  sourcePath?: string;
   body: string;
   references: Record<string, string>;
   dependencies: string[];
@@ -49,6 +50,7 @@ interface SkillSummary {
   slug: string;
   name: string;
   description: string;
+  sourcePath: string | null;
   packageName: string;
   packageId: string;
   revisionId: string;
@@ -66,13 +68,13 @@ export async function publishedSkills(userId: string, ctx?: SkillAccess) {
       AND (g.type = 'token' OR g."accessExpiresAt" > CURRENT_TIMESTAMP)` : Prisma.empty;
   // Project metadata inside Postgres so discovery never transports bodies, reference files or artifact manifests.
   return prisma.$queryRaw<SkillSummary[]>`
-    SELECT s.id, s.key AS slug, meta.name, meta.description, p.name AS "packageName",
+    SELECT s.id, s.key AS slug, meta.name, meta.description, meta."sourcePath", p.name AS "packageName",
            p.id AS "packageId", r.id AS "revisionId", COALESCE(meta.dependencies, '[]'::jsonb) AS dependencies,
            COALESCE(meta."explicitOnly", false) AS "explicitOnly", COALESCE(meta.aliases, '[]'::jsonb) AS aliases
     FROM "SkillPackage" p
     JOIN "SkillRevision" r ON r.id = p."publishedRevisionId" AND r."packageId" = p.id
     CROSS JOIN LATERAL jsonb_to_recordset(r.manifest -> 'skills') AS meta(
-      key text, name text, description text, dependencies jsonb, "explicitOnly" boolean, aliases jsonb)
+      key text, name text, description text, "sourcePath" text, dependencies jsonb, "explicitOnly" boolean, aliases jsonb)
     JOIN "Skill" s ON s."packageId" = p.id AND s.key = meta.key AND s.id = ANY(r."selectedSkillIds")
     ${permission}
     WHERE p."userId" = ${userId}

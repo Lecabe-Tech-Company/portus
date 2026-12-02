@@ -36,10 +36,12 @@ test('manual and OAuth grants scope search, pinned reads and shared downloads ac
     skills: { create: [{ key: 'grill-me' }, { key: 'grilling' }] } }, include: { skills: true } });
   const alias = pkg.skills.find((s) => s.key === 'grill-me');
   const interview = pkg.skills.find((s) => s.key === 'grilling');
+  const interviewPath = 'skills/grilling/SKILL.md';
   const digest = '4'.repeat(64);
   async function publish(version) {
     const skills = pkg.skills.map((s) => ({ key: s.key, name: s.key, description: 'questions about a plan',
       body: version + '-' + s.key, references: { 'guide.md': version }, explicitOnly: s.id === alias.id,
+      ...(s.id === interview.id && { sourcePath: interviewPath }),
       dependencies: s.id === alias.id ? ['grilling'] : [] }));
     const revision = await prisma.skillRevision.create({ data: {
       packageId: pkg.id, revision: version, publishedAt: new Date(), provenance: {},
@@ -59,7 +61,9 @@ test('manual and OAuth grants scope search, pinned reads and shared downloads ac
 
   const reqId = randomUUID();
   await redis.set(oauthRequestKey(reqId), JSON.stringify({ clientId, redirectUri: oauthClient.redirect_uris[0], scopes: [], codeChallenge: 'test' }), 'EX', 60);
-  assert.equal((await consent.get(user, reqId)).skills.length, 2);
+  const consentSkills = (await consent.get(user, reqId)).skills;
+  assert.equal(consentSkills.length, 2);
+  assert.equal(consentSkills.find(s => s.id === interview.id).sourcePath, interviewPath);
   const approval = await consent.approve(user, reqId, { skillIds: [alias.id] });
   const code = new URL(approval.redirectUrl).searchParams.get('code');
   const tokens = await provider.exchangeAuthorizationCode(oauthClient, code);
@@ -91,6 +95,9 @@ test('manual and OAuth grants scope search, pinned reads and shared downloads ac
   const selection = { skillId: interview.id, revisionId: original };
   const intent = parse(await call('search_skills', { query: 'question plan' })).results;
   assert.deepEqual(intent.map((s) => s.skillId), [interview.id]);
+  assert.equal(intent[0].sourcePath, interviewPath);
+  assert.equal(parse(await call('search_skills', { query: interviewPath })).results[0].skillId, interview.id);
+  assert.equal(parse(await call('read_skill', selection)).sourcePath, interviewPath);
   assert.equal(intent[0].body, undefined);
   assert.deepEqual(parse(await oauth('search_skills', { query: 'question plan' })).results, []);
   assert.equal(parse(await oauth('search_skills', { query: 'grill-me' })).results[0].skillId, alias.id);
