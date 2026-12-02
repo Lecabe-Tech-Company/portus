@@ -23,7 +23,7 @@ Um único `Dockerfile` na raiz; cada serviço do compose escolhe seu `target`.
 
 ### Distribuições de skills
 
-A API usa o volume persistente `skill-artifacts` em `/var/lib/plugway/skills`. O usuário `node` da imagem precisa escrever nesse diretório. No deploy em um só host, conservar o volume ao atualizar a API. Se houver réplicas em outros hosts, todas precisam enxergar os mesmos arquivos. Para executar a API fora do Compose, `SKILL_ARTIFACT_DIR` aceita um diretório privado com permissão de escrita.
+A API grava os ZIPs no volume persistente `skill-artifacts`, em `/var/lib/plugway/skills`. O MCP monta o mesmo volume em modo somente leitura para entregar arquivos de revisões já publicadas. Preserve o volume ao atualizar e monte-o em todas as réplicas de API e MCP. Fora do Compose, configure `SKILL_ARTIFACT_DIR` nos dois serviços apontando para o mesmo acervo. O usuário `node` precisa de escrita na API e leitura no MCP.
 
 Para backup consistente, primeiro conclua um snapshot consistente do Postgres, depois copie o volume privado. Os ZIPs endereçados por hash são gravados antes da transação que registra a revisão e permanecem imutáveis. Um backup do volume posterior ao snapshot inclui os arquivos referenciados por ele. Guarde o par e as permissões do diretório. Na restauração, com a API parada, restaure o banco e o volume desse par. Confira os hashes SHA-256 dos ZIPs contra os manifestos das revisões antes de voltar a servir downloads. A API retoma importações interrompidas ao vencer a concessão do worker. Os tickets no Redis expiram após cinco minutos e podem ser reemitidos via MCP.
 

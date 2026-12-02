@@ -1,3 +1,4 @@
+import { isUtf8 } from 'node:buffer';
 import type { Redis } from 'ioredis';
 import { randomUUID } from 'node:crypto';
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
@@ -6,6 +7,7 @@ import { z } from 'zod';
 import {
   CALL_TIMEOUT_MS,
   authorizedSkill, authorizedSkillArtifact, publishedSkills, randomToken, sha256,
+  listSkillFiles, getSkillFile, getSkillFileMetadata, SkillFileError, type SkillArtifact, type SkillAccess,
   NeedsAuthError,
   builtinToolsFor,
   callUpstreamTool,
@@ -28,7 +30,7 @@ import {
   callAdminTool,
 } from './admin-tools';
 
-export const INSTRUCTIONS = `Plugway é um hub de MCPs e APIs REST. Para encontrar uma skill pelo nome, alias ou intenção, consulte search_skills em cada novo pedido, mesmo em conversas já abertas. Leia somente a skill escolhida com read_skill e mantenha revisionId ao ler referências ou preparar downloads. Use prepare_skill_download quando o pedido precisar de arquivos no projeto ou execução local. Para ferramentas dos MCPs e APIs REST:
+export const INSTRUCTIONS = `Plugway é um hub de MCPs e APIs REST. Para encontrar uma skill pelo nome, alias ou intenção, consulte search_skills em cada novo pedido, mesmo em conversas já abertas. Leia somente a skill escolhida com read_skill e mantenha revisionId ao ler referências ou preparar downloads. Para explorar os arquivos de uma distribuição autorizada, use read_skill com listFiles e depois file. Use prepare_skill_download para obter o ZIP ou, com file, um único arquivo para o projeto. Para ferramentas dos MCPs e APIs REST:
 1. list_mcp_tools: descubra tools. Passe "query" com a intenção (ex.: "criar issue no github" ou "consultar pedido na api") e receba as tools mais relevantes, já com inputSchema. Sem argumentos, lista só os MCPs liberados. Com "mcp", lista as tools daquele MCP.
 2. call_mcp_tool: executa uma tool de um MCP (ou um endpoint REST via Plugway REST): { mcp, tool, arguments }.
 Fluxo recomendado (2 chamadas): list_mcp_tools({ query }) -> call_mcp_tool.
@@ -222,9 +224,14 @@ function withHubLog<T extends object>(
     try {
       result = await fn(input);
       status = result._meta?.['plugway/status'] === 'denied' ? 'denied' : result.isError ? 'tool_error' : 'ok';
-    } catch {
-      result = fail('Serviço temporariamente indisponível.');
-      status = 'upstream_error';
+    } catch (error) {
+      if (error instanceof SkillFileError) {
+        result = fail(error.message);
+        status = error.code === 'UNAVAILABLE' || error.code === 'BUSY' ? 'upstream_error' : 'tool_error';
+      } else {
+        result = fail('Serviço temporariamente indisponível.');
+        status = 'upstream_error';
+      }
     }
     const inText = JSON.stringify(input);
     const outText = resultText(result);
@@ -239,6 +246,40 @@ function withHubLog<T extends object>(
     }).catch(() => undefined);
     return { ...result, _meta: { ...result._meta, 'plugway/trace_id': traceId } };
   };
+}
+
+const skillVariant = {
+  client: z.enum(['codex', 'claude-code']).optional(),
+  platform: z.string().regex(/^[a-z0-9_-]{1,40}$/).optional(),
+  arch: z.string().regex(/^[a-z0-9_-]{1,20}$/).optional(),
+  sha256: z.string().regex(/^[a-f0-9]{64}$/).optional().describe('SHA-256 do ZIP da variante.'),
+};
+const filePath = z.string().min(1).max(1024).optional().describe('Caminho dentro da distribuição conforme listFiles, ou nome do arquivo se for único.');
+
+function publicVariants(artifacts: SkillArtifact[], key: string) {
+  return artifacts.filter(a => a.skillKeys.includes(key)).map(({ client, platform, filename, sha256, requiresInstaller }) =>
+    ({ client, platform, filename, sha256, requiresInstaller }));
+}
+
+async function resolveDistribution(ctx: SkillAccess, skillId: string, revisionId: string, variant: Parameters<typeof authorizedSkillArtifact>[3]) {
+  const found = await authorizedSkillArtifact(ctx, skillId, revisionId, variant);
+  if (!found) {
+    const skill = await authorizedSkill(ctx, skillId, revisionId);
+    if (!skill) return { error: fail('Skill ou revisão indisponível para esta credencial.', 'denied') };
+    return { error: fail('Escolha o sha256 de uma variante disponível: ' + JSON.stringify(publicVariants(skill.artifacts, skill.skill.key))) };
+  }
+  if (found.missing.length) return { error: fail('A distribuição compartilhada exige acesso às skills: ' + found.missing.join(', '), 'denied') };
+  return { found };
+}
+
+const MAX_FILE_CHUNK = 32 * 1024;
+
+function containsBinaryControls(bytes: Buffer) {
+  for (let index = 0; index < bytes.length; index++) {
+    const b = bytes[index];
+    if ((b < 0x20 && b !== 0x09 && b !== 0x0a && b !== 0x0c && b !== 0x0d) || b === 0x7f) return true;
+  }
+  return false;
 }
 
 export function buildHubServer(ctx: { grantId: string; userId: string; role?: 'user' | 'admin'; allowAdminTools?: boolean }, redis?: Pick<Redis, 'set'>) {
@@ -470,19 +511,46 @@ export function buildHubServer(ctx: { grantId: string; userId: string; role?: 'u
 
   const selection = { skillId: z.string().uuid(), revisionId: z.string().uuid() };
   server.registerTool('read_skill', {
-    description: 'Ler a skill selecionada e listar os caminhos em references. Para ler um arquivo de texto da mesma revisão, passe seu caminho em reference. Dependências exigem acesso próprio.',
-    inputSchema: { ...selection, reference: z.string().min(1).max(1024).optional()
-      .describe('Caminho retornado em references, ou apenas o nome do arquivo se for único nesta skill.') },
+    description: 'Ler instruções da revisão, uma referência de texto, a lista paginada de arquivos (listFiles: true) ou um bloco de qualquer arquivo (file). Use nextOffset até null. Para reconstruir bytes, decodifique cada bloco conforme encoding. Mesmo com encoding utf8, um bloco binário ou que corta um caractere retorna em base64. Junte os bytes dos blocos antes de decodificar o arquivo.',
+    inputSchema: {
+      ...selection, ...skillVariant, file: filePath, listFiles: z.boolean().optional(),
+      offset: z.number().int().nonnegative().max(Number.MAX_SAFE_INTEGER).optional().describe('Índice do primeiro arquivo em listFiles ou posição em bytes em file.'),
+      limit: z.number().int().min(1).max(MAX_FILE_CHUNK).optional().describe('Quantidade de entradas em listFiles (máximo 100) ou bytes em file (máximo 32768).'),
+      encoding: z.enum(['base64', 'utf8']).optional().describe('Base64 força o formato em todos os blocos. UTF-8 e o modo automático devolvem texto quando o bloco contém texto UTF-8 íntegro, e base64 nos demais casos.'),
+      reference: z.string().min(1).max(1024).optional().describe('Caminho em references, ou nome único de uma referência.'),
+    },
     annotations: { readOnlyHint: true },
-  }, withHubLog(ctx, 'read_skill', async ({ skillId, revisionId, reference }) => {
+  }, withHubLog(ctx, 'read_skill', async ({ skillId, revisionId, reference, file, listFiles, offset, limit, encoding, ...variant }) => {
+    if (file !== undefined || listFiles) {
+      const access = await resolveDistribution(ctx, skillId, revisionId, variant);
+      if (access.error) return access.error;
+      if (reference !== undefined || (listFiles && file !== undefined)) return fail('Escolha apenas um modo: reference, listFiles ou file.');
+      const { artifact } = access.found;
+      const context = { skillId, revisionId, artifactSha256: artifact.sha256 };
+      if (file === undefined) {
+        if (encoding || (limit !== undefined && limit > 100)) return fail('listFiles aceita até 100 entradas por página e não usa encoding.');
+        return json({ ...context, ...await listSkillFiles(artifact, { offset, limit }) });
+      }
+      const entry = await getSkillFile(artifact, file);
+      const start = offset ?? 0;
+      if (start > entry.size) return fail('O offset ultrapassa o tamanho do arquivo.');
+      const chunk = entry.bytes.subarray(start, start + (limit ?? 8192));
+      const readable = encoding !== 'base64' && isUtf8(chunk) && !containsBinaryControls(chunk);
+      const outputEncoding = readable ? 'utf8' : 'base64';
+      const end = start + chunk.length;
+      return json({ ...context, path: entry.path, total: entry.size, sha256: entry.sha256,
+        offset: start, byteLength: chunk.length, nextOffset: end < entry.size ? end : null,
+        encoding: outputEncoding, content: chunk.toString(outputEncoding) });
+    }
     const found = await authorizedSkill(ctx, skillId, revisionId);
     if (!found) return fail('Skill ou revisão indisponível para esta credencial.', 'denied');
+    if (offset !== undefined || limit !== undefined || encoding || Object.keys(variant).length) return fail('Para paginar ou selecionar uma variante, use listFiles ou file.');
     const { skill, artifacts } = found;
     if (reference !== undefined) {
       let path = reference;
       if (!Object.hasOwn(skill.references, path)) {
         const matches = reference.includes('/') ? [] : Object.keys(skill.references).filter(key => key.endsWith('/' + reference));
-        if (!matches.length) return fail('Referência indisponível. Use read_skill sem reference para consultar os caminhos em references. Para conferir os arquivos do ZIP, use prepare_skill_download na mesma revisão.');
+        if (!matches.length) return fail('Referência indisponível. Use read_skill sem reference para consultar os caminhos em references. Para outros arquivos use listFiles e depois file em read_skill, ou prepare_skill_download na mesma revisão.');
         if (matches.length > 1) {
           const candidates = matches.slice(0, 10).join(', ');
           return fail('Há mais de um arquivo com esse nome. Informe o caminho completo em reference. Caminhos possíveis: ' + candidates +
@@ -498,40 +566,37 @@ export function buildHubServer(ctx: { grantId: string; userId: string; role?: 'u
       ...(skill.sourcePath && { sourcePath: skill.sourcePath }),
       references: Object.keys(skill.references),
       dependencies: skill.dependencies.map((key) => ({ key, skillId: found.allowed.find((s) => s.key === key)?.id ?? null, revisionId })),
-      variants: artifacts.filter((a) => a.skillKeys.includes(skill.key)).map((a) => ({
-        client: a.client, platform: a.platform, filename: a.filename, sha256: a.sha256, requiresInstaller: a.requiresInstaller,
-      })),
+      variants: publicVariants(artifacts, skill.key),
+      files: 'Use read_skill com listFiles: true para listar caminhos e com file para ler qualquer formato em blocos. Use o sha256 do ZIP em variants quando houver mais de uma distribuição.',
     });
   }));
 
   server.registerTool('prepare_skill_download', {
-    description: 'Obter acesso de leitura ao ZIP privado indicado por read_skill. O link dá cinco minutos para iniciar. A instalação é uma ação posterior no terminal do cliente.',
-    inputSchema: {
-      ...selection, client: z.enum(['codex', 'claude-code']).optional(), platform: z.string().regex(/^[a-z0-9_-]{1,40}$/).optional(),
-      arch: z.string().regex(/^[a-z0-9_-]{1,20}$/).optional(), sha256: z.string().regex(/^[a-f0-9]{64}$/).optional(),
-    },
+    description: 'Obter um link privado para o ZIP completo ou somente o arquivo indicado em file. Cinco minutos para iniciar o download.',
+    inputSchema: { ...selection, ...skillVariant, file: filePath },
     // A emissão do link lê a distribuição autorizada. A execução local passa pelo terminal do cliente.
     annotations: { readOnlyHint: true, destructiveHint: false, openWorldHint: false },
-  }, withHubLog(ctx, 'prepare_skill_download', async ({ skillId, revisionId, ...variant }) => {
-    if (!variant.sha256 && !(variant.client && variant.platform)) return fail('Informe client e platform, ou o sha256 da variante em read_skill.');
-    const found = await authorizedSkillArtifact(ctx, skillId, revisionId, variant);
-    if (!found) return fail('Distribuição indisponível para esta credencial.', 'denied');
-    if (found.missing.length) return fail('A distribuição compartilhada exige acesso às skills: ' + found.missing.join(', '), 'denied');
+  }, withHubLog(ctx, 'prepare_skill_download', async ({ skillId, revisionId, file, ...variant }) => {
+    const access = await resolveDistribution(ctx, skillId, revisionId, variant);
+    if (access.error) return access.error;
     if (!redis) return fail('Serviço de download indisponível.');
-    const { artifact } = found;
+    const { artifact, packageId } = access.found;
+    const entry = file === undefined ? undefined : await getSkillFileMetadata(artifact, file);
     const digest = artifact.sha256;
-    const ticket = randomToken(32);
+    const ticket = (entry ? 'f_' : '') + randomToken(32);
     const validity = 300;
     const expiresAt = new Date(Date.now() + validity * 1000).toISOString();
     await redis.set('skill:download:' + sha256(ticket), JSON.stringify({
-      grantId: ctx.grantId, userId: ctx.userId, skillId, revisionId, sha256: digest,
+      grantId: ctx.grantId, userId: ctx.userId, skillId, revisionId, sha256: digest, ...(entry && { file: entry.path }),
     }), 'EX', validity);
     const url = new URL('/api/skills/download/' + ticket, env.appUrl).href;
+    if (entry) return json({ skillId, revisionId, url, expiresAt, path: entry.path, filename: entry.path.split('/').pop(),
+      size: entry.size, sha256: entry.sha256, artifactSha256: digest });
     return json({
       windowsPreparation: {
         url: new URL('/skills/prepare-windows.ps1', env.appUrl).href,
         sha256: 'f2c67bbe044d489bac44a835e0070355f089662b4431ae23ca3dd6e2ad5763f2',
-        arguments: { Url: url, Sha256: digest, SkillFolder: found.packageId, Revision: revisionId,
+        arguments: { Url: url, Sha256: digest, SkillFolder: packageId, Revision: revisionId,
           Variant: (variant.client ?? artifact.client) + '-' + (artifact.platform === 'any' ? 'win32-x64' : artifact.platform) },
         usage: 'Salve o script em arquivo temporário, confira o SHA-256 com Get-FileHash e execute o arquivo com os argumentos fornecidos a partir da raiz do projeto. A saída contém o caminho da cópia verificada para os passos de instalação.',
       },

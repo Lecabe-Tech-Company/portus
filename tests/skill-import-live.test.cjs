@@ -18,6 +18,12 @@ test('Windows distributions prepare GSD and run the Impeccable detector without 
   const root = await mkdtemp(join(tmpdir(),'plugway-distributions-'));
   t.after(() => rm(root,{recursive:true,force:true}));
   const dir = join(root,'downloads');
+  const previousDirectory = process.env.SKILL_ARTIFACT_DIR;
+  process.env.SKILL_ARTIFACT_DIR = dir;
+  t.after(() => {
+    if (previousDirectory === undefined) delete process.env.SKILL_ARTIFACT_DIR;
+    else process.env.SKILL_ARTIFACT_DIR = previousDirectory;
+  });
   const gsd = await buildSkillImport('npx @opengsd/gsd-core@1.24.0',dir);
   const imp = await buildSkillImport('npx impeccable@4.13.0 install',dir);
   assert(gsd.artifacts[0].skillKeys.includes('gsd-new-project'));
@@ -31,6 +37,11 @@ test('Windows distributions prepare GSD and run the Impeccable detector without 
   }
   const gsdDir = await extract(gsd.artifacts[0]);
   const portableNode = join(gsdDir,'runtime/node.exe');
+  const { getSkillFile } = require('../packages/core/dist/skill-files');
+  const executable = await getSkillFile(gsd.artifacts[0], 'runtime/node.exe');
+  const expectedNodeHash = createHash('sha256').update(await readFile(portableNode)).digest('hex');
+  assert.equal(executable.sha256, expectedNodeHash);
+  assert.equal(createHash('sha256').update(executable.bytes).digest('hex'), expectedNodeHash);
   const junctionProject = await mkdtemp(join(root,'junction-'));
   await symlink(dir, join(junctionProject,'.plugway'),'junction');
   await assert.rejects(exec(portableNode,[join(gsdDir,'prepare-gsd.cjs'),'codex'],{cwd:junctionProject}),

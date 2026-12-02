@@ -38,8 +38,8 @@ O Plugway resolve isso. O usuário instala seus MCPs **uma vez** no hub e conect
 - `list_mcp_tools` — descoberta progressiva dos MCPs e tools liberados;
 - `call_mcp_tool` — executa uma tool de um MCP liberado.
 - `search_skills` — busca por nome ou intenção no catálogo publicado para a credencial.
-- `read_skill` — lê instruções ou referências da revisão escolhida.
-- `prepare_skill_download` — emite um link de cinco minutos para a distribuição autorizada.
+- `read_skill` — lê as instruções da revisão. Com `listFiles: true`, lista os caminhos, os tamanhos e os hashes dos arquivos da distribuição. Com `file`, lê um arquivo por caminho em blocos de texto ou de bytes em base64.
+- `prepare_skill_download` — emite um link de cinco minutos para o ZIP autorizado ou, com `file`, para um arquivo individual.
 
 Objetivos:
 
@@ -197,7 +197,7 @@ Autenticação (qualquer uma):
 - `Authorization: Bearer plw_...` (token manual);
 - OAuth 2.1 com o hub como authorization server: metadata em `/.well-known/oauth-authorization-server` e `/.well-known/oauth-protected-resource`, DCR, PKCE obrigatório.
 
-O agente descobre e executa integrações com `list_mcp_tools` e `call_mcp_tool`. Para skills, busca por intenção ou nome com `search_skills` e passa os IDs da skill e da revisão a `read_skill`. A leitura identifica as referências e variantes disponíveis. Quando o projeto precisa de arquivos, `prepare_skill_download` verifica a autorização de toda a distribuição e emite um link temporário com tamanho e SHA-256. [Plano de skills v1](docs/PLANO-SKILLS-V1.md).
+O agente encontra a skill pelo nome ou intenção com `search_skills`. Usa os mesmos `skillId` e `revisionId` nas chamadas seguintes. A leitura inicial de `read_skill` identifica referências e variantes. Para explorar a distribuição, o agente envia `listFiles: true` e percorre as páginas com `nextOffset`. Para ler uma entrada, envia `file` com o caminho listado. Quando o conteúdo vem em blocos, continua a partir do `nextOffset` retornado. Um agente com acesso HTTP também pode usar `prepare_skill_download` com o mesmo caminho para baixar o arquivo inteiro e conferir seu SHA-256. Se houver variantes diferentes, use o SHA-256 da distribuição escolhida. O Plugway verifica o acesso às skills que compartilham a distribuição em cada operação. [Plano de skills v1](docs/PLANO-SKILLS-V1.md).
 
 ### `list_mcp_tools`
 

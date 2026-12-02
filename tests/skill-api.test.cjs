@@ -1,7 +1,7 @@
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
-const { randomUUID, createHash } = require('node:crypto');
-const { mkdtemp, writeFile, rm } = require('node:fs/promises');
+const { randomUUID } = require('node:crypto');
+const { mkdtemp, readFile, writeFile, rm } = require('node:fs/promises');
 const { join } = require('node:path');
 const { tmpdir } = require('node:os');
 const { setTimeout: delay } = require('node:timers/promises');
@@ -13,6 +13,7 @@ assert.equal(process.env.REDIS_URL, 'redis://127.0.0.1:56379');
 const { prisma: db, sha256, randomToken } = require('../packages/core/dist');
 const { SkillsService } = require('../apps/api/dist/skills/skills.service');
 const importer = require('../apps/api/dist/skills/importer');
+const { saveBundle } = require('../apps/api/dist/skills/importer-archive');
 const { Redis } = require('ioredis');
 const httpError = (status) => e => e.getStatus?.() === status;
 
@@ -23,14 +24,18 @@ test('imports recover after restart and publish atomically; the download recheck
   const redis = new Redis(process.env.REDIS_URL, { maxRetriesPerRequest: 1 });
   const svc = new SkillsService({ client: redis });
   const user = await db.user.create({ data: { name: 'Skills', email: randomUUID() + '@example.test', passwordHash: 'fixture' } });
-  const fixture = Buffer.from('private test distribution');
-  const hash = createHash('sha256').update(fixture).digest('hex');
+  const filePath = "assets/figura d'água (50%).bin";
+  const binary = Buffer.from([0x00, 0xc3, 0x28, 0xfe, 0xff]);
+  const files = new Map([[filePath, { data: binary, mode: 0o644 }], ['SKILL.md', { data: Buffer.from('Instruções'), mode: 0o644 }]]);
+  const seedDir = join(dir, 'seed');
+  const { filename, sha256: hash } = await saveBundle(files, seedDir);
+  const fixture = await readFile(join(seedDir, filename));
   const source = 'https://github.com/fixture/kit';
   const broken = 'https://github.com/fixture/missing';
-  const ticket = randomToken(32);
+  const ticketKeys = [];
   t.after(async () => {
     await db.user.delete({ where: { id: user.id } });
-    await redis.del('skill:download:' + sha256(ticket));
+    if (ticketKeys.length) await redis.del(...ticketKeys);
     redis.disconnect();
     await db.$disconnect();
     await rm(dir, { recursive: true, force: true });
@@ -115,16 +120,53 @@ test('imports recover after restart and publish atomically; the download recheck
 
   const grant = await db.accessGrant.create({ data: { userId: user.id, type: 'token', name: 'test',
     tokenPrefix: 'test', tokenHash: sha256(randomUUID()), skills: { create: [{ skillId: review.id }] } } });
-  const redisKey = 'skill:download:' + sha256(ticket);
-  await redis.set(redisKey, JSON.stringify({ grantId: grant.id, userId: user.id, skillId: review.id, revisionId: first.revisionId, sha256: hash }), 'EX', 300);
-  const response = { setHeader() {} };
-  await assert.rejects(svc.download(ticket, response), httpError(404));
+  async function issue(token, fields = {}) {
+    const redisKey = 'skill:download:' + sha256(token);
+    ticketKeys.push(redisKey);
+    await redis.set(redisKey, JSON.stringify({ grantId: grant.id, userId: user.id, skillId: review.id,
+      revisionId: first.revisionId, sha256: hash, ...fields }), 'EX', 300);
+    return token;
+  }
+  async function readBytes(download) {
+    const chunks = [];
+    for await (const chunk of download.getStream()) chunks.push(chunk);
+    return Buffer.concat(chunks);
+  }
+  // A 43-character legacy ZIP token can start with f_ by chance.
+  const zipTicket = await issue('f_' + randomToken(32).slice(2));
+  const fileTicket = await issue('f_' + randomToken(32), { file: filePath });
+  const headers = new Map();
+  const response = { setHeader(name, value) { headers.set(name, value); } };
+  await assert.rejects(svc.download(zipTicket, response), httpError(404));
+  await assert.rejects(svc.download(fileTicket, response), httpError(404));
   await db.accessGrantSkill.create({ data: { grantId: grant.id, skillId: report.id } });
-  const download = await svc.download(ticket, response);
+  const download = await svc.download(zipTicket, response);
+  assert.deepEqual(download.getHeaders(), { type: 'application/zip', length: fixture.length, disposition: 'attachment; filename="skill.zip"' });
   // The link can expire after the stream starts without truncating it.
-  await redis.del(redisKey);
-  const chunks = [];
-  for await (const chunk of download.getStream()) chunks.push(chunk);
-  assert.deepEqual(Buffer.concat(chunks), fixture);
-  await assert.rejects(svc.download(ticket, response), httpError(404));
+  await redis.pexpire('skill:download:' + sha256(zipTicket), 0);
+  assert.deepEqual(await readBytes(download), fixture);
+  await assert.rejects(svc.download(zipTicket, response), httpError(404));
+  const single = await svc.download(fileTicket, response);
+  assert.deepEqual(single.getHeaders(), { type: 'application/octet-stream', length: binary.length,
+    disposition: `attachment; filename="skill-file"; filename*=UTF-8''figura%20d%27%C3%A1gua%20%2850%25%29.bin` });
+  assert.equal(headers.get('X-Content-Type-Options'), 'nosniff');
+  assert.deepEqual(await readBytes(single), binary);
+  await redis.pexpire('skill:download:' + sha256(fileTicket), 0);
+  await assert.rejects(svc.download(fileTicket, response), httpError(404));
+  for (const scoped of [
+    await issue('f_' + randomToken(32)), // File tokens cannot fall back to the ZIP.
+    await issue(randomToken(32), { file: filePath }),
+    await issue('f_' + randomToken(32), { file: filePath.split('/').pop() }),
+    await issue('f_' + randomToken(32), { file: 'assets/missing' }),
+    await issue('f_' + randomToken(32), { file: '../SKILL.md' }),
+  ]) await assert.rejects(svc.download(scoped, response), httpError(404));
+  const textTicket = await issue('f_' + randomToken(32), { file: 'SKILL.md' });
+  assert.deepEqual(await readBytes(await svc.download(textTicket, response)), files.get('SKILL.md').data);
+  const corrupted = Buffer.from(fixture);
+  corrupted[0] ^= 0xff;
+  await writeFile(join(dir, filename), corrupted);
+  await assert.rejects(svc.download(textTicket, response), httpError(503));
+  await writeFile(join(dir, filename), fixture);
+  await db.accessGrant.update({ where: { id: grant.id }, data: { revokedAt: new Date() } });
+  await assert.rejects(svc.download(textTicket, response), httpError(404));
 });

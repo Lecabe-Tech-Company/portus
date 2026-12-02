@@ -3,10 +3,10 @@ import {
   ServiceUnavailableException, StreamableFile,
 } from '@nestjs/common';
 import { Interval } from '@nestjs/schedule';
-import { authorizedSkillArtifact, prisma, sha256, type Prisma } from '@plugway/core';
+import { authorizedSkillArtifact, getSkillFile, prisma, sha256, SkillFileError, type Prisma, type SkillArtifact } from '@plugway/core';
 import { randomUUID } from 'node:crypto';
 import { link, mkdir, open, rm } from 'node:fs/promises';
-import { join } from 'node:path';
+import { join, posix } from 'node:path';
 import type { Response } from 'express';
 import { z } from 'zod';
 import { RedisService } from '../common/redis.service';
@@ -21,11 +21,28 @@ const jobFields = { id: true, status: true, packageId: true, revisionId: true, e
 const ticketPayload = z.object({
   grantId: z.string().uuid(), userId: z.string().uuid(), skillId: z.string().uuid(),
   revisionId: z.string().uuid(), sha256: z.string().regex(/^[0-9a-f]{64}$/),
+  file: z.string().min(1).max(650).optional(),
 });
 const LEASE_MS = 10 * 60_000;
 const notFound = () => new NotFoundException('Recurso não encontrado');
 function manifestOf(json: Prisma.JsonValue) {
   return json as unknown as Manifest;
+}
+
+async function downloadFile(artifact: SkillArtifact, path: string) {
+  const file = await getSkillFile(artifact, path).catch((error: unknown) => {
+    if (error instanceof SkillFileError) {
+      if (error.code === 'BUSY' || error.code === 'UNAVAILABLE') throw new ServiceUnavailableException('Distribuição indisponível');
+      throw notFound();
+    }
+    throw error;
+  });
+  // O ticket vincula o caminho canônico completo, mesmo que o catálogo aceite nomes curtos.
+  if (file.path !== path) throw notFound();
+  const name = encodeURIComponent(posix.basename(path)).replace(/['()*]/g, c => '%' + c.charCodeAt(0).toString(16).toUpperCase());
+  return new StreamableFile(file.bytes, {
+    length: file.size, type: 'application/octet-stream', disposition: `attachment; filename="skill-file"; filename*=UTF-8''${name}`,
+  });
 }
 
 @Injectable()
@@ -194,22 +211,29 @@ export class SkillsService {
   }
 
   async download(ticket: string, response: Response) {
-    if (!/^[A-Za-z0-9_-]{43}$/.test(ticket)) throw notFound();
+    if (!/^(?:f_)?[A-Za-z0-9_-]{43}$/.test(ticket)) throw notFound();
     const raw = await this.redis.client.get('skill:download:' + sha256(ticket));
     if (!raw) throw notFound();
-    const decoded = ticketPayload.parse(JSON.parse(raw));
+    let payload: unknown;
+    try { payload = JSON.parse(raw); } catch { throw notFound(); }
+    const parsed = ticketPayload.safeParse(payload);
+    if (!parsed.success) throw notFound();
+    const decoded = parsed.data;
+    const isFileTicket = ticket.length === 45 && ticket.startsWith('f_');
+    if (isFileTicket !== (decoded.file !== undefined)) throw notFound();
     const access = await authorizedSkillArtifact(
       { grantId: decoded.grantId, userId: decoded.userId }, decoded.skillId, decoded.revisionId, { sha256: decoded.sha256 },
     );
     if (!access || access.missing.length) throw notFound();
     const { artifact } = access;
     if (artifact.filename !== decoded.sha256 + '.zip') throw notFound();
+    response.setHeader('X-Content-Type-Options', 'nosniff');
+    if (decoded.file !== undefined) return downloadFile(artifact, decoded.file);
     const path = join(this.directory, artifact.filename);
     const handle = await open(path, 'r').catch(() => { throw new ServiceUnavailableException('Distribuição indisponível'); });
     try {
       const meta = await handle.stat();
       if (!meta.isFile() || meta.size !== artifact.size) throw new ServiceUnavailableException('Distribuição incompleta');
-      response.setHeader('X-Content-Type-Options', 'nosniff');
       return new StreamableFile(handle.createReadStream(), {
         length: meta.size, type: 'application/zip', disposition: 'attachment; filename="skill.zip"',
       });
