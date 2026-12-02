@@ -115,7 +115,7 @@ export async function authorizedSkillArtifact(ctx: SkillAccess, skillId: string,
   const specificity = (a: SkillArtifact) => Number(a.client === variant.client) + Number(a.platform === platform);
   matches.sort((a, b) => specificity(b) - specificity(a));
   const artifact = matches[0];
-  if (!artifact || (!variant.sha256 && matches[1] && specificity(artifact) === specificity(matches[1]) && artifact.sha256 !== matches[1].sha256)) return null;
+  if (!artifact || matches.some((a) => specificity(a) === specificity(artifact) && a.sha256 !== artifact.sha256)) return null;
   const allowed = new Set(found.allowed.map((s) => s.key));
   const sameBytes = found.artifacts.filter((a) => a.sha256 === artifact.sha256);
   const missing = [...new Set(sameBytes.flatMap((a) => a.skillKeys).filter((k) => !allowed.has(k)))];

@@ -16,6 +16,10 @@
     "gpt-tokenizer": "^3.4.0",
     "prisma": "^6.19.3",
     "yaml": "2.9.1",
+    "yauzl": "^3.4.0",
     "zod": "^3.25.76"
+  },
+  "devDependencies": {
+    "@types/yauzl": "^3.4.0"
   }
 }

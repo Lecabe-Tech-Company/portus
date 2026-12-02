@@ -68,6 +68,7 @@ services:
       SEMANTIC_SEARCH: ${SEMANTIC_SEARCH:-on}
     volumes:
       - mcp-models:/models
+      - skill-artifacts:/var/lib/plugway/skills:ro
     depends_on:
       runner: { condition: service_started }
     healthcheck:

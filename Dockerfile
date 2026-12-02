@@ -48,12 +48,12 @@ COPY --from=build /repo/packages/shared/dist packages/shared/dist
 COPY --from=build /repo/packages/core/package.json packages/core/
 COPY --from=build /repo/packages/core/dist packages/core/dist
 COPY --from=build /repo/packages/core/prisma packages/core/prisma
+RUN install -d -m 0700 -o node -g node /var/lib/plugway/skills
 
 # ---------------------------------------------------------------- api
 FROM node-runtime AS api
 COPY --from=build /repo/apps/api/package.json apps/api/
 COPY --from=build /repo/apps/api/dist apps/api/dist
-RUN install -d -m 0700 -o node -g node /var/lib/plugway/skills
 WORKDIR /repo/apps/api
 USER node
 EXPOSE 3001
