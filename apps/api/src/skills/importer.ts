@@ -1,7 +1,7 @@
 import { posix } from 'node:path';
 import { parse } from 'yaml';
 import type { SkillArtifact, SkillEntry } from '@plugway/core';
-import { digest, readTar, saveBundle, SkillImportError, type Files, type SourceFile } from './importer-archive';
+import { checkPath, digest, readTar, saveBundle, SkillImportError, type Files, type SourceFile } from './importer-archive';
 import { fetchBytes, githubRevision, npmBytes, npmPackage, parseSource } from './importer-source';
 export { SkillImportError };
 
@@ -12,6 +12,11 @@ export interface ImportedSkillPackage {
   provenance: Record<string,string>;
   skills: SkillEntry[];
   artifacts: SkillArtifact[];
+}
+export interface PreviousSkill {
+  key: string;
+  sourcePath: string | null;
+  commit: string | null;
 }
 
 const file = (data: Buffer | string): SourceFile => ({ data: Buffer.isBuffer(data) ? data : Buffer.from(data), mode: 0o644 });
@@ -61,22 +66,29 @@ function withLicense(scoped: Files, all: Files) {
   return scoped;
 }
 
-async function skillsArchive(files: Files, directory: string, deadline: AbortSignal) {
+async function skillsArchive(files: Files, directory: string, deadline: AbortSignal, previousSkills: PreviousSkill[], commit: string) {
   const manifest = files.get('.claude-plugin/plugin.json');
-  let declared: Set<string> | undefined;
+  let declared: string[] | undefined;
   if (manifest) {
     if (manifest.data.length > 1024 * 1024) throw new SkillImportError('Manifesto do plugin excede 1 MiB.');
     try {
-      const paths: unknown = JSON.parse(manifest.data.toString()).skills;
-      if (Array.isArray(paths)) {
-        if (paths.length > 1024 || !paths.every(p => typeof p === 'string')) throw new Error();
-        declared = new Set(paths.map(p => p.replace(/^\.\//,'').replace(/\/$/,'') + '/'));
+      const value: unknown = JSON.parse(manifest.data.toString()).skills;
+      if (value !== undefined) {
+        const paths = typeof value === 'string' ? [value] : value;
+        if (!Array.isArray(paths) || paths.length > 1024) throw new Error();
+        declared = paths.map(p => {
+          if (p === '.' || p === './') return '';
+          if (typeof p !== 'string') throw new Error();
+          const path = p.replace(/^\.\//,'').replace(/\/$/,'');
+          checkPath(path);
+          return posix.basename(path) === 'SKILL.md' ? path : path + '/';
+        });
       }
     } catch { throw new SkillImportError('Manifesto do plugin inválido.'); }
   }
   const allRoots = new Set([...files.keys()].filter(p => posix.basename(p) === 'SKILL.md').map(p => p.slice(0, -8)));
-  const declaredRoots = declared && [...declared];
-  const roots = [...allRoots].filter(root => !declaredRoots || declaredRoots.some(parent => root.startsWith(parent)));
+  const roots = [...allRoots].filter(root => !declared || declared.some(path =>
+    path.endsWith('SKILL.md') ? root + 'SKILL.md' === path : root.startsWith(path)));
   if (!roots.length || roots.length > 256) throw new SkillImportError('O repositório deve conter entre 1 e 256 skills.');
   const folders = new Map(roots.map(root => [root, new Map<string, SourceFile>()]));
   const licenses: Files = new Map();
@@ -89,23 +101,60 @@ async function skillsArchive(files: Files, directory: string, deadline: AbortSig
     }
     folders.get(path.slice(0,parent + 1))?.set(path.slice(parent + 1),f);
   }
-  const skills: SkillEntry[] = [], artifacts: SkillArtifact[] = [];
+  const candidates = [...folders].map(([root, scoped]) => ({
+    scoped, entry: { ...skill(scoped), sourcePath: root + 'SKILL.md' },
+  }));
+  const names = new Map<string, typeof candidates>();
+  for (const candidate of candidates) {
+    const name = candidate.entry.name;
+    if (!names.has(name)) names.set(name,[]);
+    names.get(name)!.push(candidate);
+  }
+  // A previous grant for a bare name must not switch to whichever homonym happens to survive.
+  const qualified = new Set<string>();
+  const bare = new Map<string, PreviousSkill[]>();
+  for (const previous of previousSkills) {
+    const at = previous.key.indexOf('@');
+    if (at >= 0) qualified.add(previous.key.slice(0, at));
+    else {
+      if (!bare.has(previous.key)) bare.set(previous.key, []);
+      bare.get(previous.key)!.push(previous);
+    }
+  }
+  for (const [name, group] of names) {
+    const history = bare.get(name) ?? [];
+    const knownPaths = history.flatMap(s => s.sourcePath ? [s.sourcePath] : []);
+    // Legacy metadata had no path. The same immutable commit can establish it on reimport.
+    const unverifiable = history.length > 0 && !knownPaths.length && !history.some(s => s.commit === commit);
+    if (group.length > 1 || unverifiable || knownPaths.some(p => p !== group[0].entry.sourcePath)) qualified.add(name);
+    if (qualified.has(name)) {
+      for (const { entry } of group) entry.key = name + '@' + digest(Buffer.from(entry.sourcePath));
+    }
+  }
+  const artifacts: SkillArtifact[] = [];
+  const fingerprint: string[] = [];
   let catalogBytes = 0, bundleBytes = 0;
-  for (const scoped of folders.values()) {
+  for (const { scoped, entry } of candidates) {
     if (deadline.aborted) throw new SkillImportError('Importação excedeu oito minutos.');
-    const entry = skill(scoped);
+    entry.dependencies = entry.dependencies.map(name => {
+      const targets = names.get(name) ?? [];
+      if (targets.length === 1) return targets[0].entry.key;
+      const collection = posix.dirname(posix.dirname(entry.sourcePath));
+      const siblings = targets.filter(t => posix.dirname(posix.dirname(t.entry.sourcePath)) === collection);
+      // A bare dependency is intentionally unresolvable at publication when several paths match.
+      return siblings.length === 1 ? siblings[0].entry.key : name;
+    });
     catalogBytes += Buffer.byteLength(JSON.stringify(entry));
     if (catalogBytes > 8 * 1024 * 1024) throw new SkillImportError('Catálogo de instruções e referências excede 8 MiB.');
-    if (skills.some(s => s.key === entry.key)) throw new SkillImportError('Skills têm o mesmo nome. Use uma distribuição com nomes distintos.');
-    skills.push(entry);
     withLicense(scoped,licenses);
     for (const f of scoped.values()) bundleBytes += f.data.length;
     if (bundleBytes > 200 * 1024 * 1024) throw new SkillImportError('Conjunto de distribuições excede 200 MiB.');
-    const artifact = await saveBundle(scoped, directory);
+    const artifact = await saveBundle(scoped, directory, qualified.has(entry.name) ? entry.sourcePath : undefined);
+    fingerprint.push(JSON.stringify([entry.key, entry.sourcePath, [...entry.dependencies].sort(), artifact.sha256]));
     artifacts.push({ ...artifact, skillKeys: [entry.key], client: 'any', platform: 'any', requiresInstaller: false,
       instructions: 'Use a pasta extraída como diretório base da skill. Leia SKILL.md e as referências relativas a partir dessa pasta.' });
   }
-  return { skills, artifacts };
+  return { skills: candidates.map(c => c.entry), artifacts, fingerprint: digest(Buffer.from(fingerprint.sort().join('\n'))) };
 }
 
 const getRepo = async (repo: string, sha: string, deadline: AbortSignal, select?: (p: string)=>boolean) =>
@@ -190,7 +239,7 @@ async function impeccablePackage(repo: string, version: string, directory: strin
     commit:sha,engine:engineVersion, engineIntegrity:engine.dist.integrity}, skills:[canonical], artifacts};
 }
 
-export async function buildSkillImport(source: string, artifactDirectory: string): Promise<ImportedSkillPackage> {
+export async function buildSkillImport(source: string, artifactDirectory: string, previousSkills: PreviousSkill[] = []): Promise<ImportedSkillPackage> {
   const input = parseSource(source);
   const sourceKey = 'github:' + input.repo;
   const deadline = AbortSignal.timeout(8 * 60 * 1000);
@@ -203,8 +252,8 @@ export async function buildSkillImport(source: string, artifactDirectory: string
     const files = await getRepo(input.repo,commit,deadline,input.repo === 'mattpocock/skills'
       ? p => p.startsWith('skills/') || sameLicense.test(p) || p === '.claude-plugin/plugin.json'
       : undefined);
-    const catalog = await skillsArchive(files,artifactDirectory,deadline);
-    pkg = {name:input.repo,revision:commit,provenance:{commit}, ...catalog};
+    const {skills, artifacts, fingerprint} = await skillsArchive(files,artifactDirectory,deadline,previousSkills,commit);
+    pkg = {name:input.repo,revision:commit+'-'+fingerprint,provenance:{commit},skills,artifacts};
   }
   if (installer) {
     pkg.provenance.installer = 'skills@' + installer.version;

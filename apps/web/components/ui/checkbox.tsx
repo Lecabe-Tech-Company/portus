@@ -2,7 +2,7 @@
 
 import * as React from 'react';
 import * as CheckboxPrimitive from '@radix-ui/react-checkbox';
-import { Check } from 'lucide-react';
+import { Check, Minus } from 'lucide-react';
 import { cn } from '@/lib/utils';
 
 export const Checkbox = React.forwardRef<
@@ -21,7 +21,9 @@ export const Checkbox = React.forwardRef<
     {...props}
   >
     <CheckboxPrimitive.Indicator className="flex items-center justify-center motion-safe:animate-[fade-in_120ms_ease-out]">
-      <Check className="h-3.5 w-3.5" strokeWidth={3} />
+      {props.checked === 'indeterminate'
+        ? <Minus className="h-3.5 w-3.5" strokeWidth={3} />
+        : <Check className="h-3.5 w-3.5" strokeWidth={3} />}
     </CheckboxPrimitive.Indicator>
   </CheckboxPrimitive.Root>
 ));

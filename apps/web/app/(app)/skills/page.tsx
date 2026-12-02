@@ -14,12 +14,12 @@ import { api, errorMessage } from '@/lib/api';
 import { useApi } from '@/lib/hooks';
 import type { SkillPackage } from '@/lib/skill-packages';
 
-type Job = {id: string; status: 'queued' | 'running' | 'ready' | 'failed'; error: string | null; packageId: string | null; revisionId: string | null};
+type Job = {id: string; source: string; status: 'queued' | 'running' | 'ready' | 'failed'; error: string | null; packageId: string | null; revisionId: string | null};
 
 export default function SkillsPage() {
   const router = useRouter();
   const packages = useApi<SkillPackage[]>('/skills/packages');
-  const [source, setSource] = useState('');
+  const [editedSource, setSource] = useState<string | null>(null);
   const [jobId, setJobId] = useState('');
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState('');
@@ -32,6 +32,13 @@ export default function SkillsPage() {
     return () => { mounted.current = false; };
   }, []);
   const job = useApi<Job>(jobId ? '/skills/imports/' + encodeURIComponent(jobId) : null, {pollMs: poll ? 1800 : undefined});
+  const currentJob = job.data?.id === jobId ? job.data : undefined;
+  const source = editedSource ?? currentJob?.source ?? '';
+  const retryingSource = currentJob?.status === 'failed' && source.trim() === currentJob.source;
+  const previousError = retryingSource && !submitting ? currentJob.error : null;
+  const importError = previousError?.startsWith('Skills têm o mesmo nome.')
+    ? 'A importação anterior encontrou skills com o mesmo nome. Tente novamente para revisar as pastas deste pacote.'
+    : previousError;
   useEffect(() => {
     if (job.error || job.data?.status === 'failed' || job.data?.status === 'ready') setPoll(false);
     if (job.data?.status === 'ready' && job.data.packageId && job.data.revisionId) {
@@ -44,7 +51,7 @@ export default function SkillsPage() {
     setError('');
     setSubmitting(true);
     try {
-      const imported = await api.post<Job>('/skills/imports', {source: source.trim()});
+      const imported = await api.post<{id: string}>('/skills/imports', {source: source.trim()});
       if (!mounted.current || window.location.pathname !== '/skills') return;
       window.history.replaceState(null, '', '/skills?import=' + encodeURIComponent(imported.id));
       setJobId(imported.id);
@@ -63,10 +70,10 @@ export default function SkillsPage() {
         <FormField id="skill-source" label="Repositório ou comando de instalação" hint="Cole o link de um repositório público do GitHub ou um comando npx compatível.">
           <Input value={source} onChange={e => setSource(e.target.value)} placeholder="https://github.com/mattpocock/skills" required maxLength={2048} />
         </FormField>
-        <Button type="submit" className="sm:mt-7" loading={submitting || poll} disabled={!source.trim()}>Importar pacote</Button>
+        <Button type="submit" className="sm:mt-7" loading={submitting || poll} disabled={!source.trim()}>{retryingSource ? 'Tentar importação novamente' : 'Importar pacote'}</Button>
       </form>
       {poll && <p role="status" className="my-3 text-sm">Preparando a revisão e verificando os arquivos…</p>}
-      {(error || job.error || job.data?.error) && <ErrorState message={error || job.error || job.data?.error || ''} onRetry={job.error ? () => { setPoll(true); void job.reload(); } : undefined} />}
+      {(error || job.error || importError) && <ErrorState message={error || job.error || importError || ''} onRetry={job.error ? () => { setPoll(true); void job.reload(); } : undefined} />}
       <section className="mt-6">
         <h2 className="mb-3 text-lg font-semibold">Pacotes importados</h2>
         {packages.loading && <Skeleton className="h-28" />}

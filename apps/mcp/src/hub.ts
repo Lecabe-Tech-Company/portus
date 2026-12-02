@@ -449,7 +449,7 @@ export function buildHubServer(ctx: { grantId: string; userId: string; role?: 'u
     annotations: { readOnlyHint: true },
   }, withHubLog(ctx, 'search_skills', async ({ query, limit }) => {
     const skills = await publishedSkills(ctx.userId, ctx);
-    const exact = (s: typeof skills[number]) => [s.slug, s.name, ...s.aliases].some((v) => norm(v) === norm(query));
+    const exact = (s: typeof skills[number]) => [s.slug, s.name, ...s.aliases, ...(s.sourcePath ? [s.sourcePath] : [])].some((v) => norm(v) === norm(query));
     const matching = skills.filter((s) => exact(s) || !s.explicitOnly);
     const exactMatches = matching.filter(exact);
     let results = exactMatches.length ? exactMatches : matching;
@@ -464,6 +464,7 @@ export function buildHubServer(ctx: { grantId: string; userId: string; role?: 'u
     }
     return json({ results: results.slice(0, limit).map((s) => ({
       skillId: s.id, revisionId: s.revisionId, packageName: s.packageName, key: s.slug, name: s.name, description: s.description,
+      ...(s.sourcePath && { sourcePath: s.sourcePath }),
     })) });
   }));
 
@@ -482,6 +483,7 @@ export function buildHubServer(ctx: { grantId: string; userId: string; role?: 'u
     }
     return json({
       skillId, revisionId, name: skill.name, packageName: found.packageName, body: skill.body,
+      ...(skill.sourcePath && { sourcePath: skill.sourcePath }),
       references: Object.keys(skill.references),
       dependencies: skill.dependencies.map((key) => ({ key, skillId: found.allowed.find((s) => s.key === key)?.id ?? null, revisionId })),
       variants: artifacts.filter((a) => a.skillKeys.includes(skill.key)).map((a) => ({

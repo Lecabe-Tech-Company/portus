@@ -58,7 +58,7 @@ export class SkillsService {
   }
 
   async job(userId: string, id: string) {
-    const job = await prisma.skillImportJob.findFirst({ where: { id, userId }, select: jobFields });
+    const job = await prisma.skillImportJob.findFirst({ where: { id, userId }, select: { ...jobFields, source: true } });
     if (!job) throw notFound();
     return job;
   }
@@ -86,7 +86,15 @@ export class SkillsService {
         }
         staging = join(this.directory, 'import-' + attemptId);
         await mkdir(staging, { mode: 0o700 });
-        const result = await buildSkillImport(job.source, staging);
+        // Keep grants tied to their original path across moves, splits and rollbacks.
+        const sourceKey = 'github:' + parseSource(job.source).repo;
+        const previousSkills = await prisma.$queryRaw<{ key: string; sourcePath: string | null; commit: string | null }[]>`
+          SELECT DISTINCT meta.key, meta."sourcePath",
+            CASE WHEN meta."sourcePath" IS NULL THEN r.provenance ->> 'commit' END AS commit
+          FROM "SkillPackage" p JOIN "SkillRevision" r ON r."packageId" = p.id
+          CROSS JOIN LATERAL jsonb_to_recordset(r.manifest -> 'skills') AS meta(key text, "sourcePath" text)
+          WHERE p."userId" = ${job.userId} AND p."sourceKey" = ${sourceKey}`;
+        const result = await buildSkillImport(job.source, staging, previousSkills);
         for (const artifact of result.artifacts) {
           if (artifact.filename !== artifact.sha256 + '.zip' || !/^[a-f0-9]{64}$/.test(artifact.sha256)) {
             throw new Error('Identificador de distribuição inválido');
@@ -147,7 +155,9 @@ export class SkillsService {
       return {
         id: row.id, revision: row.revision, createdAt: row.createdAt, provenance: row.provenance,
         selectedSkillIds: row.selectedSkillIds, publishedAt: row.publishedAt, checks: row.checks,
-        skills: skills.map(({ key, name, description, dependencies, explicitOnly }) => ({ id: ids.get(key), key, name, description, dependencies, explicitOnly })),
+        skills: skills.map(({ key, name, description, dependencies, explicitOnly, sourcePath }) => ({
+          id: ids.get(key), key, name, description, dependencies, explicitOnly, sourcePath,
+        })),
         artifacts: artifacts.map(({ client, platform, skillKeys, requiresInstaller, instructions, size }) => ({ client, platform, skillKeys, requiresInstaller, instructions, size })),
       };
     }) };

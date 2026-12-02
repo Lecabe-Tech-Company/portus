@@ -9,7 +9,10 @@ parser.add_argument("--channel", default="msedge")
 args = parser.parse_args()
 pkg = dict(id="pkg", name="Design", sourceKey="github:example/design", publishedRevisionId=None, publicationVersion=0)
 skills = [dict(id=k, key=k, name=k, description="Instruções do projeto", dependencies=[], explicitOnly=False)
-          for k in ["design", "audit"]]
+          for k in ["design", "audit", *[f"extra-{i}" for i in range(8)], "design-mobile"]]
+skills[0].update(name="Design", sourcePath="desktop/design/SKILL.md")
+skills[-1].update(name="Design", sourcePath="mobile/design/SKILL.md")
+all_ids = [skill["id"] for skill in skills]
 rev = dict(id="rev", revision="abc123", provenance={"commit": "abc123"}, artifacts=[], checks=[],
            selectedSkillIds=[], skills=skills)
 state = {"imported": False}
@@ -20,6 +23,12 @@ def api(route):
     path = urlsplit(req.url).path
     if path == "/api/auth/me":
         data = {"user": {"id": "local", "name": "Pat", "email": "qa@example.test", "role": "user"}}
+    elif path == "/api/installations":
+        data = []
+    elif path == "/api/grants/skills":
+        data = skills
+    elif path == "/api/oauth/requests/qa":
+        data = {"clientName": "QA", "redirectHost": "localhost", "scopes": [], "skills": skills, "installations": []}
     elif path == "/api/skills/packages":
         data = [pkg] if state["imported"] else []
     elif path == "/api/skills/imports":
@@ -37,10 +46,10 @@ def api(route):
             rev['selectedSkillIds'] = ['design']
             route.fulfill(status=409, json={'message': 'A publicação mudou. Recarregue o pacote.'})
             return
-        assert req.post_data_json == {"revisionId": "rev", "skillIds": ["audit"], "expectedRevisionId": None, "expectedPublicationVersion": 0}
+        assert req.post_data_json == {"revisionId": "rev", "skillIds": all_ids, "expectedRevisionId": None, "expectedPublicationVersion": 0}
         pkg["publicationVersion"] += 1
         pkg["publishedRevisionId"] = "rev"
-        rev["selectedSkillIds"] = ["audit"]
+        rev["selectedSkillIds"] = all_ids
         data = {"publishedRevisionId": "rev"}
     elif path == "/api/skills/revisions/rev/checks":
         fields = req.post_data_json
@@ -61,7 +70,30 @@ with sync_playwright() as runtime:
     expect(page.get_by_text("Nenhum pacote importado")).to_be_visible()
     page.get_by_label("Repositório ou comando de instalação").fill("https://github.com/example/design")
     page.get_by_role("button", name="Importar pacote").click()
-    page.get_by_role("checkbox", name="audit").check()
+    select_all = page.get_by_role("checkbox", name="Selecionar todas", exact=True)
+    search = page.get_by_role("searchbox", name="Filtrar skills por nome, pacote ou caminho")
+    expect(select_all).not_to_be_checked()
+    expect(select_all).to_have_accessible_description("Inclui as 11 skills da revisão, inclusive fora da página e do filtro.")
+    search.fill("mobile/design")
+    mobile = page.get_by_role("checkbox", name="Design mobile/design/SKILL.md", exact=False)
+    mobile.check()
+    expect(select_all).to_have_attribute("aria-checked", "mixed")
+    search.fill("")
+    desktop = page.get_by_role("checkbox", name="Design desktop/design/SKILL.md", exact=False)
+    expect(desktop).not_to_be_checked()
+    page.get_by_role("button", name="Próxima").click()
+    expect(mobile).to_be_checked()
+    select_all.focus()
+    page.keyboard.press("Space")
+    expect(select_all).to_be_checked()
+    expect(page.get_by_text("11 de 11 selecionadas")).to_be_visible()
+    search.fill("desktop/")
+    select_all.uncheck()
+    expect(page.get_by_text("0 de 11 selecionadas")).to_be_visible()
+    expect(desktop).not_to_be_checked()
+    select_all.check()
+    expect(page.get_by_text("11 de 11 selecionadas")).to_be_visible()
+    search.fill("")
     page.get_by_role("button", name="Publicar seleção desta revisão").click()
     expect(page.get_by_text("Seleção publicada.", exact=False)).to_be_visible()
     expect(page.get_by_text("Ainda não testada.", exact=True)).to_have_count(2)
@@ -75,10 +107,43 @@ with sync_playwright() as runtime:
     page.get_by_role('button', name='Publicar seleção desta revisão').click()
     expect(page.get_by_role('alert').filter(has_text='A publicação mudou')).to_be_visible()
     page.get_by_role('button', name='Recarregar seleção publicada').click()
-    expect(page.get_by_role('checkbox', name='design')).to_be_checked()
+    expect(desktop).to_be_checked()
     expect(page.get_by_role('checkbox', name='audit')).not_to_be_checked()
     assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
     assert not errors, errors
+
+    # Reopen a failed import from the old importer and retry it without having to paste the URL again.
+    page.route('**/api/skills/imports/old-failure', lambda route: route.fulfill(json={
+        'id': 'old-failure', 'source': 'https://github.com/example/design', 'status': 'failed',
+        'error': 'Skills têm o mesmo nome. Use uma distribuição com nomes distintos.',
+    }))
+    page.goto(args.origin + '/skills?import=old-failure')
+    expect(page.get_by_label('Repositório ou comando de instalação')).to_have_value('https://github.com/example/design')
+    expect(page.get_by_role('alert').filter(has_text='Tente novamente para revisar as pastas')).to_be_visible()
+    page.get_by_role('button', name='Tentar importação novamente').click()
+    page.wait_for_url('**/skills/pkg?revision=rev')
+
+    # A user can keep both homonyms and resolve a broken alias from the preview.
+    aliases = [
+        dict(id='ask', key='ask', name='ask', description='Atalho', dependencies=['design'], explicitOnly=True),
+        dict(id='guide', key='guide', name='guide', description='Atalho', dependencies=['ask'], explicitOnly=True),
+        dict(id='start', key='start', name='start', description='Atalho', dependencies=['audit'], explicitOnly=True),
+    ]
+    page.route('**/api/skills/packages/aliases', lambda route: route.fulfill(json=dict(pkg, id='aliases', revisions=[
+        dict(rev, selectedSkillIds=[], skills=[dict(s, key=s['id'] + '-copy') if s['name'] == 'Design' else s for s in skills] + aliases)
+    ])))
+    page.goto(args.origin + '/skills/aliases')
+    search.fill('start')
+    page.get_by_role('checkbox', name='start').check()
+    page.get_by_role('button', name='Incluir dependências').click()
+    search.fill('audit')
+    expect(page.get_by_role('checkbox', name='audit')).to_be_checked()
+    select_all.check()
+    publish = page.get_by_role('button', name='Publicar seleção desta revisão')
+    expect(publish).to_be_disabled()
+    page.get_by_role('button', name='Remover esses atalhos da seleção').click()
+    expect(publish).to_be_enabled()
+    expect(page.get_by_text('12 de 14 selecionadas')).to_be_visible()
 
     # An import that finishes after navigation must leave the new page and its URL alone.
     page.set_viewport_size({'width': 1366, 'height': 768})
@@ -93,4 +158,17 @@ with sync_playwright() as runtime:
     delayed[0].fulfill(status=202, json={'id': 'later', 'status': 'queued'})
     page.wait_for_load_state('networkidle')
     expect(page).to_have_url(args.origin + '/credentials')
+    # Credentials and consent grant only the selected IDs, including when names repeat.
+    for url in ["/credentials/new", "/oauth/consent?req=qa"]:
+        page.goto(args.origin + url)
+        search.fill("audit")
+        expect(select_all).to_have_count(0)
+        page.get_by_role("button", name="Selecionar do filtro (1)").click()
+        search.fill("Design")
+        expect(desktop).not_to_be_checked()
+        expect(mobile).not_to_be_checked()
+        mobile.check()
+        expect(desktop).not_to_be_checked()
+        search.fill("")
+        expect(page.get_by_text("2 de 11 selecionadas")).to_be_visible()
     browser.close()
