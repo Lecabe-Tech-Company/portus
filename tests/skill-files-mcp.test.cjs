@@ -75,6 +75,7 @@ test('MCP lists and reads authorized ZIP entries by revision and issues file-onl
     const client = new Client({ name: 'test-skill-files', version: '1' });
     await server.connect(st);
     await client.connect(ct);
+    await client.listTools();
     t.after(async () => { await client.close(); await server.close(); });
     return { grant, call: (name, args) => client.callTool({ name, arguments: args }) };
   }
@@ -85,7 +86,14 @@ test('MCP lists and reads authorized ZIP entries by revision and issues file-onl
   const read = (options) => full.call('read_skill', { ...pinned, ...options });
   function ok(response) {
     assert.ok(!response.isError, resultText(response));
-    return JSON.parse(resultText(response));
+    const data = JSON.parse(response.content[0].text);
+    if (response.structuredContent) {
+      const { ok, kind, ...payload } = response.structuredContent;
+      assert.equal(ok, true);
+      assert.ok(['skill', 'files', 'file'].includes(kind));
+      assert.deepEqual(payload, data);
+    }
+    return data;
   }
   function error(response) {
     assert.equal(response.isError, true);

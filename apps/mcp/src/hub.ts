@@ -123,6 +123,12 @@ function json(value: unknown): CallToolResult {
   return { content: [{ type: 'text', text: JSON.stringify(value) }] };
 }
 
+type SkillReadKind = 'skill' | 'reference' | 'files' | 'file';
+
+function skillRead(kind: SkillReadKind, value: Record<string, unknown>): CallToolResult {
+  return { ...json(value), isError: false, structuredContent: { ok: true, kind, ...value } };
+}
+
 /** Acima disso a visão geral mostra só a contagem, não os nomes. */
 const NAMES_IN_OVERVIEW = 25;
 const DEFAULT_LIMIT = 3;
@@ -232,6 +238,12 @@ function withHubLog<T extends object>(
         result = fail('Serviço temporariamente indisponível.');
         status = 'upstream_error';
       }
+    }
+    if (tool === 'read_skill' && result.isError) {
+      const { skillId, revisionId } = input as { skillId: string; revisionId: string };
+      const message = result.content[0];
+      result.structuredContent = { ok: false, kind: 'error', skillId, revisionId, code: status,
+        error: message?.type === 'text' ? message.text : 'Falha ao ler a skill.' };
     }
     const inText = JSON.stringify(input);
     const outText = resultText(result);
@@ -519,6 +531,20 @@ export function buildHubServer(ctx: { grantId: string; userId: string; role?: 'u
       encoding: z.enum(['base64', 'utf8']).optional().describe('Base64 força o formato em todos os blocos. UTF-8 e o modo automático devolvem texto quando o bloco contém texto UTF-8 íntegro, e base64 nos demais casos.'),
       reference: z.string().min(1).max(1024).optional().describe('Caminho em references, ou nome único de uma referência.'),
     },
+    outputSchema: {
+      ...selection, ok: z.boolean(), kind: z.enum(['skill', 'reference', 'files', 'file', 'error']),
+      reference: z.string().optional(), content: z.string().optional(), byteLength: z.number().int().nonnegative().optional(),
+      name: z.string().optional(), packageName: z.string().optional(), body: z.string().optional(), sourcePath: z.string().optional(),
+      references: z.array(z.string()).optional(),
+      dependencies: z.array(z.object({ key: z.string(), skillId: z.string().uuid().nullable(), revisionId: z.string().uuid() })).optional(),
+      variants: z.array(z.object({ client: z.string(), platform: z.string(), filename: z.string(),
+        sha256: z.string(), requiresInstaller: z.boolean() })).optional(),
+      files: z.union([z.string(), z.array(z.object({ path: z.string(), size: z.number(), sha256: z.string() }))]).optional(),
+      path: z.string().optional(), sha256: z.string().optional(), artifactSha256: z.string().optional(),
+      offset: z.number().optional(), total: z.number().optional(), nextOffset: z.number().nullable().optional(),
+      encoding: z.enum(['utf8', 'base64']).optional(), error: z.string().optional(),
+      code: z.enum(['denied', 'tool_error', 'upstream_error']).optional(),
+    },
     annotations: { readOnlyHint: true },
   }, withHubLog(ctx, 'read_skill', async ({ skillId, revisionId, reference, file, listFiles, offset, limit, encoding, ...variant }) => {
     if (file !== undefined || listFiles) {
@@ -529,7 +555,7 @@ export function buildHubServer(ctx: { grantId: string; userId: string; role?: 'u
       const context = { skillId, revisionId, artifactSha256: artifact.sha256 };
       if (file === undefined) {
         if (encoding || (limit !== undefined && limit > 100)) return fail('listFiles aceita até 100 entradas por página e não usa encoding.');
-        return json({ ...context, ...await listSkillFiles(artifact, { offset, limit }) });
+        return skillRead('files', { ...context, ...await listSkillFiles(artifact, { offset, limit }) });
       }
       const entry = await getSkillFile(artifact, file);
       const start = offset ?? 0;
@@ -538,7 +564,7 @@ export function buildHubServer(ctx: { grantId: string; userId: string; role?: 'u
       const readable = encoding !== 'base64' && isUtf8(chunk) && !containsBinaryControls(chunk);
       const outputEncoding = readable ? 'utf8' : 'base64';
       const end = start + chunk.length;
-      return json({ ...context, path: entry.path, total: entry.size, sha256: entry.sha256,
+      return skillRead('file', { ...context, path: entry.path, total: entry.size, sha256: entry.sha256,
         offset: start, byteLength: chunk.length, nextOffset: end < entry.size ? end : null,
         encoding: outputEncoding, content: chunk.toString(outputEncoding) });
     }
@@ -550,7 +576,7 @@ export function buildHubServer(ctx: { grantId: string; userId: string; role?: 'u
       let path = reference;
       if (!Object.hasOwn(skill.references, path)) {
         const matches = reference.includes('/') ? [] : Object.keys(skill.references).filter(key => key.endsWith('/' + reference));
-        if (!matches.length) return fail('Referência indisponível. Use read_skill sem reference para consultar os caminhos em references. Para outros arquivos use listFiles e depois file em read_skill, ou prepare_skill_download na mesma revisão.');
+        if (!matches.length) return fail('Referência não encontrada nesta revisão. Use read_skill sem reference para consultar os caminhos em references. Para outros arquivos use listFiles e depois file em read_skill, ou prepare_skill_download na mesma revisão.');
         if (matches.length > 1) {
           const candidates = matches.slice(0, 10).join(', ');
           return fail('Há mais de um arquivo com esse nome. Informe o caminho completo em reference. Caminhos possíveis: ' + candidates +
@@ -559,9 +585,9 @@ export function buildHubServer(ctx: { grantId: string; userId: string; role?: 'u
         path = matches[0];
       }
       const content = skill.references[path];
-      return json({ skillId, revisionId, reference: path, content, byteLength: Buffer.byteLength(content, 'utf8') });
+      return skillRead('reference', { skillId, revisionId, reference: path, content, byteLength: Buffer.byteLength(content, 'utf8') });
     }
-    return json({
+    return skillRead('skill', {
       skillId, revisionId, name: skill.name, packageName: found.packageName, body: skill.body,
       ...(skill.sourcePath && { sourcePath: skill.sourcePath }),
       references: Object.keys(skill.references),
