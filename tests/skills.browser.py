@@ -79,4 +79,18 @@ with sync_playwright() as runtime:
     expect(page.get_by_role('checkbox', name='audit')).not_to_be_checked()
     assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
     assert not errors, errors
+
+    # An import that finishes after navigation must leave the new page and its URL alone.
+    page.set_viewport_size({'width': 1366, 'height': 768})
+    page.goto(args.origin + '/skills')
+    delayed = []
+    page.route('**/api/skills/imports', lambda route: delayed.append(route))
+    page.get_by_label('Repositório ou comando de instalação').fill('https://github.com/example/design')
+    with page.expect_request('**/api/skills/imports'):
+        page.get_by_role('button', name='Importar pacote').click()
+    page.get_by_role('link', name='Credenciais', exact=True).click()
+    page.wait_for_url('**/credentials')
+    delayed[0].fulfill(status=202, json={'id': 'later', 'status': 'queued'})
+    page.wait_for_load_state('networkidle')
+    expect(page).to_have_url(args.origin + '/credentials')
     browser.close()

@@ -36,6 +36,31 @@ test('rejects unsafe archive members and case-insensitive collisions', async () 
   await assert.rejects(saveBundle(new Map([['a/b',file],['A/c',file]]),tmpdir()), /sobrepostos/);
 });
 
+test('requires one enclosing tar directory even for entries outside the selected subtree', async () => {
+  const archive = await tgz([['keep/file','ok'],['ignored','outside',{name:'another/ignored'}]]);
+  await assert.rejects(readTar(archive,p => p.startsWith('keep/')),/pasta raiz/);
+  await assert.rejects(readTar(await tgz([['bad','data',{name:'top-level-file'}]])),/pasta raiz/);
+  await assert.rejects(readTar(await tgz([['bad','data',{name:'../inside'}]])),/inválido/);
+});
+
+test('Unicode ZIP paths produce identical bytes with different default collation and insertion order', async t => {
+  const dir = await mkdtemp(join(tmpdir(),'plugway-zip-order-'));
+  t.after(() => rm(dir,{recursive:true,force:true}));
+  const native = String.prototype.localeCompare;
+  let locale = 'en-US';
+  t.mock.method(String.prototype,'localeCompare',function(other,explicit,options) {
+    return native.call(this,other,explicit ?? locale,options);
+  });
+  const files = ['z.txt','ä.txt','a.txt','å.txt'].map(path=>[path,{data:Buffer.from(path),mode:0o644}]);
+  const first = await saveBundle(new Map(files),dir);
+  locale = 'sv-SE';
+  const second = await saveBundle(new Map(files.reverse()),dir);
+  assert.equal(first.sha256,second.sha256);
+  const zip = new AdmZip(await readFile(join(dir,second.filename)));
+  assert.deepEqual(zip.getEntries().map(e=>e.entryName),['.plugway-manifest.json','a.txt','å.txt','ä.txt','z.txt']);
+  assert(zip.getEntries().every(e=>e.header.made===0x0314));
+});
+
 test('GitHub import isolates skill bytes, preserves references and alias, produces pinned repeatable archives', async t => {
   const dir = await mkdtemp(join(tmpdir(),'plugway-import-test-'));
   t.after(() => rm(dir,{recursive:true,force:true}));

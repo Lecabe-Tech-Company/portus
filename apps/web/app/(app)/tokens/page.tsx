@@ -164,8 +164,8 @@ export default function TokensPage() {
           <KpiStrip items={[
             { label: "Média por chamada", value: nf.format(t.avgTotal), hint: nf.format(t.avgIn) + " entrada · " + nf.format(t.avgOut) + " saída" },
             { label: "Tokens no período", value: cf.format(t.totalTokens), hint: nf.format(t.calls) + " chamadas" },
-            { label: "Saída por descoberta", value: nf.format(data.discovery.avgOut), hint: nf.format(data.discovery.calls) + " chamadas de list_mcp_tools" },
-            { label: "Saída por execução", value: nf.format(data.execution.avgOut), hint: "p95 de call_mcp_tool · " + nf.format(data.execution.p95Out) },
+            { label: "Saída por descoberta", value: nf.format(data.discovery.avgOut), hint: nf.format(data.discovery.calls) + " consultas ao catálogo" },
+            { label: "Saída por execução", value: nf.format(data.execution.avgOut), hint: "p95 das respostas · " + nf.format(data.execution.p95Out) },
           ]} />
           {t.estimatedShare > 0 && (
             <p className="-mt-2 text-[12px] text-[var(--muted)]">

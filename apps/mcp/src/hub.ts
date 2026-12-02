@@ -166,8 +166,8 @@ function score(t: CachedTool, e: ScopeEntry, words: string[], raw: string) {
   return hit ? s * (hit / words.length) : 0;
 }
 
-function fail(text: string): CallToolResult {
-  return { content: [{ type: 'text', text }], isError: true };
+function fail(text: string, status?: 'denied'): CallToolResult {
+  return { content: [{ type: 'text', text }], isError: true, ...(status ? { _meta: { 'plugway/status': status } } : {}) };
 }
 
 /** Ranking híbrido: sentido (embeddings) + palavra-chave. Sem modelo pronto, fica só a palavra-chave. */
@@ -209,33 +209,35 @@ export async function rankTools(pool: ScopeEntry[], query: string, limit: number
     .slice(0, limit);
 }
 
-type Discovery = { mcp?: string; tool?: string; query?: string; limit?: number };
+type HubOperation = 'list_mcp_tools' | 'search_skills' | 'read_skill' | 'prepare_skill_download';
 
-/** Registra cada list_mcp_tools em Chamadas (discovery=true) com tokens de entrada/saída. */
-function withDiscoveryLog(ctx: { grantId: string; userId: string }, fn: (input: Discovery) => Promise<CallToolResult>) {
-  return async (input: Discovery): Promise<CallToolResult> => {
+function withHubLog<T extends object>(
+  ctx: { grantId: string; userId: string }, tool: HubOperation, fn: (input: T) => Promise<CallToolResult>,
+) {
+  return async (input: T): Promise<CallToolResult> => {
     const started = Date.now();
-    const result = await fn(input);
+    const traceId = randomUUID();
+    let result: CallToolResult;
+    let status: CallStatus;
+    try {
+      result = await fn(input);
+      status = result._meta?.['plugway/status'] === 'denied' ? 'denied' : result.isError ? 'tool_error' : 'ok';
+    } catch {
+      result = fail('Serviço temporariamente indisponível.');
+      status = 'upstream_error';
+    }
     const inText = JSON.stringify(input);
     const outText = resultText(result);
-    void prisma.callLog
-      .create({
-        data: {
-          grantId: ctx.grantId,
-          userId: ctx.userId,
-          mcp: input.mcp ?? '*',
-          tool: 'list_mcp_tools',
-          discovery: true,
-          status: result.isError ? 'tool_error' : 'ok',
-          durationMs: Date.now() - started,
-          requestBytes: Buffer.byteLength(inText),
-          responseBytes: Buffer.byteLength(outText),
-          inputTokens: countTokens(inText),
-          outputTokens: countTokens(outText),
-        },
-      })
-      .catch(() => undefined);
-    return result;
+    await prisma.callLog.create({
+      data: {
+        id: traceId, grantId: ctx.grantId, userId: ctx.userId,
+        mcp: tool === 'list_mcp_tools' ? (input as { mcp?: string }).mcp ?? '*' : 'plugway-skills',
+        tool, discovery: tool === 'list_mcp_tools' || tool === 'search_skills', status,
+        durationMs: Date.now() - started, requestBytes: Buffer.byteLength(inText), responseBytes: Buffer.byteLength(outText),
+        inputTokens: countTokens(inText), outputTokens: countTokens(outText),
+      },
+    }).catch(() => undefined);
+    return { ...result, _meta: { ...result._meta, 'plugway/trace_id': traceId } };
   };
 }
 
@@ -262,7 +264,7 @@ export function buildHubServer(ctx: { grantId: string; userId: string; role?: 'u
       },
       annotations: { readOnlyHint: true },
     },
-    withDiscoveryLog(ctx, async ({ mcp, tool, query, limit }) => {
+    withHubLog(ctx, 'list_mcp_tools', async ({ mcp, tool, query, limit }) => {
       const entries = await scope(ctx.grantId, isAdmin);
       if (!entries.length) {
         return fail('Nenhum MCP liberado para esta credencial. Edite o escopo em Credenciais no Plugway.');
@@ -445,7 +447,7 @@ export function buildHubServer(ctx: { grantId: string; userId: string; role?: 'u
       limit: z.number().int().min(1).max(20).default(3),
     },
     annotations: { readOnlyHint: true },
-  }, async ({ query, limit }) => {
+  }, withHubLog(ctx, 'search_skills', async ({ query, limit }) => {
     const skills = await publishedSkills(ctx.userId, ctx);
     const exact = (s: typeof skills[number]) => [s.slug, s.name, ...s.aliases].some((v) => norm(v) === norm(query));
     const matching = skills.filter((s) => exact(s) || !s.explicitOnly);
@@ -463,16 +465,16 @@ export function buildHubServer(ctx: { grantId: string; userId: string; role?: 'u
     return json({ results: results.slice(0, limit).map((s) => ({
       skillId: s.id, revisionId: s.revisionId, packageName: s.packageName, key: s.slug, name: s.name, description: s.description,
     })) });
-  });
+  }));
 
   const selection = { skillId: z.string().uuid(), revisionId: z.string().uuid() };
   server.registerTool('read_skill', {
     description: 'Ler a skill selecionada ou uma referência na mesma revisão. Dependências exigem acesso próprio.',
     inputSchema: { ...selection, reference: z.string().min(1).max(1024).optional() },
     annotations: { readOnlyHint: true },
-  }, async ({ skillId, revisionId, reference }) => {
+  }, withHubLog(ctx, 'read_skill', async ({ skillId, revisionId, reference }) => {
     const found = await authorizedSkill(ctx, skillId, revisionId);
-    if (!found) return fail('Skill ou revisão indisponível para esta credencial.');
+    if (!found) return fail('Skill ou revisão indisponível para esta credencial.', 'denied');
     const { skill, artifacts } = found;
     if (reference !== undefined) {
       if (!Object.hasOwn(skill.references, reference)) return fail('Referência indisponível nesta skill.');
@@ -486,7 +488,7 @@ export function buildHubServer(ctx: { grantId: string; userId: string; role?: 'u
         client: a.client, platform: a.platform, filename: a.filename, sha256: a.sha256, requiresInstaller: a.requiresInstaller,
       })),
     });
-  });
+  }));
 
   server.registerTool('prepare_skill_download', {
     description: 'Obter acesso de leitura ao ZIP privado indicado por read_skill. O link dá cinco minutos para iniciar. A instalação é uma ação posterior no terminal do cliente.',
@@ -496,11 +498,11 @@ export function buildHubServer(ctx: { grantId: string; userId: string; role?: 'u
     },
     // A emissão do link lê a distribuição autorizada. A execução local passa pelo terminal do cliente.
     annotations: { readOnlyHint: true, destructiveHint: false, openWorldHint: false },
-  }, async ({ skillId, revisionId, ...variant }) => {
+  }, withHubLog(ctx, 'prepare_skill_download', async ({ skillId, revisionId, ...variant }) => {
     if (!variant.sha256 && !(variant.client && variant.platform)) return fail('Informe client e platform, ou o sha256 da variante em read_skill.');
     const found = await authorizedSkillArtifact(ctx, skillId, revisionId, variant);
-    if (!found) return fail('Distribuição indisponível para esta credencial.');
-    if (found.missing.length) return fail('A distribuição compartilhada exige acesso às skills: ' + found.missing.join(', '));
+    if (!found) return fail('Distribuição indisponível para esta credencial.', 'denied');
+    if (found.missing.length) return fail('A distribuição compartilhada exige acesso às skills: ' + found.missing.join(', '), 'denied');
     if (!redis) return fail('Serviço de download indisponível.');
     const { artifact } = found;
     const digest = artifact.sha256;
@@ -514,7 +516,7 @@ export function buildHubServer(ctx: { grantId: string; userId: string; role?: 'u
     return json({
       windowsPreparation: {
         url: new URL('/skills/prepare-windows.ps1', env.appUrl).href,
-        sha256: '0f55bf79a4ccc487831ee59cfe10d816dbb2eda1386e48eb9a92d7caf48f2d87',
+        sha256: 'f2c67bbe044d489bac44a835e0070355f089662b4431ae23ca3dd6e2ad5763f2',
         arguments: { Url: url, Sha256: digest, SkillFolder: found.packageId, Revision: revisionId,
           Variant: (variant.client ?? artifact.client) + '-' + (artifact.platform === 'any' ? 'win32-x64' : artifact.platform) },
         usage: 'Salve o script em arquivo temporário, confira o SHA-256 com Get-FileHash e execute o arquivo com os argumentos fornecidos a partir da raiz do projeto. A saída contém o caminho da cópia verificada para os passos de instalação.',
@@ -524,7 +526,7 @@ export function buildHubServer(ctx: { grantId: string; userId: string; role?: 'u
       preparation: 'Baixe no terminal do projeto e verifique tamanho e SHA-256 antes de extrair. Rejeite caminhos absolutos, travessia e links. Extraia em diretório temporário dentro do workspace, preservando caminhos e permissões. Valide os arquivos contra .plugway-manifest.json do ZIP verificado, inclusive arquivos extras, antes de publicar ou reutilizar a cópia. Identifique a cópia por revisão e hash. Mantenha planos e configurações fora dela. Execute o instalador somente a pedido do usuário e informe limitações locais.',
       instructions: artifact.instructions,
     });
-  });
+  }));
 
   return server;
 }

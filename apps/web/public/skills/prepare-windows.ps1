@@ -20,6 +20,42 @@ function Assert-PlainItem([string]$Path) {
     if ($item.Attributes -band [IO.FileAttributes]::ReparsePoint) { throw "Unexpected link: $Path" }
 }
 
+# Windows PowerShell 5.1 also runs on hosts with the legacy Win32/.NET path limits.
+$legacyPaths = $false
+if ($env:OS -eq 'Windows_NT') {
+    $block = $false
+    $legacy = $false
+    [void][AppContext]::TryGetSwitch('Switch.System.IO.BlockLongPaths',[ref]$block)
+    [void][AppContext]::TryGetSwitch('Switch.System.IO.UseLegacyPathHandling',[ref]$legacy)
+    $longPaths = (Get-ItemProperty 'HKLM:\SYSTEM\CurrentControlSet\Control\FileSystem' -Name LongPathsEnabled -ErrorAction SilentlyContinue).LongPathsEnabled
+    $legacyPaths = $block -or $legacy -or $longPaths -ne 1
+}
+
+function Assert-PathLength([string]$Path, [bool]$Directory) {
+    if ($legacyPaths -and (($Directory -and $Path.Length -ge 248) -or $Path.Length -ge 260)) {
+        throw 'This Windows host has legacy path limits. Move the project to a shorter root such as C:\p and retry. The verified ZIP can be reused.'
+    }
+}
+
+function Assert-PackagePaths([string]$Root, $Files) {
+    foreach ($name in $Files.Keys) {
+        $planned = [IO.Path]::Combine($Root, $name)
+        Assert-PathLength $planned $false
+        Assert-PathLength ([IO.Path]::GetDirectoryName($planned)) $true
+    }
+}
+
+function Clear-Staging([string]$Path, $OwnedFiles) {
+    # Only descend into ordinary directories. Keep unexpected files/links and their parent directories.
+    Assert-PlainItem $Path
+    foreach ($item in Get-ChildItem -LiteralPath $Path -Force) {
+        if ($item.Attributes -band [IO.FileAttributes]::ReparsePoint) { continue }
+        if ($item.PSIsContainer) { Clear-Staging $item.FullName $OwnedFiles }
+        elseif ($OwnedFiles.Contains($item.FullName)) { [IO.File]::Delete($item.FullName) }
+    }
+    if (!(Get-ChildItem -LiteralPath $Path -Force | Select-Object -First 1)) { [IO.Directory]::Delete($Path) }
+}
+
 function Get-ChildDirectory([string]$Parent, [string]$Name) {
     $path = Join-Path $Parent $Name
     if (Test-Path -LiteralPath $path) { Assert-PlainItem $path }
@@ -29,6 +65,7 @@ function Get-ChildDirectory([string]$Parent, [string]$Name) {
 function Assert-EntryPath([string]$Name) {
     if ($Name -match '[\\:\x00-\x1f<>|"?*]') { throw 'Invalid archive entry.' }
     foreach ($p in $Name.Split('/')) {
+        if ($p.Length -gt 255) { throw 'Archive file names must fit in 255 characters on Windows.' }
         if (!$p -or $p -in '.', '..' -or $p -match '[ .]$|^(con|nul|aux|prn|com[1-9]|lpt[1-9])(\.|$)') {
             throw "Invalid archive path: $Name"
         }
@@ -63,6 +100,12 @@ function Test-Copy([string]$Path, $Files) {
 }
 
 $workspace = (Get-Location -PSProvider FileSystem).ProviderPath
+$planned = $workspace
+foreach ($segment in @('.plugway','skills',$SkillFolder,$Revision,$Variant,$hash)) {
+    $planned = [IO.Path]::Combine($planned, $segment)
+    Assert-PathLength $planned $true
+}
+Assert-PathLength ([IO.Path]::Combine($workspace,'.plugway','archives',"$hash.zip")) $false
 $managed = Get-ChildDirectory $workspace '.plugway'
 $archives = Get-ChildDirectory $managed 'archives'
 $skills = Get-ChildDirectory $managed 'skills'
@@ -87,6 +130,9 @@ if (!(Test-Path -LiteralPath $zipPath) -or (Get-FileHash -LiteralPath $zipPath -
 
 $stream = [IO.File]::OpenRead($zipPath)
 $archive = $null
+$staging = $null
+$stageName = 'staging-' + [guid]::NewGuid()
+$ownedFiles = [Collections.Generic.HashSet[string]]::new([StringComparer]::OrdinalIgnoreCase)
 try {
     if ((Get-ContentHash $stream) -ne $hash) { throw 'Archive changed.' }
     $stream.Position = 0
@@ -106,10 +152,18 @@ try {
     try { $files.Add($manifest.FullName, @{size=$manifest.Length; sha256=(Get-ContentHash $manifestStream)}) }
     finally { $manifestStream.Dispose() }
 
+    $dest = [IO.Path]::Combine($variantDir, $hash)
+    Assert-PackagePaths $dest $files
     foreach ($dir in Get-ChildItem -LiteralPath $variantDir -Directory -Filter "$hash*") {
         if (Test-Copy $dir.FullName $files) { Write-Output $dir.FullName; return }
     }
-    $staging = Get-ChildDirectory $variantDir ('staging-' + [guid]::NewGuid())
+    if (Test-Path -LiteralPath $dest) {
+        $dest += '-' + [guid]::NewGuid()
+        Assert-PackagePaths $dest $files
+    }
+    $stagePath = Join-Path $variantDir $stageName
+    if (Test-Path -LiteralPath $stagePath) { throw 'Staging path already exists. Retry preparation.' }
+    $staging = [IO.Directory]::CreateDirectory($stagePath).FullName
     $seen = @{}
     foreach ($entry in $archive.Entries) {
         $name = $entry.FullName.TrimEnd('/')
@@ -120,15 +174,26 @@ try {
         $seen.Add($name, $true)
         $target = Join-Path $staging $name
         [void][IO.Directory]::CreateDirectory([IO.Path]::GetDirectoryName($target))
-        [IO.Compression.ZipFileExtensions]::ExtractToFile($entry, $target)
+        $out = [IO.File]::Open($target, [IO.FileMode]::CreateNew)
+        try {
+            [void]$ownedFiles.Add([IO.Path]::GetFullPath($target))
+            $entryStream = $entry.Open()
+            try { $entryStream.CopyTo($out) } finally { $entryStream.Dispose() }
+        } finally { $out.Dispose() }
     }
     if (!(Test-Copy $staging $files)) { throw 'Extracted file integrity check failed.' }
-    $dest = Join-Path $variantDir $hash
-    if ([IO.Directory]::Exists($dest)) { $dest += '-' + [guid]::NewGuid() }
-    try { [IO.Directory]::Move($staging,$dest) }
+    try { [IO.Directory]::Move($staging,$dest); $staging = $null }
     catch [IO.IOException] { if (!(Test-Copy $dest $files)) { throw } }
     Write-Output $dest
 } finally {
     if ($archive) { $archive.Dispose() }
     $stream.Dispose()
+    if ($staging) {
+        try {
+            $expectedStage = [IO.Path]::GetFullPath([IO.Path]::Combine($variantDir, $stageName))
+            if ($staging -ne $expectedStage) { throw 'Unexpected staging root.' }
+            foreach ($parent in @($managed,$skills,$package,$revisionDir,$variantDir)) { Assert-PlainItem $parent }
+            Clear-Staging $staging $ownedFiles
+        } catch { Write-Warning 'Could not remove the private staging directory safely.' }
+    }
 }

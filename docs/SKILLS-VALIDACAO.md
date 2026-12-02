@@ -3,8 +3,8 @@
 ## Reproduzir a entrega
 
 1. Com Postgres e Redis descartáveis configurados como no workflow de baseline, gerar o cliente Prisma, aplicar as migrações, executar `npm run build`, `npm run typecheck` e `npm test`.
-2. No Windows x64, executar a suíte opt-in com `PLUGWAY_VERIFY_SKILL_DISTRIBUTIONS=1` e `node --test tests/skill-import-live.test.cjs`. A fase do importador usa rede pública. A prova local de GSD usa o Node portátil do ZIP. A saída do detector do Impeccable deve identificar o problema da fixture em ambas as distribuições.
-3. Com Docker disponível, executar `PLUGWAY_VERIFY_SKILL_BACKUP=1` e `node --test tests/skill-backup.test.cjs`. A prova restaura banco e arquivo em destinos descartáveis e verifica a revisão publicada, a autorização e o conteúdo do pacote.
+2. No PowerShell em Windows x64, executar `$env:PLUGWAY_VERIFY_SKILL_DISTRIBUTIONS='1'` e, na mesma sessão, `node --test tests/skill-import-live.test.cjs`. A fase do importador usa rede pública. A prova local de GSD usa o Node portátil do ZIP. A saída do detector do Impeccable deve identificar o problema da fixture em ambas as distribuições.
+3. Com Docker disponível, executar `$env:PLUGWAY_VERIFY_SKILL_BACKUP='1'` no PowerShell e, na mesma sessão, `node --test tests/skill-backup.test.cjs`. No Bash, usar `PLUGWAY_VERIFY_SKILL_BACKUP=1 node --test tests/skill-backup.test.cjs`. A prova restaura banco e arquivo em destinos descartáveis e verifica a revisão publicada, a autorização e o conteúdo do pacote.
 4. Na prova conversacional, conectar o cliente ao MCP antes da publicação. Registrar os resultados no painel da revisão, com versão do cliente, Windows x64, ação executada, instalador e evidência. Repetir no outro cliente. As suítes de distribuição validam os artefatos e não substituem essa sessão real.
 
 ## Ensaios com os clientes em 2 de dezembro de 2026

@@ -5,7 +5,7 @@ process.env.SEMANTIC_SEARCH = 'off';
 const { Redis } = require('ioredis');
 const { Client } = require('@modelcontextprotocol/sdk/client/index.js');
 const { InMemoryTransport } = require('@modelcontextprotocol/sdk/inMemory.js');
-const { prisma, sha256, oauthRequestKey } = require('../packages/core/dist');
+const { prisma, sha256, oauthRequestKey, countTokens, resultText } = require('../packages/core/dist');
 const { GrantsController } = require('../apps/api/dist/grants/grants.controller');
 const { ConsentController } = require('../apps/api/dist/oauth/consent.controller');
 const { buildHubServer, rankTools } = require('../apps/mcp/dist/hub');
@@ -26,6 +26,7 @@ test('manual and OAuth grants scope search, pinned reads and shared downloads ac
   const oauthClient = { client_id: clientId, redirect_uris: ['http://localhost/oauth'] };
   await prisma.oAuthClient.create({ data: { clientId, metadata: oauthClient } });
   t.after(async () => {
+    await prisma.callLog.deleteMany({ where: { userId: user.id } });
     await prisma.user.deleteMany({ where: { id: { in: [user.id, other.id] } } });
     await prisma.oAuthClient.delete({ where: { clientId } });
     await redis.quit();
@@ -63,6 +64,7 @@ test('manual and OAuth grants scope search, pinned reads and shared downloads ac
   const code = new URL(approval.redirectUrl).searchParams.get('code');
   const tokens = await provider.exchangeAuthorizationCode(oauthClient, code);
   const auth = await provider.verifyAccessToken(tokens.access_token);
+  const expectedLogs = new Map();
   const connect = async (ctx) => {
     const [ct, st] = InMemoryTransport.createLinkedPair();
     const server = buildHubServer(ctx, redis);
@@ -70,7 +72,18 @@ test('manual and OAuth grants scope search, pinned reads and shared downloads ac
     await server.connect(st);
     await client.connect(ct);
     t.after(async () => { await client.close(); await server.close(); });
-    return (name, args) => client.callTool({ name, arguments: args });
+    return async (name, args) => {
+      const reply = await client.callTool({ name, arguments: args });
+      const traceId = reply._meta?.['plugway/trace_id'];
+      assert.match(traceId, /^[0-9a-f-]{36}$/);
+      assert.ok(!expectedLogs.has(traceId));
+      const input = JSON.stringify(name === 'search_skills' ? { query: '', limit: 3, ...args } : args);
+      const output = resultText(reply);
+      expectedLogs.set(traceId, { grantId: ctx.grantId, tool: name, discovery: name === 'search_skills',
+        requestBytes: Buffer.byteLength(input), responseBytes: Buffer.byteLength(output),
+        inputTokens: countTokens(input), outputTokens: countTokens(output) });
+      return reply;
+    };
   };
   const call = await connect((await provider.verifyAccessToken(manual.token)).extra);
   const oauth = await connect(auth.extra);
@@ -101,6 +114,14 @@ test('manual and OAuth grants scope search, pinned reads and shared downloads ac
   assert.equal(ticket.grantId, manual.grant.id);
   assert.equal(ticket.sha256, digest);
   assert.equal(ticket.revisionId, original);
+  const privateQuery = 'private-query-' + randomUUID();
+  await call('search_skills', { query: privateQuery });
+  const storageError = 'redis-private-' + randomUUID();
+  const setFailure = t.mock.method(redis, 'set', async () => { throw new Error(storageError); });
+  const failedDownload = await call('prepare_skill_download', { ...selection, sha256: digest });
+  setFailure.mock.restore();
+  assert.equal(failedDownload.isError, true);
+  assert.ok(!resultText(failedDownload).includes(storageError));
   const refresh = await Promise.allSettled([1, 2].map(() => provider.exchangeRefreshToken(oauthClient, tokens.refresh_token)));
   assert.equal(refresh.filter((r) => r.status === 'fulfilled').length, 1);
   const rotated = refresh.find((r) => r.status === 'fulfilled').value;
@@ -117,6 +138,24 @@ test('manual and OAuth grants scope search, pinned reads and shared downloads ac
   assert.equal((await call('prepare_skill_download', { ...selection, sha256: digest })).isError, true);
   await controller.revoke(user, manual.grant.id);
   await assert.rejects(provider.verifyAccessToken(manual.token));
+
+  const logs = await prisma.callLog.findMany({ where: { userId: user.id } });
+  assert.equal(logs.length, expectedLogs.size);
+  for (const row of logs) {
+    const expected = expectedLogs.get(row.id);
+    assert.ok(expected);
+    for (const [field, value] of Object.entries(expected)) assert.equal(row[field], value, field);
+    assert.equal(row.mcp, 'plugway-skills');
+    assert.equal(row.installationId, null);
+    assert.equal(row.error, null);
+    assert.ok(row.durationMs >= 0);
+  }
+  assert.ok(logs.some(row => row.tool === 'prepare_skill_download' && row.status === 'denied'));
+  assert.ok(logs.some(row => row.tool === 'read_skill' && row.status === 'denied'));
+  assert.equal(logs.find(row => row.id === failedDownload._meta['plugway/trace_id']).status, 'upstream_error');
+  for (const sensitive of [privateQuery, storageError, 'first-grilling', 'guide.md', dl.url, new URL(dl.url).pathname.split('/').pop(), digest]) {
+    assert.ok(!JSON.stringify(logs).includes(sensitive));
+  }
 });
 
 test('intent search can rank one or two authorized skills with no shared words', async (t) => {

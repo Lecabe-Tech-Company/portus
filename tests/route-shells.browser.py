@@ -41,7 +41,7 @@ with sync_playwright() as runtime:
                 expect(submit).to_be_visible()
                 assert submit.evaluate(r'''button => {
                     const luminance = css => {
-                      const channels = css.match(/[\\d.]+/g).slice(0, 3).map(Number).map(value => value / 255)
+                      const channels = css.match(/[0-9.]+/g).slice(0, 3).map(Number).map(value => value / 255)
                         .map(value => value <= .04045 ? value / 12.92 : ((value + .055) / 1.055) ** 2.4);
                       return .2126 * channels[0] + .7152 * channels[1] + .0722 * channels[2];
                     };

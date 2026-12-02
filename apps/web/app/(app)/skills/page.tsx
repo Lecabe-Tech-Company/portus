@@ -2,7 +2,7 @@
 
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { ArrowRight, Library } from 'lucide-react';
 import { EmptyState, ErrorState } from '@/components/empty-state';
 import { PageHeader } from '@/components/page-header';
@@ -24,9 +24,12 @@ export default function SkillsPage() {
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState('');
   const [poll, setPoll] = useState(false);
+  const mounted = useRef(false);
   useEffect(() => {
+    mounted.current = true;
     const saved = new URLSearchParams(window.location.search).get('import');
     if (saved && /^[\w-]{1,64}$/.test(saved)) { setJobId(saved); setPoll(true); }
+    return () => { mounted.current = false; };
   }, []);
   const job = useApi<Job>(jobId ? '/skills/imports/' + encodeURIComponent(jobId) : null, {pollMs: poll ? 1800 : undefined});
   useEffect(() => {
@@ -42,6 +45,7 @@ export default function SkillsPage() {
     setSubmitting(true);
     try {
       const imported = await api.post<Job>('/skills/imports', {source: source.trim()});
+      if (!mounted.current || window.location.pathname !== '/skills') return;
       window.history.replaceState(null, '', '/skills?import=' + encodeURIComponent(imported.id));
       setJobId(imported.id);
       setPoll(true);
