@@ -10,6 +10,9 @@ export type SkillOption = {
   name: string;
   description: string;
   packageName?: string;
+  packageId?: string;
+  key?: string;
+  slug?: string;
   sourcePath?: string | null;
   dependencies: string[];
 };
@@ -27,6 +30,7 @@ export function SkillPicker({ items, selected, onChange, legend = 'Skills libera
   const query = filter.trim().toLocaleLowerCase('pt-BR');
   const visible = items.filter(s => [s.name, s.packageName, s.sourcePath].join(' ').toLocaleLowerCase('pt-BR').includes(query));
   const selectedIds = new Set(selected);
+  const paths = new Map(items.map(s => [(s.packageId ?? '') + '/' + (s.key ?? s.slug), s.sourcePath]));
   const visibleIds = new Set(visible.map(s => s.id));
   const lastPage = Math.max(0, Math.ceil(visible.length / 10) - 1);
   const currentPage = Math.min(page, lastPage);
@@ -62,7 +66,9 @@ export function SkillPicker({ items, selected, onChange, legend = 'Skills libera
               {skill.packageName && <span className="ml-2 text-[var(--muted)]">{skill.packageName}</span>}
               {skill.sourcePath && <span className="block break-all font-mono text-xs text-[var(--muted)]">{skill.sourcePath}</span>}
               <span className="block text-[var(--muted)]">{skill.description}</span>
-              {skill.dependencies.length > 0 && <span className="block">Também requer {skill.dependencies.map(key => key.split('@')[0]).join(', ')}</span>}
+              {skill.dependencies.length > 0 && <span className="block">Também requer {skill.dependencies.map(key =>
+                key.includes('@') ? paths.get((skill.packageId ?? '') + '/' + key) ?? key : key,
+              ).join(', ')}</span>}
             </span>
           </label>
         ))}

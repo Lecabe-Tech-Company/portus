@@ -124,16 +124,18 @@ with sync_playwright() as runtime:
     page.wait_for_url('**/skills/pkg?revision=rev')
 
     # A user can keep both homonyms and resolve a broken alias from the preview.
+    variant_keys = {'design': 'design@' + 'a' * 64, 'design-mobile': 'design@' + 'b' * 64}
     aliases = [
         dict(id='ask', key='ask', name='ask', description='Atalho', dependencies=['design'], explicitOnly=True),
         dict(id='guide', key='guide', name='guide', description='Atalho', dependencies=['ask'], explicitOnly=True),
-        dict(id='start', key='start', name='start', description='Atalho', dependencies=['audit'], explicitOnly=True),
+        dict(id='start', key='start', name='start', description='Atalho', dependencies=['audit', *variant_keys.values()], explicitOnly=True),
     ]
     page.route('**/api/skills/packages/aliases', lambda route: route.fulfill(json=dict(pkg, id='aliases', revisions=[
-        dict(rev, selectedSkillIds=[], skills=[dict(s, key=s['id'] + '-copy') if s['name'] == 'Design' else s for s in skills] + aliases)
+        dict(rev, selectedSkillIds=[], skills=[dict(s, key=variant_keys.get(s['id'], s['key'])) for s in skills] + aliases)
     ])))
     page.goto(args.origin + '/skills/aliases')
     search.fill('start')
+    expect(page.get_by_text('Também requer audit, desktop/design/SKILL.md, mobile/design/SKILL.md', exact=True)).to_be_visible()
     page.get_by_role('checkbox', name='start').check()
     page.get_by_role('button', name='Incluir dependências').click()
     search.fill('audit')
