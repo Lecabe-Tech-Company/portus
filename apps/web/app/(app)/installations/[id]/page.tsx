@@ -56,6 +56,13 @@ function classifyError(inst: InstallationDetail): DiagnosticKind | null {
   if (inst.status === 'ok' || inst.status === 'disabled' || inst.status === 'pending') return null;
   if (inst.status === 'needs_auth') return 'needs_auth';
   const raw = inst.lastError ?? '';
+  // Erros sanitizados (RN-OC-003) começam com um código estável; texto bruto fica para registros antigos.
+  const code = /^([A-Z_]+):/.exec(raw)?.[1];
+  if (code === 'OAUTH_CLIENT_REQUIRED') return 'no_dcr';
+  if (code === 'UPSTREAM_UNAUTHORIZED') return 'unauthorized';
+  if (code === 'UPSTREAM_NOT_FOUND') return 'not_found';
+  if (code === 'UPSTREAM_TIMEOUT' || code === 'UPSTREAM_UNREACHABLE' || code === 'NETWORK_POLICY') return 'network';
+  if (code) return 'generic';
   if (/does not support dynamic client registration|registration_endpoint|não aceita registro/i.test(raw)) {
     return 'no_dcr';
   }

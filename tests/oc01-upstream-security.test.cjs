@@ -327,3 +327,19 @@ test('RN-OC-002: o prazo vale até os headers; um stream já iniciado continua d
     await close(server);
   }
 });
+
+test('RN-OC-003: status HTTP e falhas de conexão viram códigos para o diagnóstico do painel', () => {
+  const { StreamableHTTPError } = require('@modelcontextprotocol/sdk/client/streamableHttp.js');
+  const { SseError } = require('@modelcontextprotocol/sdk/client/sse.js');
+  const body = `Error POSTing to endpoint: {"token":"${SENTINEL}"}`;
+  assert.equal(publicUpstreamError(new StreamableHTTPError(401, body)).code, 'UPSTREAM_UNAUTHORIZED');
+  assert.equal(publicUpstreamError(new SseError(403, body)).code, 'UPSTREAM_UNAUTHORIZED');
+  assert.equal(publicUpstreamError(new StreamableHTTPError(404, body)).code, 'UPSTREAM_NOT_FOUND');
+  assert.equal(publicUpstreamError(new StreamableHTTPError(500, body)).code, 'UPSTREAM_UNAVAILABLE');
+  assert.equal(publicUpstreamError(new StreamableHTTPError(401, body)).httpStatus, 401);
+  assert.ok(!publicUpstreamErrorText(new StreamableHTTPError(401, body)).includes(SENTINEL));
+  assert.match(publicUpstreamErrorText(new StreamableHTTPError(401, body)), /^UPSTREAM_UNAUTHORIZED: .*\(HTTP 401\)$/);
+  assert.equal(publicUpstreamError(new Error('Incompatible auth server: does not support dynamic client registration')).code, 'OAUTH_CLIENT_REQUIRED');
+  assert.equal(publicUpstreamError(Object.assign(new Error('connect ECONNREFUSED 1.2.3.4:443'), { code: 'ECONNREFUSED' })).code, 'UPSTREAM_UNREACHABLE');
+  assert.equal(publicUpstreamError(new TypeError('fetch failed', { cause: { code: 'ENOTFOUND' } })).code, 'UPSTREAM_UNREACHABLE');
+});
