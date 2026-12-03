@@ -28,7 +28,7 @@ export function Logo({ tone = 'dark', href = '/', className }: { tone?: 'dark' |
   );
   if (!href) return content;
   return (
-    <Link href={href} className="rounded-md focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-[var(--focus-ring)]">
+    <Link href={href} className="rounded-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--focus-ring)] focus-visible:ring-offset-1 focus-visible:ring-offset-[var(--surface)]">
       {content}
     </Link>
   );

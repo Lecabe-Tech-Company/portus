@@ -5,7 +5,7 @@ import { ClientSnippets } from '@/components/client-snippets';
 import { AgentTerminal, CredentialsMockup, InstallationMockup, OAuthMockup, ObservabilityMockup, SandboxMockup } from '@/components/landing/mockups';
 
 const cta =
-  'inline-flex h-11 cursor-pointer items-center justify-center gap-2 rounded-[10px] px-5 text-[14px] font-medium transition-colors duration-200 focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-[var(--focus-ring)]';
+  'inline-flex h-11 cursor-pointer items-center justify-center gap-2 rounded-[10px] px-5 text-[14px] font-medium transition-colors duration-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--focus-ring)] focus-visible:ring-offset-1 focus-visible:ring-offset-[var(--surface)]';
 
 function Section({
   id,
@@ -194,7 +194,7 @@ export default function Landing() {
           <div className="mt-8 divide-y divide-[var(--border)] border-y border-[var(--border)]">
             {FAQ.map(([q, a]) => (
               <details key={q} className="group py-4">
-                <summary className="flex cursor-pointer list-none items-center justify-between gap-4 text-[15px] font-medium text-[var(--title)] focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-[var(--focus-ring)]">
+                <summary className="flex cursor-pointer list-none items-center justify-between gap-4 text-[15px] font-medium text-[var(--title)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--focus-ring)] focus-visible:ring-offset-1 focus-visible:ring-offset-[var(--surface)]">
                   {q}
                   <span className="grid h-6 w-6 shrink-0 place-items-center rounded-full border border-[var(--border)] text-[var(--muted)] transition-transform duration-200 group-open:rotate-45" aria-hidden="true">
                     +

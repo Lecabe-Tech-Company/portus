@@ -114,8 +114,8 @@ export default function CustomRemoteConnectorPage() {
         )}
 
         <section className="grid gap-4 sm:grid-cols-2">
-          <FormField id="remote-name" label="Nome" required error={errors.name} hint="Ex.: Linear da Equipe">
-            <Input value={name} onChange={(e) => onName(e.target.value)} />
+          <FormField id="remote-name" label="Nome" required error={errors.name}>
+            <Input placeholder="Ex.: Linear da Equipe" value={name} onChange={(e) => onName(e.target.value)} />
           </FormField>
           <FormField
             id="remote-slug"
@@ -180,7 +180,7 @@ export default function CustomRemoteConnectorPage() {
             </p>
           </div>
 
-          <div className="grid gap-2 sm:grid-cols-3" role="radiogroup" aria-label="Tipo de autenticação">
+          <div className="grid grid-cols-3 gap-2" role="radiogroup" aria-label="Tipo de autenticação">
             {(
               [
                 ['none', 'Sem autenticação', 'Servidor público ou aberto'],
@@ -195,17 +195,17 @@ export default function CustomRemoteConnectorPage() {
                 aria-checked={auth === val}
                 onClick={() => setAuth(val)}
                 className={cn(
-                  'flex cursor-pointer flex-col items-start rounded-[var(--radius-control)] border p-3 text-left transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--focus-ring)]',
+                  'flex cursor-pointer flex-col items-start rounded-[var(--radius-control)] border p-3 text-left max-sm:justify-center max-sm:p-2 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--focus-ring)]',
                   auth === val
                     ? 'border-[var(--accent)] bg-[var(--accent-soft)]'
                     : 'border-[var(--border)] bg-[var(--surface)] hover:bg-[var(--surface-muted)]',
                 )}
               >
                 <span className="flex items-center gap-1.5 text-[13px] font-semibold text-[var(--title)]">
-                  {val === 'oauth' ? <ShieldCheck className="h-3.5 w-3.5" /> : <Globe className="h-3.5 w-3.5" />}
+                  {val === 'oauth' ? <ShieldCheck className="h-3.5 w-3.5 max-sm:hidden" /> : <Globe className="h-3.5 w-3.5 max-sm:hidden" />}
                   {title}
                 </span>
-                <span className="mt-0.5 text-[12px] text-[var(--muted)]">{desc}</span>
+                <span className="mt-0.5 text-[12px] text-[var(--muted)] max-sm:hidden">{desc}</span>
               </button>
             ))}
           </div>

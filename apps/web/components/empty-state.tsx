@@ -45,7 +45,7 @@ export function ErrorState({ message, onRetry, className }: { message: string; o
         <button
           type="button"
           onClick={onRetry}
-          className="inline-flex h-7 items-center rounded-full border border-[var(--border)] px-3 text-[12px] font-medium text-foreground hover:bg-muted focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-[var(--focus-ring)]"
+          className="inline-flex h-7 items-center rounded-full border border-[var(--border)] px-3 text-[12px] font-medium text-foreground hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--focus-ring)] focus-visible:ring-offset-1 focus-visible:ring-offset-[var(--surface)]"
         >
           Tentar novamente
         </button>

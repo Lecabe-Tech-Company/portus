@@ -16,6 +16,7 @@ import { Skeleton } from '@/components/ui/skeleton';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import { useApi } from '@/lib/hooks';
 import { cn } from '@/lib/utils';
+import { MobileSectionTabs, useMobileSections } from '@/components/mobile-sections';
 
 interface Metrics {
   calls: number;
@@ -125,6 +126,7 @@ export default function TokensPage() {
   }, [data, q]);
 
   const t = data?.totals;
+  const sections = useMobileSections(['resumo', 'dia', 'detalhe'] as const);
   return (
     <>
       <PageHeader title="Tokens" description="Compare os tokens enviados e recebidos por conector e ferramenta.">
@@ -157,28 +159,29 @@ export default function TokensPage() {
         </div>
       </PageHeader>
 
+      <MobileSectionTabs {...sections} labels={{ resumo: 'Resumo', dia: 'Por dia', detalhe: 'Detalhe' }} />
       {error && <ErrorState message={error} onRetry={reload} />}
       {loading && !data && <Skeleton className="h-96 w-full" />}
       {data && t && (
-        <div className="grid grid-cols-[minmax(0,1fr)] gap-5">
-          <KpiStrip items={[
+        <div className="grid grid-cols-[minmax(0,1fr)] gap-5 xl:grid-cols-[minmax(260px,1fr)_minmax(0,3fr)] xl:items-start">
+          <div className={`xl:col-span-2 ${sections.hiddenUnless('resumo')}`}><KpiStrip items={[
             { label: "Média por chamada", value: nf.format(t.avgTotal), hint: nf.format(t.avgIn) + " entrada · " + nf.format(t.avgOut) + " saída" },
             { label: "Tokens no período", value: cf.format(t.totalTokens), hint: nf.format(t.calls) + " chamadas" },
             { label: "Saída por descoberta", value: nf.format(data.discovery.avgOut), hint: nf.format(data.discovery.calls) + " consultas ao catálogo" },
             { label: "Saída por execução", value: nf.format(data.execution.avgOut), hint: "p95 das respostas · " + nf.format(data.execution.p95Out) },
-          ]} />
+          ]} /></div>
           {t.estimatedShare > 0 && (
-            <p className="-mt-2 text-[12px] text-[var(--muted)]">
+            <p className={`-mt-2 text-[12px] text-[var(--muted)] xl:col-span-2 ${sections.hiddenUnless('resumo')}`}>
               {pf.format(t.estimatedShare)} das chamadas são anteriores à contagem de tokens e entram estimadas pelo tamanho (~4 bytes por token).
             </p>
           )}
 
-          <Panel>
+          <Panel className={sections.hiddenUnless('dia')}>
             <PanelHead title="Tokens por dia" description="Selecione um dia para comparar entrada, saída e média por chamada." />
             <DailyChart tokens data={data.byDay.map((row) => ({ ...row, first: row.inTokens, second: row.outTokens }))} />
           </Panel>
 
-          <Tabs defaultValue="connectors" className="min-w-0">
+          <Tabs defaultValue="connectors" className={`min-w-0 ${sections.hiddenUnless('detalhe')}`}>
             <TabsList aria-label="Detalhamento dos tokens" className="mb-3 h-10">
               <TabsTrigger value="connectors" className="h-9 text-sm">Por conector</TabsTrigger>
               <TabsTrigger value="tools" className="h-9 text-sm">Por ferramenta</TabsTrigger>

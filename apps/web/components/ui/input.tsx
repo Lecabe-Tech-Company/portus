@@ -6,7 +6,7 @@ export const controlClasses = cn(
   'w-full rounded-[var(--radius-field)] border border-[var(--border)] bg-[var(--surface)] text-base sm:text-[13px] text-[var(--title)] outline-none',
   'transition-[border-color,box-shadow] duration-150 placeholder:text-[var(--placeholder)]',
   'hover:border-[var(--border-strong)]',
-  'focus-visible:border-[var(--accent)] focus-visible:ring-[3px] focus-visible:ring-[var(--focus-ring)]',
+  'focus-visible:border-[var(--accent)] focus-visible:ring-2 focus-visible:ring-[var(--focus-ring)] focus-visible:ring-offset-1 focus-visible:ring-offset-[var(--surface)]',
   'aria-[invalid=true]:border-[var(--danger)] aria-[invalid=true]:focus-visible:ring-[rgba(224,116,94,0.22)]',
   'disabled:cursor-not-allowed disabled:bg-[var(--surface-muted)] disabled:text-[var(--muted)] disabled:shadow-none',
 );

@@ -36,7 +36,7 @@ import type { StoredValueMetadata, StoredValueUsage } from '@/lib/types';
 type Kind = StoredValueMetadata['kind'];
 
 const SELECT_CLS =
-  'h-8 w-full rounded-[var(--radius-control)] border border-[var(--border)] bg-[var(--surface)] px-2.5 text-[13px] text-[var(--title)] outline-none focus-visible:border-[var(--accent)] focus-visible:ring-[3px] focus-visible:ring-[var(--focus-ring)]';
+  'h-8 w-full rounded-[var(--radius-control)] border border-[var(--border)] bg-[var(--surface)] px-2.5 text-[13px] text-[var(--title)] outline-none focus-visible:border-[var(--accent)] focus-visible:ring-2 focus-visible:ring-[var(--focus-ring)] focus-visible:ring-offset-1 focus-visible:ring-offset-[var(--surface)]';
 
 function usageToken(v: StoredValueMetadata) {
   return `{{${v.kind === 'secret' ? 'secrets' : 'variables'}.${v.name}}}`;
@@ -345,7 +345,7 @@ export default function StoredValuesPage() {
             </>
           }
         >
-          <Table>
+          <Table className="max-md:[&_:is(th,td):is(:nth-child(2),:nth-child(3),:nth-child(4),:nth-child(5),:nth-child(6))]:hidden">
             <TableHeader>
               <TableRow>
                 <TableHead>Nome</TableHead>
@@ -360,7 +360,7 @@ export default function StoredValuesPage() {
             <TableBody>
               {rowsPager.pageItems.map((v) => (
                 <TableRow key={v.id}>
-                  <TableCell className="min-w-[180px]">
+                  <TableCell className="md:min-w-[180px]">
                     <div className="flex items-start gap-2.5">
                       {v.kind === 'secret' ? (
                         <LockKeyhole className="mt-0.5 h-4 w-4 shrink-0 text-[var(--accent)]" aria-hidden="true" />
@@ -372,6 +372,10 @@ export default function StoredValuesPage() {
                         {v.description && (
                           <span className="line-clamp-1 block text-[12px] text-[var(--muted)]">{v.description}</span>
                         )}
+                        {/* UX-01: no celular as colunas secundárias somem; a referência para copiar vem aqui. */}
+                        <span className="mt-1 block md:hidden">
+                          <CodeCopyField truncate={false} value={usageToken(v)} ariaLabel={`Copiar referência ${usageToken(v)}`} />
+                        </span>
                       </div>
                     </div>
                   </TableCell>
@@ -382,6 +386,7 @@ export default function StoredValuesPage() {
                   </TableCell>
                   <TableCell className="max-w-[260px]">
                     <CodeCopyField
+                      truncate={false}
                       value={usageToken(v)}
                       ariaLabel={`Copiar referência ${usageToken(v)}`}
                     />

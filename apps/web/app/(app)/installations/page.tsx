@@ -35,7 +35,7 @@ import { SearchSelect } from '@/components/ui/search-select';
 import { CategoryDirectory, MobileCategoryDirectory, searchText } from './category-directory';
 import { Skeleton } from '@/components/ui/skeleton';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
-import { api, errorMessage } from '@/lib/api';
+import { api, errorMessage, oauthReason } from '@/lib/api';
 import { useMe } from '@/lib/auth';
 import { formatDate, relativeTime, useApi } from '@/lib/hooks';
 import type { InstallationStatus, InstallationSummary, Template } from '@/lib/types';
@@ -47,6 +47,7 @@ const DEFAULT_COLS = 4;
 const DEFAULT_PAGE_SIZE = 8;
 /** Altura conservadora de cada card compacto + folga para garantir zero barra de rolagem vertical. */
 const ESTIMATED_CARD_HEIGHT = 228;
+const MOBILE_CARD_HEIGHT = 76;
 const GRID_GAP_PX = 14;
 /** Espaço reservado abaixo do grid: margem + barra de paginação + padding inferior do shell. */
 const RESERVED_BOTTOM_PX = 92;
@@ -89,7 +90,9 @@ function useViewportMosaicLayout(containerRef: React.RefObject<HTMLDivElement | 
       const availableHeight = Math.max(ESTIMATED_CARD_HEIGHT, window.innerHeight - documentTop - RESERVED_BOTTOM_PX);
       const fitRows = Math.max(1, Math.floor((availableHeight + GRID_GAP_PX) / (ESTIMATED_CARD_HEIGHT + GRID_GAP_PX)));
       const rows = Math.min(maxRows, fitRows);
-      const pageSize = cols === 1 ? 6 : cols * rows;
+      // UX-01: em coluna única o card fica compacto (sem descrição/selos) e a página traz só o que cabe na tela.
+      const mobileRows = Math.max(2, Math.floor((window.innerHeight - documentTop - RESERVED_BOTTOM_PX + GRID_GAP_PX) / (MOBILE_CARD_HEIGHT + GRID_GAP_PX)));
+      const pageSize = cols === 1 ? mobileRows : cols * rows;
 
       setLayout((prev) =>
         prev.measured && prev.cols === cols && prev.pageSize === pageSize ? prev : { cols, pageSize, measured: true },
@@ -148,7 +151,7 @@ export default function ConnectorsPage() {
   useEffect(() => {
     const p = new URLSearchParams(window.location.search);
     if (p.get('oauth') === 'error') {
-      toast.error(`Não foi possível conectar: ${p.get('reason') ?? 'erro desconhecido'}`);
+      toast.error(`Não foi possível conectar: ${oauthReason(p.get('reason'))}`, { autoClose: 12000 });
       window.history.replaceState(null, '', '/installations');
     }
     const requestedTab = p.get('tab');
@@ -295,7 +298,7 @@ export default function ConnectorsPage() {
 
       <Tabs value={tab} onValueChange={(v) => { setTab(v as TabKey); setCategory(null); }}>
         <div className="mb-4 flex flex-col items-start gap-2">
-          <TabsList aria-label="Visualização de conectores" className="grid h-auto w-full grid-cols-2 rounded-lg p-1 sm:flex sm:w-fit sm:rounded-full [&>button]:h-11 sm:[&>button]:h-8 [&>button]:rounded-md sm:[&>button]:rounded-full">
+          <TabsList aria-label="Visualização de conectores" className="grid h-auto w-full grid-cols-3 rounded-lg p-1 max-sm:[&>button]:px-1 max-sm:[&>button]:text-[12px] max-sm:[&>button]:whitespace-normal max-sm:[&>button]:leading-tight sm:flex sm:w-fit sm:rounded-full [&>button]:h-11 sm:[&>button]:h-8 [&>button]:rounded-md sm:[&>button]:rounded-full">
             <TabsTrigger value="all">Catálogo ({catalogWithInstall.length})</TabsTrigger>
             <TabsTrigger value="installed">Instalados ({installedList.length})</TabsTrigger>
             <TabsTrigger value="available">Não instalados ({availableCount})</TabsTrigger>
@@ -406,9 +409,9 @@ export default function ConnectorsPage() {
                       return (
                         <article
                           key={t.id}
-                          className="flex h-full min-w-0 flex-col justify-between rounded-xl border border-[var(--border)] bg-[var(--surface)] transition-colors hover:border-[var(--border-strong)] focus-within:border-[var(--accent)]"
+                          className="flex h-full min-w-0 flex-col justify-between rounded-xl border max-sm:flex-row max-sm:items-center border-[var(--border)] bg-[var(--surface)] transition-colors hover:border-[var(--border-strong)] focus-within:border-[var(--accent)]"
                         >
-                          <div className="flex flex-1 flex-col p-4 pb-3">
+                          <div className="flex min-w-0 flex-1 flex-col p-4 pb-3 max-sm:p-3">
                             <div className="flex items-start gap-3">
                               <ConnectorLogo
                                 logoUrl={t.logoUrl}
@@ -417,7 +420,7 @@ export default function ConnectorsPage() {
                                 size="md"
                               />
                               <div className="min-w-0 flex-1">
-                                <h3 className="break-words text-base font-semibold leading-snug tracking-[-0.015em] text-[var(--title)]">
+                                <h3 className="break-words text-base font-semibold leading-snug max-sm:text-[15px] tracking-[-0.015em] text-[var(--title)]">
                                   <Link
                                     href={installed ? `/installations/${installed.id}` : `/installations/new?template=${t.id}`}
                                     className="rounded-sm underline-offset-4 hover:underline focus-visible:outline-2 focus-visible:outline-[var(--accent)]"
@@ -434,11 +437,11 @@ export default function ConnectorsPage() {
                               </div>
                             </div>
 
-                            <p className="mt-3 line-clamp-2 min-h-11 text-sm leading-[1.375rem] text-[var(--muted)]">
+                            <p className="mt-3 line-clamp-2 min-h-11 max-sm:hidden text-sm leading-[1.375rem] text-[var(--muted)]">
                               {t.description || 'Sem descrição.'}
                             </p>
 
-                            <div className="mt-2.5 flex flex-wrap items-center gap-1.5">
+                            <div className="mt-2.5 flex flex-wrap items-center gap-1.5 max-sm:hidden">
                               {t.official && (
                                 <Badge variant="golden" title="Conector oficial do Plugway: o app OAuth já está configurado, é só autorizar.">
                                   Oficial
@@ -460,7 +463,7 @@ export default function ConnectorsPage() {
                             </div>
                           </div>
 
-                          <CardFooter className="flex-wrap justify-between gap-2 rounded-b-xl bg-transparent px-4 py-2.5">
+                          <CardFooter className="flex-wrap justify-between gap-2 rounded-b-xl bg-transparent px-4 py-2.5 max-sm:shrink-0 max-sm:flex-nowrap max-sm:border-0 max-sm:bg-transparent max-sm:py-0 max-sm:pl-0 max-sm:pr-3 max-sm:[&>*:first-child]:hidden">
                             <div className="flex items-center gap-1">
                               <span
                                 className="tabular inline-flex items-center gap-1 text-[11.5px] text-[var(--muted)]"
@@ -562,9 +565,9 @@ export default function ConnectorsPage() {
                     return (
                       <article
                         key={i.id}
-                        className="flex h-full min-w-0 flex-col justify-between rounded-xl border border-[var(--border)] bg-[var(--surface)] transition-colors hover:border-[var(--border-strong)] focus-within:border-[var(--accent)]"
+                        className="flex h-full min-w-0 flex-col justify-between rounded-xl border max-sm:flex-row max-sm:items-center border-[var(--border)] bg-[var(--surface)] transition-colors hover:border-[var(--border-strong)] focus-within:border-[var(--accent)]"
                       >
-                        <div className="flex flex-1 flex-col p-4 pb-3">
+                        <div className="flex min-w-0 flex-1 flex-col p-4 pb-3 max-sm:p-3">
                           <div className="flex items-start gap-3">
                             <Link
                               href={`/installations/${i.id}`}
@@ -625,7 +628,7 @@ export default function ConnectorsPage() {
                           </div>
                         </div>
 
-                        <CardFooter className="flex-wrap justify-between gap-2 rounded-b-xl bg-transparent px-4 py-2.5">
+                        <CardFooter className="flex-wrap justify-between gap-2 rounded-b-xl bg-transparent px-4 py-2.5 max-sm:shrink-0 max-sm:flex-nowrap max-sm:border-0 max-sm:bg-transparent max-sm:py-0 max-sm:pl-0 max-sm:pr-3 max-sm:[&>*:first-child]:hidden">
                           <Badge variant={builtin ? 'info' : 'outline'}>{TRANSPORT_LABEL[i.transport]}</Badge>
                           <Button asChild size="sm" variant="outline">
                             <Link href={`/installations/${i.id}`}>Abrir</Link>
@@ -652,9 +655,9 @@ export default function ConnectorsPage() {
                     return (
                       <article
                         key={t.id}
-                        className="flex h-full min-w-0 flex-col justify-between rounded-xl border border-[var(--border)] bg-[var(--surface)] transition-colors hover:border-[var(--border-strong)] focus-within:border-[var(--accent)]"
+                        className="flex h-full min-w-0 flex-col justify-between rounded-xl border max-sm:flex-row max-sm:items-center border-[var(--border)] bg-[var(--surface)] transition-colors hover:border-[var(--border-strong)] focus-within:border-[var(--accent)]"
                       >
-                        <div className="flex flex-1 flex-col p-4 pb-3">
+                        <div className="flex min-w-0 flex-1 flex-col p-4 pb-3 max-sm:p-3">
                           <div className="flex items-start gap-3">
                             <ConnectorLogo
                               logoUrl={t.logoUrl}
@@ -677,12 +680,12 @@ export default function ConnectorsPage() {
                             </div>
                           </div>
 
-                          <p className="mt-3 line-clamp-2 min-h-11 text-sm leading-[1.375rem] text-[var(--muted)]">
+                          <p className="mt-3 line-clamp-2 min-h-11 max-sm:hidden text-sm leading-[1.375rem] text-[var(--muted)]">
                             {t.reviewNote ? `Nota: ${t.reviewNote}` : t.description || 'Sem descrição.'}
                           </p>
                         </div>
 
-                        <CardFooter className="flex-wrap justify-between gap-2 rounded-b-xl bg-transparent px-4 py-2.5">
+                        <CardFooter className="flex-wrap justify-between gap-2 rounded-b-xl bg-transparent px-4 py-2.5 max-sm:shrink-0 max-sm:flex-nowrap max-sm:border-0 max-sm:bg-transparent max-sm:py-0 max-sm:pl-0 max-sm:pr-3 max-sm:[&>*:first-child]:hidden">
                           <span className="text-[11.5px] text-[var(--muted)]">Enviado em {formatDate(t.createdAt)}</span>
                           <Button size="sm" variant="outline" onClick={() => setDialog({ base: t })}>
                             Nova versão

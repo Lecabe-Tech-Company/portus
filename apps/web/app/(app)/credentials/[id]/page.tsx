@@ -5,7 +5,7 @@ import { KeyRound } from 'lucide-react';
 import { GrantForm } from '@/components/grant-form';
 import { EmptyState, ErrorState } from '@/components/empty-state';
 import { PageHeader } from '@/components/page-header';
-import { Skeleton } from '@/components/ui/skeleton';
+import { SkeletonRows } from '@/components/ui/skeleton';
 import { useApi } from '@/lib/hooks';
 import type { Grant, InstallationSummary } from '@/lib/types';
 
@@ -18,7 +18,7 @@ export default function EditCredentialPage({ params }: { params: Promise<{ id: s
   const ready = grants.data && installs.data;
 
   return (
-    <>
+    <div className="flex min-h-0 flex-1 flex-col">
       <PageHeader
         title={grant ? `Editar ${grant.name}` : 'Editar credencial'}
         description={
@@ -42,7 +42,7 @@ export default function EditCredentialPage({ params }: { params: Promise<{ id: s
           }}
         />
       )}
-      {!error && !ready && <Skeleton className="h-80 w-full" />}
+      {!error && !ready && <SkeletonRows count={8} />}
       {ready && !grant && (
         <EmptyState
           icon={KeyRound}
@@ -51,6 +51,6 @@ export default function EditCredentialPage({ params }: { params: Promise<{ id: s
         />
       )}
       {ready && grant && <GrantForm key={grant.id} installations={installs.data!} grant={grant} />}
-    </>
+    </div>
   );
 }

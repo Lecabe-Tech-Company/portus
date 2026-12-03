@@ -19,7 +19,7 @@ export const SelectTrigger = React.forwardRef<
     className={cn(
       controlClasses,
       'flex h-8 items-center justify-between gap-2 px-2.5 text-left data-[placeholder]:text-[var(--placeholder)]',
-      'focus:border-[var(--accent)] focus:ring-[3px] focus:ring-[var(--focus-ring)] data-[state=open]:border-[var(--accent)]',
+      'focus-visible:border-[var(--accent)] focus-visible:ring-2 focus-visible:ring-[var(--focus-ring)] focus-visible:ring-offset-1 focus-visible:ring-offset-[var(--surface)] data-[state=open]:border-[var(--accent)]',
       '[&>span]:truncate',
       className,
     )}

@@ -1,7 +1,7 @@
 'use client';
 
 import Link from 'next/link';
-import { use, useMemo, useState } from 'react';
+import { use, useMemo, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import {
   ArrowRight,
@@ -25,11 +25,14 @@ import { CodeCopyField } from '@/components/ui/code-copy-field';
 import { confirmAction } from '@/components/ui/confirm-dialog';
 import { FormField } from '@/components/ui/form-field';
 import { Input } from '@/components/ui/input';
-import { Skeleton } from '@/components/ui/skeleton';
+import { Pending, SkeletonRows } from '@/components/ui/skeleton';
+import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
+import { CopyButton } from '@/components/copy-button';
+import { cn } from '@/lib/utils';
 import { Textarea } from '@/components/ui/textarea';
 import { api, errorMessage } from '@/lib/api';
 import { useApi } from '@/lib/hooks';
-import type { RestEndpointDetail, RestEndpointTestResult } from '@/lib/types';
+import type { RestEndpointDetail, RestEndpointTestResult, UrlParamMapping } from '@/lib/types';
 
 function sampleFromSchema(schema: Record<string, unknown> | null): string {
   if (!schema || typeof schema !== 'object') return '';
@@ -65,6 +68,8 @@ export default function EndpointInspectAndTestPage({ params }: { params: Promise
   const [testing, setTesting] = useState(false);
   const [testError, setTestError] = useState<string | null>(null);
   const [result, setResult] = useState<RestEndpointTestResult | null>(null);
+  const [view, setView] = useState<'request' | 'response'>('request');
+  const formRef = useRef<HTMLFormElement>(null);
 
   const ep = epApi.data;
   const effectiveBody = useMemo(() => {
@@ -83,8 +88,8 @@ export default function EndpointInspectAndTestPage({ params }: { params: Promise
     const pathParams: Record<string, unknown> = {};
     const query: Record<string, unknown> = {};
 
-    for (const p of ep.urlParams) {
-      if (p.variableName) continue;
+    setView('response');
+    for (const p of paramsFor(ep)) {
       const key = p.sourceKey?.trim() || p.name;
       const raw = (paramValues[key] ?? p.defaultValue ?? '').trim();
       if (!raw) continue;
@@ -138,373 +143,195 @@ export default function EndpointInspectAndTestPage({ params }: { params: Promise
     try {
       await api.del(`/rest-endpoints/${ep.id}`);
       toast.success('Endpoint excluído.');
-      router.push(ep.serviceId ? `/endpoints/services/${ep.serviceId}` : '/endpoints');
+      router.push(ep.serviceId ? `/endpoints?api=${ep.serviceId}` : '/endpoints');
     } catch (err) {
       toast.error(errorMessage(err));
     }
   }
 
   if (epApi.error) return <ErrorState message={epApi.error} onRetry={epApi.reload} />;
-  if (epApi.loading || !ep) return <Skeleton className="h-96 w-full" />;
-
+  if (epApi.loading || !ep) return <SkeletonRows count={8} />;
   const hasServiceAuth = Boolean(ep.service?.authType && ep.service.authType !== 'none' && ep.useServiceAuth !== false);
   const preHooks = ep.hooks?.pre ?? [];
   const postHooks = ep.hooks?.post ?? [];
-  const editableParams = ep.urlParams.filter((p) => !p.variableName);
+  const editableParams = paramsFor(ep);
+  const pathCount = editableParams.filter((p) => p.in === 'path').length;
+  const flowCount = preHooks.length + postHooks.length + (hasServiceAuth ? 1 : 0);
 
   return (
-    <>
+    <div className="flex min-h-0 flex-1 flex-col" onKeyDown={(e) => { if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') { e.preventDefault(); formRef.current?.requestSubmit(); } }}>
       <PageHeader
-        title={
-          <span className="inline-flex flex-wrap items-center gap-2.5">
-            <HttpMethodBadge method={ep.method} />
-            <span className="min-w-0 [overflow-wrap:anywhere]">{ep.name}</span>
-            {ep.enabled ? <Badge variant="positive">Ativo</Badge> : <Badge variant="neutral">Rascunho</Badge>}
-          </span>
-        }
+        title={<span className="inline-flex flex-wrap items-center gap-2.5"><span className="min-w-0 [overflow-wrap:anywhere]">{ep.name}</span>{ep.enabled ? <Badge variant="positive">Ativo</Badge> : <Badge variant="neutral">Rascunho</Badge>}</span>}
         breadcrumbs={[
           { label: 'APIs', href: '/endpoints' },
-          ep.service
-            ? { label: ep.service.name, href: `/endpoints/services/${ep.service.id}` }
-            : { label: 'Sem API vinculada', href: '/endpoints/services/unassigned' },
+          ep.service ? { label: ep.service.name, href: `/endpoints?api=${ep.service.id}` } : { label: 'Sem API vinculada', href: '/endpoints' },
           { label: ep.name },
         ]}
-        description={ep.description || 'Inspecione o fluxo de execução, parâmetros e execute testes ao vivo neste endpoint.'}
       >
-        <Button variant="destructive-outline" onClick={remove}>
-          <Trash2 /> Excluir
-        </Button>
-        <Button asChild>
-          <Link href={`/endpoints/${ep.id}/edit`}>
-            <Pencil /> Editar endpoint
-          </Link>
-        </Button>
+        <Button variant="destructive-outline" onClick={remove}><Trash2 /> Excluir</Button>
+        <Button variant="outline" asChild><Link href={`/endpoints/${ep.id}/edit`}><Pencil /> Editar</Link></Button>
       </PageHeader>
 
-      {/* Identificação rápida (somente leitura) */}
-      <section className="mb-6 flex flex-wrap items-center gap-3 border-b border-[var(--border)] pb-4 text-[12.5px]">
-        <CodeCopyField value={ep.url} ariaLabel="Copiar URL do endpoint" className="max-w-full" />
-        <CodeCopyField value={ep.slug} ariaLabel="Copiar slug do endpoint" />
-        <span className="inline-flex items-center gap-1 text-[var(--muted)]">
-          <Clock className="h-3.5 w-3.5" aria-hidden="true" /> Timeout {(ep.timeoutMs / 1000).toFixed(0)}s
-        </span>
-        <span className="inline-flex items-center gap-1 text-[var(--muted)]">
-          <ShieldCheck className="h-3.5 w-3.5" aria-hidden="true" />
-          Política: {ep.responsePolicy === 'redacted_body' ? 'Corpo sanitizado' : 'Somente metadados (quando sensível)'}
-        </span>
-      </section>
-
-      {/* Pipeline de Execução: Pré-chamadas -> Chamada Principal -> Pós-chamadas */}
-      <section className="mb-8 border-b border-[var(--border)] pb-6">
-        <div className="mb-3 flex flex-wrap items-baseline justify-between gap-2">
-          <div>
-            <h2 className="text-[14.5px] font-semibold text-[var(--title)]">Fluxo de execução</h2>
-            <p className="text-[12.5px] text-[var(--muted)]">
-              Chamadas prévias (autenticação e pré-requisitos), execução principal e pós-chamadas configuradas.
-            </p>
-          </div>
-          <Link
-            href={`/endpoints/${ep.id}/edit`}
-            className="text-[12px] font-medium text-[var(--accent)] hover:underline"
-          >
-            Gerenciar pré/pós-chamadas em Editar
-          </Link>
+      {/* Barra de requisição, como no Postman. */}
+      <form ref={formRef} onSubmit={runTest} className="mb-3 flex shrink-0 flex-wrap items-stretch gap-2">
+        <div className="flex min-w-0 flex-1 items-center gap-2 rounded-[var(--radius-control)] border border-[var(--border)] bg-[var(--surface)] px-2.5 py-1.5 max-sm:basis-full">
+          <HttpMethodBadge method={ep.method} />
+          <code className="code-block min-w-0 flex-1 [overflow-wrap:anywhere] text-[13px] text-[var(--title)]" title={ep.url}><UrlWithParams url={ep.url} /></code>
+          <CopyButton value={ep.url} label="Copiar URL" className="max-sm:[&>span]:sr-only" />
         </div>
+        <Button type="submit" loading={testing} disabled={!ep.enabled} title="Ctrl+Enter" className="max-sm:w-full">
+          <Play className="size-3.5" /> Executar
+        </Button>
+      </form>
+      {!ep.enabled && <p className="mb-2 text-[12.5px] text-[var(--warning)]">Endpoint em rascunho: ative-o em <Link className="underline" href={`/endpoints/${ep.id}/edit`}>Editar</Link> para poder testar.</p>}
 
-        <div className="grid gap-4 lg:grid-cols-3">
-          {/* Pré-chamadas */}
-          <div className="border-l-2 border-[#F4B13B] pl-3.5">
-            <p className="eyebrow mb-2">1. Pré-chamadas</p>
-            {!hasServiceAuth && preHooks.length === 0 ? (
-              <p className="text-[12.5px] text-[var(--muted)]">Nenhuma chamada prévia configurada.</p>
-            ) : (
-              <ul className="space-y-2">
-                {hasServiceAuth && (
-                  <li className="flex items-start gap-2 text-[12.5px]">
-                    <KeyRound className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[var(--warning)]" aria-hidden="true" />
-                    <div>
-                      <p className="font-medium text-[var(--title)]">
-                        Verificar / renovar autenticação da API ({ep.service!.name})
-                      </p>
-                      <p className="text-[11.5px] text-[var(--muted)]">
-                        {AUTH_TYPE_LABEL[ep.service!.authType ?? ''] ?? ep.service!.authType} · status:{' '}
-                        <strong>{ep.service!.authStatus ?? 'idle'}</strong>
-                      </p>
-                    </div>
-                  </li>
+      {/* Celular: requisição e resposta em abas; desktop: lado a lado. */}
+      <div className="mb-2 flex gap-1 lg:hidden" role="tablist" aria-label="Painéis">
+        {(['request', 'response'] as const).map((v) => (
+          <button key={v} type="button" role="tab" aria-selected={view === v} onClick={() => setView(v)}
+            className={cn('flex-1 rounded-[var(--radius-control)] px-3 py-1.5 text-[13px] font-medium', view === v ? 'bg-[var(--surface-warm)] text-[var(--title)]' : 'text-[var(--muted)] hover:bg-[var(--surface-muted)]')}>
+            {v === 'request' ? 'Requisição' : `Resposta${result ? ` · ${result.status}` : ''}`}
+          </button>
+        ))}
+      </div>
+
+      <div className="grid min-h-0 flex-1 grid-cols-[minmax(0,1fr)] gap-3 lg:grid-cols-2">
+        <section aria-label="Requisição" className={cn('relative min-h-0 flex-col rounded-[var(--radius-control)] border border-[var(--border)] bg-[var(--surface)]', view === 'request' ? 'flex' : 'hidden lg:flex')}>
+          <Tabs defaultValue="params" className="flex min-h-0 flex-1 flex-col">
+            <TabsList aria-label="Partes da requisição" className="m-2 mb-0 flex h-auto w-auto flex-wrap justify-start rounded-xl">
+              <TabsTrigger value="params">Params ({editableParams.length})</TabsTrigger>
+              <TabsTrigger value="headers">Headers ({ep.headers.length})</TabsTrigger>
+              {ep.method !== 'GET' && <TabsTrigger value="body">Body</TabsTrigger>}
+              <TabsTrigger value="flow">Fluxo ({flowCount})</TabsTrigger>
+              <TabsTrigger value="config">Config</TabsTrigger>
+            </TabsList>
+            <div className="relative min-h-0 flex-1 overflow-y-auto p-3">
+              <TabsContent value="params" className="mt-0">
+                {editableParams.length === 0 ? (
+                  <p className="text-[12.5px] text-[var(--muted)]">Este endpoint não tem parâmetros. Clique em <strong>Executar</strong>.</p>
+                ) : (
+                  <table className="w-full text-[12.5px]">
+                    <thead><tr className="text-left text-[var(--muted)]"><th className="pb-1.5 font-medium">Nome</th><th className="pb-1.5 font-medium">Onde</th><th className="pb-1.5 font-medium">Valor</th></tr></thead>
+                    <tbody className="divide-y divide-[var(--border)]">
+                      {editableParams.map((p) => {
+                        const key = p.sourceKey?.trim() || p.name;
+                        return (
+                          <tr key={`${p.in}-${p.name}`}>
+                            <td className="py-1.5 pr-2 align-middle"><span className="code-block font-medium text-[var(--title)]">{key}</span>{p.required && <span className="ml-1 text-[var(--danger)]" aria-label="obrigatório">*</span>}{p.detected && <span className="ml-1.5 text-[11px] text-[var(--muted)]">(da URL)</span>}</td>
+                            <td className="py-1.5 pr-2 align-middle text-[var(--muted)]">{p.in === 'path' ? 'caminho' : 'query'}</td>
+                            <td className="py-1.5 align-middle">
+                              <Input aria-label={`Valor de ${key}`} className="code-block" placeholder={p.defaultValue || p.type} value={paramValues[key] ?? p.defaultValue ?? ''} onChange={(e) => setParamValues((prev) => ({ ...prev, [key]: e.target.value }))} />
+                            </td>
+                          </tr>
+                        );
+                      })}
+                    </tbody>
+                  </table>
                 )}
-                {preHooks.map((h) => (
-                  <li key={h.id} className="flex items-start gap-2 text-[12.5px]">
-                    {h.endpointMethod && <HttpMethodBadge method={h.endpointMethod} />}
-                    <div className="min-w-0">
-                      <Link
-                        href={`/endpoints/${h.endpointId}`}
-                        className="font-medium text-[var(--title)] hover:underline"
-                      >
-                        {h.label || h.endpointName || h.endpointSlug || 'Endpoint auxiliar'}
-                      </Link>
-                      <p className="text-[11.5px] text-[var(--muted)]">
-                        Se falhar: {h.onError === 'abort' ? 'abortar execução' : 'continuar'}
-                        {h.params && Object.keys(h.params).length > 0
-                          ? ` · ${Object.keys(h.params).length} param(s)`
-                          : ''}
-                      </p>
-                      {h.extract && h.extract.length > 0 && (
-                        <ul className="mt-1 space-y-0.5">
-                          {h.extract.map((ext, i) => (
-                            <li key={i} className="code-block text-[11px] text-[var(--accent)]">
-                              {ext.fromPath} → {ext.target}:{ext.targetName}
-                              {ext.prefix ? ` (${ext.prefix.trim()}…)` : ''}
-                            </li>
-                          ))}
-                        </ul>
-                      )}
-                    </div>
-                  </li>
-                ))}
-              </ul>
+                {ep.urlParams.some((p) => p.variableName) && (
+                  <p className="mt-3 text-[12px] text-[var(--muted)]"><Lock className="mr-1 inline size-3" />Parâmetros protegidos vêm das Variáveis e não aparecem aqui.</p>
+                )}
+                {pathCount > 0 && <p className="mt-3 text-[12px] text-[var(--muted)]">Os valores de caminho substituem os marcadores destacados na URL.</p>}
+              </TabsContent>
+              <TabsContent value="headers" className="mt-0">
+                {ep.headers.length === 0 ? <p className="text-[12.5px] text-[var(--muted)]">Nenhum header fixo.</p> : (
+                  <ul className="divide-y divide-[var(--border)] text-[12.5px]">
+                    {ep.headers.map((h, idx) => (
+                      <li key={idx} className="flex items-center justify-between gap-2 py-2">
+                        <span className="code-block font-medium text-[var(--title)]">{h.name}</span>
+                        <span className="code-block truncate text-[var(--muted)]">{h.template ? h.template : h.secret ? '•••••• protegido' : h.value || '(vazio)'}</span>
+                      </li>
+                    ))}
+                  </ul>
+                )}
+                {hasServiceAuth && <p className="mt-3 text-[12px] text-[var(--muted)]">A autenticação da API {ep.service!.name} é injetada automaticamente.</p>}
+              </TabsContent>
+              {ep.method !== 'GET' && (
+                <TabsContent value="body" className="mt-0">
+                  <Textarea aria-label="Corpo JSON" rows={14} className="code-block" placeholder="{}" value={effectiveBody} onChange={(e) => setBodyText(e.target.value)} />
+                </TabsContent>
+              )}
+              <TabsContent value="flow" className="mt-0">
+                <ol className="grid gap-2 text-[12.5px]">
+                  {hasServiceAuth && <li className="flex items-center gap-2"><KeyRound className="size-3.5 text-[var(--warning)]" />Renovar autenticação de {ep.service!.name} ({AUTH_TYPE_LABEL[ep.service!.authType ?? ''] ?? ep.service!.authType}, status {ep.service!.authStatus ?? 'idle'})</li>}
+                  {preHooks.map((h) => <li key={h.id} className="flex items-center gap-2">{h.endpointMethod && <HttpMethodBadge method={h.endpointMethod} />}Antes: <Link className="font-medium hover:underline" href={`/endpoints/${h.endpointId}`}>{h.label || h.endpointName || h.endpointSlug}</Link><span className="text-[var(--muted)]">· se falhar {h.onError === 'abort' ? 'aborta' : 'continua'}</span></li>)}
+                  <li className="flex items-center gap-2"><HttpMethodBadge method={ep.method} /><strong>{ep.name}</strong></li>
+                  {postHooks.map((h) => <li key={h.id} className="flex items-center gap-2">{h.endpointMethod && <HttpMethodBadge method={h.endpointMethod} />}Depois: <Link className="font-medium hover:underline" href={`/endpoints/${h.endpointId}`}>{h.label || h.endpointName || h.endpointSlug}</Link></li>)}
+                </ol>
+                <Link href={`/endpoints/${ep.id}/edit`} className="mt-3 inline-block text-[12px] font-medium text-[var(--accent)] hover:underline">Gerenciar pré e pós-chamadas</Link>
+              </TabsContent>
+              <TabsContent value="config" className="mt-0 grid gap-3 text-[12.5px]">
+                <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1.5">
+                  <dt className="text-[var(--muted)]">Slug</dt><dd><CodeCopyField value={ep.slug} ariaLabel="Copiar slug" /></dd>
+                  <dt className="text-[var(--muted)]">Timeout</dt><dd>{(ep.timeoutMs / 1000).toFixed(0)}s</dd>
+                  <dt className="text-[var(--muted)]">Resposta</dt><dd>{ep.responsePolicy === 'redacted_body' ? 'Corpo sanitizado' : 'Só metadados quando há credenciais'}</dd>
+                </dl>
+                {ep.inputSchema && <details><summary className="font-medium text-[var(--title)]">Schema de entrada</summary><pre className="code-block mt-1 overflow-auto rounded bg-[var(--surface-muted)] p-2 text-[11.5px]">{JSON.stringify(ep.inputSchema, null, 2)}</pre></details>}
+                {ep.outputSchema && <details><summary className="font-medium text-[var(--title)]">Schema de saída</summary><pre className="code-block mt-1 overflow-auto rounded bg-[var(--surface-muted)] p-2 text-[11.5px]">{JSON.stringify(ep.outputSchema, null, 2)}</pre></details>}
+              </TabsContent>
+            </div>
+          </Tabs>
+        </section>
+
+        <section aria-label="Resposta" className={cn('relative min-h-0 flex-col rounded-[var(--radius-control)] border border-[var(--border)] bg-[var(--surface)]', view === 'response' ? 'flex' : 'hidden lg:flex')}>
+          <div className="flex min-h-11 shrink-0 flex-wrap items-center gap-2 border-b border-[var(--border)] px-3 py-2 text-[12.5px]">
+            <span className="font-semibold text-[var(--title)]">Resposta</span>
+            {result && (
+              <>
+                <Badge variant={result.ok ? 'positive' : 'destructive'}>{result.status} {result.ok ? 'OK' : ''}</Badge>
+                <span className="tabular-nums text-[var(--muted)]">{result.durationMs} ms</span>
+                {result.contentType && <span className="code-block text-[var(--muted)]">{result.contentType}</span>}
+                {result.redacted && <Badge variant="warning">corpo sanitizado</Badge>}
+                {result.traceId && <span className="ml-auto"><CodeCopyField value={result.traceId} ariaLabel="Copiar trace" /></span>}
+              </>
             )}
           </div>
-
-          {/* Chamada Principal */}
-          <div className="border-l-2 border-[var(--accent)] pl-3.5">
-            <p className="eyebrow mb-2">2. Chamada principal</p>
-            <div className="flex items-center gap-2">
-              <HttpMethodBadge method={ep.method} />
-              <span className="font-semibold text-[var(--title)]">{ep.name}</span>
-            </div>
-            <p className="code-block mt-1 break-all text-[12px] text-[var(--muted)]">{ep.url}</p>
-            {ep.headers.length > 0 && (
-              <p className="mt-1.5 text-[11.5px] text-[var(--muted)]">
-                {ep.headers.length} header{ep.headers.length > 1 ? 's' : ''} configurado{ep.headers.length > 1 ? 's' : ''}
-              </p>
+          <div className="relative min-h-0 flex-1 overflow-auto p-3">
+            {testing && <Pending label="Executando a chamada" />}
+            {!testing && testError && <ErrorState message={testError} />}
+            {!testing && !testError && !result && (
+              <p className="text-[13px] text-[var(--muted)]">{editableParams.some((p) => p.required) ? 'Preencha os parâmetros obrigatórios e clique em Executar (Ctrl+Enter).' : 'Clique em Executar (Ctrl+Enter) para ver a resposta.'}</p>
             )}
-          </div>
-
-          {/* Pós-chamadas */}
-          <div className="border-l-2 border-[var(--border-strong)] pl-3.5">
-            <p className="eyebrow mb-2">3. Pós-chamadas</p>
-            {postHooks.length === 0 ? (
-              <p className="text-[12.5px] text-[var(--muted)]">Nenhuma pós-chamada configurada.</p>
-            ) : (
-              <ul className="space-y-2">
-                {postHooks.map((h) => (
-                  <li key={h.id} className="flex items-start gap-2 text-[12.5px]">
-                    {h.endpointMethod && <HttpMethodBadge method={h.endpointMethod} />}
-                    <div className="min-w-0">
-                      <Link
-                        href={`/endpoints/${h.endpointId}`}
-                        className="font-medium text-[var(--title)] hover:underline"
-                      >
-                        {h.label || h.endpointName || h.endpointSlug || 'Endpoint auxiliar'}
-                      </Link>
-                      <p className="text-[11.5px] text-[var(--muted)]">
-                        Executa após resposta 2xx · se falhar: {h.onError === 'abort' ? 'reportar erro' : 'continuar'}
-                      </p>
-                    </div>
-                  </li>
-                ))}
-              </ul>
-            )}
-          </div>
-        </div>
-      </section>
-
-      {/* Playground de Teste ao Vivo (esquerda: inputs, direita: resposta + trace) */}
-      <section className="mb-8 grid gap-8 border-b border-[var(--border)] pb-8 lg:grid-cols-2 lg:gap-0 lg:divide-x lg:divide-[var(--border)]">
-        <form onSubmit={runTest} className="space-y-4 lg:pr-8">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <div>
-              <h2 className="text-[15px] font-semibold text-[var(--title)]">Testar endpoint</h2>
-              <p className="text-[12.5px] text-[var(--muted)]">
-                Execute uma chamada real passando parâmetros e corpo de teste.
-              </p>
-            </div>
-            <Button type="submit" loading={testing} disabled={!ep.enabled}>
-              <Play className="h-3.5 w-3.5" /> Executar teste
-            </Button>
-          </div>
-
-          {!ep.enabled && (
-            <p className="text-[12.5px] text-[var(--warning)]">
-              Este endpoint está em rascunho. Ative-o em Editar para poder testá-lo.
-            </p>
-          )}
-
-          {editableParams.length > 0 && (
-            <div className="grid gap-3 sm:grid-cols-2">
-              {editableParams.map((p) => {
-                const key = p.sourceKey?.trim() || p.name;
-                return (
-                  <FormField
-                    key={`${p.in}-${p.name}`}
-                    id={`test-param-${key}`}
-                    label={`${key} (${p.in})`}
-                    required={p.required}
-                    hint={p.multiple ? 'Separe múltiplos valores por vírgula' : p.description || undefined}
-                  >
-                    <Input
-                      className="code-block"
-                      placeholder={p.defaultValue || p.type}
-                      value={paramValues[key] ?? p.defaultValue ?? ''}
-                      onChange={(e) => setParamValues((prev) => ({ ...prev, [key]: e.target.value }))}
-                    />
-                  </FormField>
-                );
-              })}
-            </div>
-          )}
-
-          {ep.method !== 'GET' && (
-            <FormField id="test-body" label="Corpo da requisição (JSON)" optional>
-              <Textarea
-                rows={8}
-                className="code-block"
-                placeholder="{}"
-                value={effectiveBody}
-                onChange={(e) => setBodyText(e.target.value)}
-              />
-            </FormField>
-          )}
-
-          {editableParams.length === 0 && ep.method === 'GET' && (
-            <p className="text-[12.5px] text-[var(--muted)]">
-              Este endpoint GET não exige parâmetros de entrada. Clique em <strong>Executar teste</strong>.
-            </p>
-          )}
-        </form>
-
-        <div className="space-y-4 lg:pl-8">
-          <h2 className="text-[15px] font-semibold text-[var(--title)]">Resultado & Trace</h2>
-
-          {testError && <ErrorState message={testError} />}
-
-          {!result && !testError && (
-            <p className="py-8 text-[13px] text-[var(--muted)]">
-              Os detalhes da resposta HTTP e o rastreamento das pré/pós-chamadas aparecerão aqui após o teste.
-            </p>
-          )}
-
-          {result && (
-            <div className="space-y-4">
-              <div className="flex flex-wrap items-center gap-2 text-[13px]">
-                <Badge variant={result.ok ? 'positive' : 'destructive'}>
-                  HTTP {result.status}
-                </Badge>
-                <span className="tabular font-medium text-[var(--title)]">{result.durationMs} ms</span>
-                {result.contentType && <span className="code-block text-[12px] text-[var(--muted)]">{result.contentType}</span>}
-                {result.redacted && <Badge variant="warning">Corpo omitido/sanitizado</Badge>}
-              </div>
-
-              {result.trace && result.trace.length > 0 && (
-                <div className="space-y-1.5 border-y border-[var(--border)] py-3">
-                  <p className="eyebrow">Etapas executadas</p>
-                  <ol className="space-y-1.5">
-                    {result.trace.map((step, i) => (
-                      <li key={i} className="flex items-center gap-2 text-[12.5px]">
-                        {step.status === 'ok' ? (
-                          <CheckCircle2 className="h-3.5 w-3.5 shrink-0 text-[var(--positive)]" aria-hidden="true" />
-                        ) : (
-                          <XCircle className="h-3.5 w-3.5 shrink-0 text-[var(--danger)]" aria-hidden="true" />
-                        )}
-                        <Badge variant="outline" className="uppercase">
-                          {step.phase === 'service_auth' ? 'auth' : step.phase}
-                        </Badge>
-                        <span className="font-medium text-[var(--title)]">{step.label}</span>
-                        {step.detail && <span className="text-[var(--muted)]">· {step.detail}</span>}
-                        {step.durationMs !== undefined && (
-                          <span className="tabular ml-auto text-[11.5px] text-[var(--muted)]">{step.durationMs} ms</span>
-                        )}
+            {!testing && result && (
+              <div className="grid gap-3">
+                {result.trace && result.trace.length > 1 && (
+                  <ol className="flex flex-wrap gap-1.5 text-[11.5px]">
+                    {result.trace.map((t, i) => (
+                      <li key={i} className={cn('rounded border px-1.5 py-0.5', t.status === 'error' ? 'border-[var(--danger-border)] text-[var(--danger)]' : 'border-[var(--border)] text-[var(--muted)]')}>
+                        {t.label}{t.httpStatus ? ` · ${t.httpStatus}` : ''}{t.durationMs ? ` · ${t.durationMs}ms` : ''}
                       </li>
                     ))}
                   </ol>
-                </div>
-              )}
-
-              <pre className="code-block max-h-96 overflow-auto rounded-[var(--radius-card)] border border-[#1E4B47] bg-[#0A2523] p-4 text-[#F2E6D6]">
-                {result.body === null || result.body === undefined
-                  ? result.redacted
-                    ? '// Resposta ocultada pela política de segurança (endpoint usa credenciais sensíveis).'
-                    : '// Sem corpo na resposta.'
-                  : typeof result.body === 'string'
-                    ? result.body
-                    : JSON.stringify(result.body, null, 2)}
-              </pre>
-            </div>
-          )}
-        </div>
-      </section>
-
-      {/* Especificação técnica somente leitura (Headers, Parâmetros e Schemas) */}
-      <section className="grid gap-8 lg:grid-cols-2">
-        <div>
-          <h3 className="mb-3 text-[14px] font-semibold text-[var(--title)]">
-            Parâmetros ({ep.urlParams.length})
-          </h3>
-          {ep.urlParams.length === 0 ? (
-            <p className="text-[12.5px] text-[var(--muted)]">Nenhum parâmetro de URL mapeado.</p>
-          ) : (
-            <ul className="divide-y divide-[var(--border)] border-y border-[var(--border)]">
-              {ep.urlParams.map((p, idx) => (
-                <li key={idx} className="flex flex-wrap items-center gap-2 py-2.5 text-[12.5px]">
-                  <Badge variant="outline">{p.in}</Badge>
-                  <span className="code-block font-medium text-[var(--title)]">{p.name}</span>
-                  <span className="text-[var(--muted)]">{p.type}</span>
-                  {p.multiple && <Badge variant="info">array</Badge>}
-                  {p.required && <Badge variant="warning">obrigatório</Badge>}
-                  {p.variableName && (
-                    <Badge variant="golden" className="gap-1">
-                      <Lock className="h-3 w-3" /> {`{{variables.${p.variableName}}}`}
-                    </Badge>
-                  )}
-                  {p.description && <span className="w-full text-[12px] text-[var(--muted)]">{p.description}</span>}
-                </li>
-              ))}
-            </ul>
-          )}
-        </div>
-
-        <div>
-          <h3 className="mb-3 text-[14px] font-semibold text-[var(--title)]">
-            Cabeçalhos ({ep.headers.length})
-          </h3>
-          {ep.headers.length === 0 ? (
-            <p className="text-[12.5px] text-[var(--muted)]">Nenhum cabeçalho fixo configurado.</p>
-          ) : (
-            <ul className="divide-y divide-[var(--border)] border-y border-[var(--border)]">
-              {ep.headers.map((h, idx) => (
-                <li key={idx} className="flex flex-wrap items-center justify-between gap-2 py-2.5 text-[12.5px]">
-                  <span className="code-block font-medium text-[var(--title)]">{h.name}</span>
-                  <span className="code-block text-[var(--muted)]">
-                    {h.template ? h.template : h.secret ? '•••••••• (protegido)' : h.value || '(vazio)'}
-                  </span>
-                </li>
-              ))}
-            </ul>
-          )}
-        </div>
-      </section>
-
-      {(ep.inputSchema || ep.outputSchema) && (
-        <section className="mt-8 grid gap-6 border-t border-[var(--border)] pt-6 lg:grid-cols-2">
-          {ep.inputSchema && (
-            <div>
-              <h3 className="mb-2 text-[13.5px] font-semibold text-[var(--title)]">Schema de Input</h3>
-              <pre className="code-block max-h-64 overflow-auto rounded-[var(--radius-control)] border border-[var(--border)] bg-[var(--surface-muted)] p-3 text-[11.5px] text-[var(--title)]">
-                {JSON.stringify(ep.inputSchema, null, 2)}
-              </pre>
-            </div>
-          )}
-          {ep.outputSchema && (
-            <div>
-              <h3 className="mb-2 text-[13.5px] font-semibold text-[var(--title)]">Schema de Output</h3>
-              <pre className="code-block max-h-64 overflow-auto rounded-[var(--radius-control)] border border-[var(--border)] bg-[var(--surface-muted)] p-3 text-[11.5px] text-[var(--title)]">
-                {JSON.stringify(ep.outputSchema, null, 2)}
-              </pre>
-            </div>
-          )}
+                )}
+                {result.outcomeUnknown && <p className="text-[12.5px] text-[var(--warning)]">O tempo esgotou depois do envio: a chamada pode ter sido executada no destino.</p>}
+                <pre className="code-block whitespace-pre-wrap break-all text-[12px] text-[var(--title)]">{result.body === null || result.body === undefined ? '(sem corpo)' : typeof result.body === 'string' ? result.body : JSON.stringify(result.body, null, 2)}</pre>
+              </div>
+            )}
+          </div>
         </section>
-      )}
-    </>
+      </div>
+    </div>
   );
+}
+
+type EditableParam = UrlParamMapping & { detected?: boolean };
+
+/** Parâmetros editáveis: os mapeados (sem variável protegida) mais os marcadores {x} da URL que faltarem. */
+function paramsFor(ep: RestEndpointDetail): EditableParam[] {
+  const mapped: EditableParam[] = ep.urlParams.filter((p) => !p.variableName);
+  const known = new Set(ep.urlParams.map((p) => p.name));
+  const path = ep.url.split('?')[0];
+  for (const m of path.matchAll(/\{([A-Za-z0-9_.-]+)\}/g)) {
+    if (!known.has(m[1])) {
+      known.add(m[1]);
+      mapped.push({ name: m[1], in: 'path', sourceKey: '', type: 'string', description: '', required: true, defaultValue: '', detected: true });
+    }
+  }
+  return mapped;
+}
+
+/** URL com os marcadores {x} destacados. */
+function UrlWithParams({ url }: { url: string }) {
+  const parts = url.split(/(\{[^}]+\})/g);
+  return <>{parts.map((part, i) => (/^\{[^}]+\}$/.test(part) ? <mark key={i} className="rounded bg-[var(--highlight)]/30 px-0.5 text-[var(--title)]">{part}</mark> : <span key={i}>{part}</span>))}</>;
 }

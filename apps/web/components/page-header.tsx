@@ -31,8 +31,9 @@ export function PageHeader({
   children?: ReactNode;
 }) {
   return (
-    <header className="mb-6 flex flex-col gap-3 border-b border-[var(--border)] pb-4 lg:flex-row lg:flex-wrap lg:items-end lg:justify-between">
-      <div className="min-w-0 lg:flex-[1_1_21rem]">
+    <header className="mb-4 flex shrink-0 flex-wrap items-end justify-between gap-2 border-b border-[var(--border)] pb-3">
+      {/* UX-01: ações ao lado do título quando cabem; senão descem para a linha de baixo. */}
+      <div className="min-w-0 flex-[1_1_14rem] lg:flex-[1_1_21rem]">
         {breadcrumbs && breadcrumbs.length > 0 && (
           <nav aria-label="Navegação estrutural" className="mb-1.5 flex flex-wrap items-center gap-1 text-[12px] text-[var(--muted)]">
             {breadcrumbs.map((b, idx) => (
@@ -69,7 +70,7 @@ export function PageHeader({
         >
           {title}
         </h1>
-        {description && <p className="mt-1.5 max-w-[68ch] [overflow-wrap:anywhere] text-sm leading-relaxed text-[var(--muted)]">{description}</p>}
+        {description && <p className={`mt-1.5 ${typeof description === 'string' ? 'max-sm:hidden' : ''} max-w-[68ch] [overflow-wrap:anywhere] text-sm leading-relaxed text-[var(--muted)]`}>{description}</p>}
       </div>
       {(children || action) && (
         <div className="flex min-w-0 max-w-full flex-wrap items-center gap-2 sm:justify-end">

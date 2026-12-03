@@ -6,12 +6,13 @@ import { useSearchParams } from 'next/navigation';
 import { toast } from 'react-toastify';
 import { ErrorState } from '@/components/empty-state';
 import { PageHeader } from '@/components/page-header';
+import { MobileSectionTabs, useMobileSections } from '@/components/mobile-sections';
 import { SkillPicker } from '@/components/skill-picker';
 import { Button } from '@/components/ui/button';
 import { FormField } from '@/components/ui/form-field';
 import { Input } from '@/components/ui/input';
 import { SearchSelect } from '@/components/ui/search-select';
-import { Skeleton } from '@/components/ui/skeleton';
+import { SkeletonRows } from '@/components/ui/skeleton';
 import { ApiError, api, errorMessage } from '@/lib/api';
 import { formatDate, useApi } from '@/lib/hooks';
 import type { CompatibilityCheck, PackageDetail, SkillRevision } from '@/lib/skill-packages';
@@ -42,9 +43,9 @@ function Evidence({revision, reload}: { revision: SkillRevision; reload: () => P
     } catch (cause) { setError(errorMessage(cause)); }
     finally { setBusy(false); }
   }
-  return <section className="grid gap-4">
-    <h2 className="text-lg font-semibold">Compatibilidade desta revisão</h2>
-    <div className="grid gap-5 sm:grid-cols-2">{(['codex', 'claude-code'] as const).map(key => {
+  return <section className="grid gap-3">
+    <h2 className="text-[13.5px] font-semibold text-[var(--title)]">Compatibilidade desta revisão</h2>
+    <div className="grid gap-3">{(['codex', 'claude-code'] as const).map(key => {
       const checks = revision.checks.filter(check => check.client === key);
       return <section key={key} className="border-t border-[var(--border)] pt-3">
         <h3 className="font-semibold">{clients[key]}</h3>
@@ -58,7 +59,7 @@ function Evidence({revision, reload}: { revision: SkillRevision; reload: () => P
     })}</div>
     <details>
       <summary className="cursor-pointer font-medium">Registrar teste em Windows x64</summary>
-      <form onSubmit={save} className="mt-4 grid gap-4 sm:grid-cols-2">
+      <form onSubmit={save} className="mt-3 grid gap-3">
         <FormField id="client" label="Cliente"><SearchSelect value={client} onValueChange={v => setClient(v as typeof client)}><option value="codex">Codex</option><option value="claude-code">Claude Code</option></SearchSelect></FormField>
         <FormField id="version" label="Versão do cliente"><Input name="clientVersion" required /></FormField>
         <FormField id="action" label="Ação testada"><Input name="action" required placeholder="Gerar um plano no projeto" /></FormField>
@@ -74,6 +75,7 @@ function Evidence({revision, reload}: { revision: SkillRevision; reload: () => P
 
 function RevisionView({pkg, revision, reload}: {pkg: PackageDetail; revision: SkillRevision; reload: () => Promise<void>}) {
   const [ids, setIds] = useState<string[]>(revision.selectedSkillIds);
+  const sections = useMobileSections(['skills', 'publicar'] as const);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [conflict, setConflict] = useState(false);
@@ -102,10 +104,18 @@ function RevisionView({pkg, revision, reload}: {pkg: PackageDetail; revision: Sk
       setConflict(cause instanceof ApiError && cause.status === 409);
     } finally { setBusy(false); }
   }
-  return <div className="grid gap-7">
-    <p className="font-medium">{revision.artifacts.some(a => a.requiresInstaller) ? 'Este pacote requer preparação com instalador no projeto.' : 'Esta revisão pode ser usada sem instalador.'}</p>
-    {repeatedNames && <p className="text-sm">Este pacote tem skills com o mesmo nome em pastas diferentes. Confira o caminho em cada opção e marque as que deseja publicar.</p>}
-    <SkillPicker items={revision.skills} selected={ids} onChange={setIds} legend="Skills para publicar" selectAllRevision />
+  // UX-01: seletor ocupa a altura; publicar, avisos, compatibilidade e origem ficam na coluna lateral.
+  // No celular, seletor e publicação ficam em abas: cada um usa a tela toda.
+  return <div className="flex min-h-0 flex-1 flex-col">
+    <MobileSectionTabs {...sections} labels={{ skills: `Skills (${ids.length}/${revision.skills.length})`, publicar: 'Publicação' }} />
+    <div className="grid min-h-0 flex-1 grid-cols-[minmax(0,1fr)] gap-3 lg:grid-cols-[minmax(0,1fr)_minmax(280px,340px)]">
+    <SkillPicker items={revision.skills} selected={ids} onChange={setIds} legend="Skills para publicar" selectAllRevision className={sections.hiddenUnless('skills')} />
+    <aside className={`relative grid min-h-0 content-start gap-4 overflow-y-auto ${sections.hiddenUnless('publicar')} rounded-[var(--radius-control)] border border-[var(--border)] bg-[var(--surface)] p-4 text-[13px]`}>
+    <div className="grid gap-2">
+      <p className="text-[14px] font-semibold text-[var(--title)]">{ids.length} de {revision.skills.length} skills selecionadas</p>
+      <p className="text-[12.5px] text-[var(--muted)]">{revision.artifacts.some(a => a.requiresInstaller) ? 'Este pacote requer preparação com instalador no projeto.' : 'Pode ser usada sem instalador.'}</p>
+      {repeatedNames && <p className="text-[12.5px] text-[var(--warning)]">Há skills com o mesmo nome em pastas diferentes. Confira o caminho (passe o mouse sobre a skill) antes de publicar.</p>}
+    </div>
     {revision.artifacts.some(a => a.skillKeys.length > 1) && <p className="text-sm">Esta revisão tem uma distribuição compartilhada. Para baixá-la, publique e libere na credencial todas as skills que constam nesse arquivo.</p>}
     {unresolved.length > 0 && <div className="grid justify-items-start gap-2 text-sm">
       <p>Estes atalhos apontam para uma skill ausente ou com mais de uma origem possível. Remova os atalhos da seleção e marque diretamente as skills que deseja usar.</p>
@@ -118,9 +128,9 @@ function RevisionView({pkg, revision, reload}: {pkg: PackageDetail; revision: Sk
     </div>}
     {error && <ErrorState message={error} />}
     {conflict && <Button variant="outline" className="justify-self-start" onClick={() => void reload()}>Recarregar seleção publicada</Button>}
-    <div className="flex flex-wrap items-center gap-4">
-      <Button loading={busy} disabled={!ids.length || conflict || unresolved.length > 0 || missing.length > 0} onClick={() => void publish()}>Publicar seleção desta revisão</Button>
-      <Link href="/credentials" className="text-sm underline underline-offset-4">Liberar por credencial</Link>
+    <div className="grid gap-2">
+      <Button loading={busy} disabled={!ids.length || conflict || unresolved.length > 0 || missing.length > 0} onClick={() => void publish()}>Publicar seleção</Button>
+      <Link href="/credentials" className="text-center text-[12.5px] text-[var(--accent)] underline underline-offset-4">Depois, liberar por credencial</Link>
     </div>
     <Evidence revision={revision} reload={reload} />
     <details>
@@ -133,6 +143,8 @@ function RevisionView({pkg, revision, reload}: {pkg: PackageDetail; revision: Sk
         <p className="whitespace-pre-wrap break-words text-[var(--muted)]">{a.instructions}</p>
       </li>)}</ul>
     </details>
+    </aside>
+    </div>
   </div>;
 }
 
@@ -142,15 +154,13 @@ export default function SkillPackagePage({params}: {params: Promise<{id: string}
   const pkg = useApi<PackageDetail>('/skills/packages/' + id);
   const [selected, setSelected] = useState('');
   const revision = pkg.data?.revisions.find(r => r.id === (selected || query.get('revision') || pkg.data?.publishedRevisionId)) ?? pkg.data?.revisions[0];
-  return <>
-    <PageHeader title={pkg.data?.name ?? 'Pacote de skills'} description={pkg.data?.sourceKey} back={{label:'Skills',href:'/skills'}} />
+  return <div className="flex min-h-0 flex-1 flex-col">
+    <PageHeader title={pkg.data?.name ?? 'Pacote de skills'} description={pkg.data?.sourceKey} breadcrumbs={[{label: 'Skills', href: '/skills'}, {label: pkg.data?.name ?? 'Pacote'}]}>
+      {pkg.data && revision && <div className="w-full min-w-[260px] sm:w-80"><label className="sr-only" htmlFor="revision">Revisão</label>
+        <SearchSelect value={revision.id} onValueChange={setSelected}>{pkg.data.revisions.map(r => <option key={r.id} value={r.id}>Revisão {revisionLabel(r.revision)}{r.id === pkg.data?.publishedRevisionId ? ' · publicada' : ''}</option>)}</SearchSelect></div>}
+    </PageHeader>
     {pkg.error && <ErrorState message={pkg.error} onRetry={() => void pkg.reload()} />}
-    {pkg.loading && <Skeleton className="h-48" />}
-    {pkg.data && revision && <>
-      <FormField id="revision" label="Revisão" className="mb-5 max-w-lg">
-        <SearchSelect value={revision.id} onValueChange={setSelected}>{pkg.data.revisions.map(r => <option key={r.id} value={r.id}>{revisionLabel(r.revision)}{r.id === pkg.data?.publishedRevisionId ? ' · Publicada' : ''}</option>)}</SearchSelect>
-      </FormField>
-      <RevisionView key={revision.id + ':' + pkg.data.publicationVersion} pkg={pkg.data} revision={revision} reload={pkg.reload} />
-    </>}
-  </>;
+    {pkg.loading && <SkeletonRows count={8} rowHeight={40} />}
+    {pkg.data && revision && <RevisionView key={revision.id + ':' + pkg.data.publicationVersion} pkg={pkg.data} revision={revision} reload={pkg.reload} />}
+  </div>;
 }

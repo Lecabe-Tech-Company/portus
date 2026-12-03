@@ -41,7 +41,7 @@ export function CodeCopyField({
       )}
     >
       <code
-        className={cn('code-block select-all text-[11.5px] leading-4 text-[var(--title)]', truncate && 'truncate')}
+        className={cn('code-block min-w-0 select-all text-[11.5px] leading-4 text-[var(--title)]', truncate ? 'truncate' : '[overflow-wrap:anywhere]')}
         title={value}
       >
         {value}

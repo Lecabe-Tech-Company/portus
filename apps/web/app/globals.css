@@ -69,8 +69,9 @@
   /* Texto */
   --title: #0D2624;
   --text: #273D3B;
-  --muted: #60726F;
-  --muted-light: #60726F;
+  /* UX-01: 4,8:1 ou mais sobre todas as superfícies claras (antes 4,1:1 sobre --surface-warm). */
+  --muted: #566865;
+  --muted-light: #566865;
   --placeholder: #5E706D;
 
   /* Ação primária (Deep Forest no claro) */
@@ -82,7 +83,8 @@
   --accent-strong: #0B2E2C;
   --accent-soft: #E6F0EE;
   --accent-sky: #F2E6D6;
-  --focus-ring: rgba(15, 61, 58, 0.28);
+  /* UX-01: anel de foco sólido, 7,6:1 sobre o fundo (antes 1,7:1). */
+  --focus-ring: #195954;
   --highlight: #F4B13B;
 
   /* Semântica — contraste WCAG AA >= 4.5:1 validado */
@@ -170,7 +172,7 @@
   --accent-strong: #F7C568;
   --accent-soft: rgba(244, 177, 59, 0.14);
   --accent-sky: rgba(244, 177, 59, 0.22);
-  --focus-ring: rgba(244, 177, 59, 0.36);
+  --focus-ring: #F4B13B;
   --highlight: #F4B13B;
 
   --positive: #5EEAD4;
@@ -291,6 +293,35 @@ button, input, select, textarea { font: inherit; }
   --toastify-color-error: var(--danger);
   --toastify-color-info: var(--accent);
   --toastify-color-warning: var(--warning);
+}
+
+/* ---------- UX-01: interação global ---------- */
+@layer base {
+  /* Todo elemento clicável troca o cursor para pointer. */
+  button:not(:disabled), [role="button"]:not([aria-disabled="true"]), [role="tab"], [role="checkbox"], [role="switch"],
+  [role="menuitem"], [role="menuitemcheckbox"], [role="option"], [role="combobox"], a[href], summary, select,
+  label:has(> input:not(:disabled)), label:has(> button[role="checkbox"]), input[type="checkbox"], input[type="radio"] {
+    cursor: pointer;
+  }
+  button:disabled, [aria-disabled="true"] { cursor: not-allowed; }
+
+  /* Hover animado e curto em tudo que é interativo. */
+  :where(button, a[href], [role="button"], [role="tab"], [role="menuitem"], [role="option"], summary) {
+    transition-property: background-color, color, border-color, box-shadow, opacity, transform;
+    transition-duration: 140ms;
+    transition-timing-function: ease-out;
+  }
+
+  /* Foco por teclado sempre evidente, inclusive em componentes que não definem o próprio anel. */
+  :focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
+  /* Componentes com anel próprio (ring) não precisam do outline duplicado. */
+  :where([class*="focus-visible:ring"]):focus-visible { outline: none; }
+
+  /* Alvos de toque mínimos em telas de toque (WCAG 2.5.8). */
+  @media (pointer: coarse) {
+    :where(button, [role="button"], [role="tab"], a[href].btn) { min-height: 40px; }
+    :where(button[role="checkbox"]) { min-height: 0; }
+  }
 }
 
 @keyframes fade-in { from { opacity: 0; } to { opacity: 1; } }

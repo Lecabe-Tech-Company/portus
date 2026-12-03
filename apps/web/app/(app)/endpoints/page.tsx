@@ -2,9 +2,11 @@
 
 import Link from 'next/link';
 import styles from './endpoint-list.module.css';
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   ArrowRight,
+  ChevronLeft,
+  ChevronRight,
   Download,
   FolderPlus,
   KeyRound,
@@ -33,10 +35,13 @@ import {
   DialogTitle,
 } from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
-import { Skeleton } from '@/components/ui/skeleton';
+import { SkeletonRows } from '@/components/ui/skeleton';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
-import { api, errorMessage } from '@/lib/api';
-import { relativeTime, useApi } from '@/lib/hooks';
+import { api, errorMessage, oauthReason } from '@/lib/api';
+import { useApi, useFitCount } from '@/lib/hooks';
+import { endpointCategory } from '@/lib/categorize';
+import { HttpMethodBadge } from '@/components/status';
+import { cn } from '@/lib/utils';
 import type { InstallationSummary, RestEndpointSummary, RestServiceSummary, Template } from '@/lib/types';
 
 const SOURCE_FORMAT_LABELS: Record<string, string> = {
@@ -68,6 +73,14 @@ function authBadge(svc: RestServiceSummary) {
   return <Badge variant="info">Configurada</Badge>;
 }
 
+function pathOf(url: string) {
+  try {
+    return new URL(url.replace(/\{/g, '%7B').replace(/\}/g, '%7D')).pathname.replace(/%7B/g, '{').replace(/%7D/g, '}');
+  } catch {
+    return url;
+  }
+}
+
 export default function ApisPage() {
   const servicesApi = useApi<RestServiceSummary[]>('/rest-services');
   const endpointsApi = useApi<RestEndpointSummary[]>('/rest-endpoints');
@@ -89,8 +102,8 @@ export default function ApisPage() {
     if (result === 'ok') {
       toast.success('Conta OAuth da API conectada com sucesso!');
     } else if (result === 'error') {
-      const reason = params.get('reason') || 'Erro na autenticação OAuth.';
-      toast.error(`Falha ao conectar OAuth da API: ${reason}`);
+      const reason = oauthReason(params.get('reason'));
+      toast.error(`Falha ao conectar OAuth da API: ${reason}`, { autoClose: 12000 });
     }
     params.delete('serviceAuth');
     params.delete('serviceId');
@@ -150,239 +163,179 @@ export default function ApisPage() {
     setDeleting(false);
   }
 
+  // UX-01: workbench — APIs à esquerda, endpoints por categoria à direita, sem scroll de página.
+  const initialApi = typeof window !== 'undefined' ? new URLSearchParams(window.location.search).get('api') : null;
+  const [apiFilter, setApiFilter] = useState<string>(initialApi ?? 'all');
+  const [category, setCategory] = useState<string>('all');
+  const [method, setMethod] = useState<string>('all');
+  const [draftsOnly, setDraftsOnly] = useState(false);
+  const [page, setPage] = useState(0);
+  const listRef = useRef<HTMLDivElement>(null);
+  const perPage = useFitCount(listRef, 48, { reserve: 40 }) ?? 10;
+
+  const scoped = useMemo(
+    () => endpoints.filter((e) => apiFilter === 'all' || (apiFilter === 'none' ? !e.serviceId : e.serviceId === apiFilter)),
+    [endpoints, apiFilter],
+  );
+  const categories = useMemo(() => {
+    const m = new Map<string, number>();
+    for (const e of scoped) m.set(endpointCategory(e.url), (m.get(endpointCategory(e.url)) ?? 0) + 1);
+    return [...m].sort((x, y) => y[1] - x[1]);
+  }, [scoped]);
+  const methods = useMemo(() => {
+    const m = new Map<string, number>();
+    for (const e of scoped) m.set(e.method, (m.get(e.method) ?? 0) + 1);
+    return [...m];
+  }, [scoped]);
+  const listed = useMemo(() => {
+    const term = q.trim().toLowerCase();
+    return scoped.filter((e) =>
+      (category === 'all' || endpointCategory(e.url) === category) &&
+      (method === 'all' || e.method === method) &&
+      (!draftsOnly || !e.enabled) &&
+      (!term || `${e.name} ${e.slug} ${e.url} ${e.description}`.toLowerCase().includes(term)));
+  }, [scoped, category, method, draftsOnly, q]);
+  useEffect(() => setPage(0), [apiFilter, category, method, draftsOnly, q, perPage]);
+  useEffect(() => setCategory('all'), [apiFilter]);
+  const pages = Math.max(1, Math.ceil(listed.length / perPage));
+  const current = Math.min(page, pages - 1);
+  const visible = listed.slice(current * perPage, (current + 1) * perPage);
+  const activeService = services.find((s) => s.id === apiFilter) ?? null;
+  const drafts = scoped.filter((e) => !e.enabled).length;
+  const chip = (on: boolean) => cn('shrink-0 rounded-full border px-2.5 py-0.5 text-[12px] font-medium', on ? 'border-[var(--accent)] bg-[var(--accent)] text-[var(--on-accent)]' : 'border-[var(--border)] bg-[var(--surface)] text-[var(--text)] hover:border-[var(--accent)]');
+
   return (
-    <>
-      <PageHeader
-        title="APIs"
-        description="Organize endpoints por API e configure a autenticação de cada serviço."
-      >
-        <Button asChild>
-          <Link href="/endpoints/import"><Download /> Importar API</Link>
-        </Button>
-        <Button
-          variant="outline"
-          onClick={() => {
-            setEditingService(null);
-            setServiceDialogOpen(true);
-          }}
-        >
-          <FolderPlus /> Criar API vazia
-        </Button>
-        <Button variant="ghost" asChild>
-          <Link href="/endpoints/new"><Plus /> Criar endpoint</Link>
-        </Button>
+    <div className="flex min-h-0 flex-1 flex-col">
+      <PageHeader title="APIs" description="Endpoints REST que seus agentes podem chamar, organizados por API e categoria.">
+        <Button asChild><Link href="/endpoints/import"><Download /> Importar API</Link></Button>
+        <Button variant="outline" onClick={() => { setEditingService(null); setServiceDialogOpen(true); }}><FolderPlus /> Nova API</Button>
+        <Button variant="ghost" asChild><Link href="/endpoints/new"><Plus /> Novo endpoint</Link></Button>
       </PageHeader>
 
       {!restInstall && restTemplate && !loading && (
-        <div className="mb-5 flex flex-wrap items-center justify-between gap-3 rounded-[var(--radius-control)] border border-[var(--border)] bg-[var(--surface-warm)]/60 px-4 py-3 text-[13px]">
-          <span className="text-[var(--title)]">
-            Para que os agentes consigam chamar estes endpoints, ative o conector nativo <strong>Plugway REST</strong>.
-          </span>
-          <Button size="sm" variant="outline" asChild>
-            <Link href={`/installations/new?template=${restTemplate.id}`}>
-              Ativar conector <ArrowRight className="h-3.5 w-3.5" />
-            </Link>
-          </Button>
+        <div className="mb-3 flex shrink-0 flex-wrap items-center justify-between gap-3 rounded-[var(--radius-control)] border border-[var(--border)] bg-[var(--surface-warm)]/60 px-3 py-2 text-[13px]">
+          <span className="text-[var(--title)]">Para os agentes chamarem estes endpoints, ative o conector nativo <strong>Plugway REST</strong>.</span>
+          <Button size="sm" variant="outline" asChild><Link href={`/installations/new?template=${restTemplate.id}`}>Ativar conector <ArrowRight className="size-3.5" /></Link></Button>
         </div>
       )}
 
-      {error && (
-        <ErrorState
-          message={error}
-          onRetry={() => {
-            void servicesApi.reload();
-            void endpointsApi.reload();
-          }}
-        />
+      {error && <ErrorState message={error} onRetry={() => { void servicesApi.reload(); void endpointsApi.reload(); }} />}
+      {loading && <SkeletonRows count={10} rowHeight={48} />}
+
+      {!loading && !error && services.length === 0 && endpoints.length === 0 && (
+        <EmptyState icon={Webhook} title="Nenhuma API cadastrada" description="Para começar, importe a documentação de uma API ou crie um endpoint manualmente."
+          action={<Button asChild><Link href="/endpoints/import"><Download /> Importar API</Link></Button>} />
       )}
 
-      {loading && <Skeleton className="h-64 w-full" />}
+      {!loading && !error && (services.length > 0 || endpoints.length > 0) && (
+        <div className="grid min-h-0 flex-1 grid-cols-[minmax(0,1fr)] gap-3 lg:grid-cols-[minmax(220px,260px)_minmax(0,1fr)]">
+          {/* APIs */}
+          <label className="lg:hidden">
+            <span className="sr-only">API</span>
+            <select className="h-10 w-full rounded-[var(--radius-control)] border border-[var(--border)] bg-[var(--surface)] px-2 text-[13px]" value={apiFilter} onChange={(e) => setApiFilter(e.target.value)}>
+              <option value="all">Todas as APIs ({endpoints.length})</option>
+              {services.map((s) => <option key={s.id} value={s.id}>{s.name} ({s.endpointCount})</option>)}
+              {unassignedCount > 0 && <option value="none">Avulsos ({unassignedCount})</option>}
+            </select>
+          </label>
+          <nav aria-label="APIs" className="relative hidden min-h-0 overflow-y-auto rounded-[var(--radius-control)] border border-[var(--border)] bg-[var(--surface)] p-1 lg:block">
+            {[{ id: 'all', name: 'Todas as APIs', count: endpoints.length, svc: null as RestServiceSummary | null },
+              ...filteredServices.map((s) => ({ id: s.id, name: s.name, count: s.endpointCount, svc: s })),
+              ...(unassignedCount ? [{ id: 'none', name: 'Avulsos', count: unassignedCount, svc: null }] : [])].map((row) => (
+              <button key={row.id} type="button" onClick={() => setApiFilter(row.id)} aria-current={apiFilter === row.id ? 'true' : undefined}
+                className={cn('flex w-full items-center justify-between gap-2 rounded-md px-2.5 py-2 text-left text-[13px]', apiFilter === row.id ? 'bg-[var(--surface-warm)] font-semibold text-[var(--title)]' : 'text-[var(--text)] hover:bg-[var(--surface-muted)]')}>
+                <span className="min-w-0">
+                  <span className="block truncate">{row.name}</span>
+                  {row.svc && <span className="block truncate text-[11.5px] font-normal text-[var(--muted)]">{row.svc.auth && row.svc.auth.type !== 'none' ? (row.svc.auth.status === 'active' ? 'Autenticação ativa' : 'Autenticação pendente') : 'Sem autenticação'}</span>}
+                </span>
+                <span className="shrink-0 tabular-nums text-[11.5px] text-[var(--muted)]">{row.count}</span>
+              </button>
+            ))}
+          </nav>
 
-      {!loading && !error && services.length === 0 && unassignedCount === 0 && (
-        <EmptyState
-          icon={Webhook}
-          title="Nenhuma API configurada ainda"
-          description="Para começar, importe a documentação de uma API ou crie um endpoint manualmente."
-        />
-      )}
+          {/* Endpoints */}
+          <section className="flex min-h-0 flex-col gap-2" aria-label="Endpoints">
+            {activeService && (
+              <div className="flex shrink-0 flex-wrap items-center gap-2 rounded-[var(--radius-control)] border border-[var(--border)] bg-[var(--surface)] px-3 py-2">
+                <span className="min-w-0 flex-1">
+                  <span className="block truncate text-[14px] font-semibold text-[var(--title)]">{activeService.name}</span>
+                  <span className="code-block block truncate text-[11.5px] text-[var(--muted)]">{activeService.baseUrl ?? 'sem URL base'}{activeService.sourceFormat ? ` · ${SOURCE_FORMAT_LABELS[activeService.sourceFormat] ?? activeService.sourceFormat}` : ''}</span>
+                </span>
+                {authBadge(activeService)}
+                <Button size="sm" variant="outline" asChild><Link href={`/endpoints/services/${activeService.id}/auth`}><KeyRound className="size-3.5" /> Autenticação</Link></Button>
+                <IconButton size="sm" aria-label={`Editar ${activeService.name}`} onClick={() => { setEditingService(activeService); setServiceDialogOpen(true); }}><Pencil /></IconButton>
+                <IconButton size="sm" aria-label={`Excluir ${activeService.name}`} className="hover:bg-[var(--danger-soft)] hover:text-[var(--danger)]" onClick={() => { setDeleteWithEndpoints(false); setDeletingService(activeService); }}><Trash2 /></IconButton>
+              </div>
+            )}
 
-      {!loading && !error && (services.length > 0 || unassignedCount > 0) && (
-        <DataTableSection
-          pagination={servicesPager.pagination}
-          toolbar={
-            <div className="relative w-full sm:w-72">
-              <Search
-                className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-[var(--placeholder)]"
-                aria-hidden="true"
-              />
-              <Input
-                type="search"
-                aria-label="Buscar API"
-                placeholder="Buscar API por nome, slug ou URL base…"
-                className="pl-8"
-                value={q}
-                onChange={(e) => setQ(e.target.value)}
-              />
+            <div className="flex shrink-0 flex-wrap items-center gap-2">
+              <div className="relative w-full sm:w-64">
+                <Search className="pointer-events-none absolute left-2.5 top-1/2 size-3.5 -translate-y-1/2 text-[var(--placeholder)]" aria-hidden="true" />
+                <Input type="search" aria-label="Buscar endpoint" placeholder="Buscar endpoint, caminho…" className="pl-8" value={q} onChange={(e) => setQ(e.target.value)} />
+              </div>
+              <div className="flex flex-wrap gap-1" role="group" aria-label="Método">
+                <button type="button" aria-pressed={method === 'all'} className={chip(method === 'all')} onClick={() => setMethod('all')}>Todos</button>
+                {methods.map(([m, n]) => <button key={m} type="button" aria-pressed={method === m} className={chip(method === m)} onClick={() => setMethod(method === m ? 'all' : m)}>{m} {n}</button>)}
+                {drafts > 0 && <button type="button" aria-pressed={draftsOnly} className={chip(draftsOnly)} onClick={() => setDraftsOnly(!draftsOnly)}>Rascunhos {drafts}</button>}
+              </div>
             </div>
-          }
-        >
-          <Table className={styles.list}>
-            <TableHeader>
-              <TableRow>
-                <TableHead>API</TableHead>
-                <TableHead>URL base</TableHead>
-                <TableHead>Autenticação</TableHead>
-                <TableHead className="text-right">Endpoints</TableHead>
-                <TableHead>Origem</TableHead>
-                <TableHead className="text-right">Atualizada</TableHead>
-                <TableHead className="text-right">Ações</TableHead>
-              </TableRow>
-            </TableHeader>
-            <TableBody>
-              {servicesPager.pageItems.map((svc) => (
-                <TableRow key={svc.id}>
-                  <TableCell className="min-w-[200px]">
-                    <Link
-                      href={`/endpoints/services/${svc.id}`}
-                      className="group flex items-center gap-3 rounded-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--focus-ring)]"
-                    >
-                      <span className="grid size-8 shrink-0 place-items-center rounded-[var(--radius-control)] bg-[var(--surface-warm)] text-[var(--title)]">
-                        <Layers className="h-4 w-4" aria-hidden="true" />
-                      </span>
-                      <span className="min-w-0">
-                        <span className="block truncate font-semibold text-[var(--title)] group-hover:underline">
-                          {svc.name}
-                        </span>
-                        <span className="code-block block truncate text-[11.5px] text-[var(--muted)]">{svc.slug}</span>
-                      </span>
-                    </Link>
-                  </TableCell>
-                  <TableCell data-label="URL base" className="max-w-xs">
-                    <span className="code-block block truncate text-[12px] text-[var(--muted)]">
-                      {svc.baseUrl || '—'}
-                    </span>
-                  </TableCell>
-                  <TableCell data-label="Autenticação" className="whitespace-nowrap">
-                    <Link
-                      href={`/endpoints/services/${svc.id}/auth`}
-                      className="inline-flex rounded-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--focus-ring)]"
-                      title="Configurar autenticação OAuth / Token da API"
-                    >
-                      {authBadge(svc)}
-                    </Link>
-                  </TableCell>
-                  <TableCell data-label="Endpoints" className="tabular whitespace-nowrap text-right text-[13px]">
-                    <Link
-                      href={`/endpoints/services/${svc.id}`}
-                      className="font-semibold text-[var(--title)] hover:underline"
-                    >
-                      {svc.endpointCount}
-                    </Link>
-                    {svc.activeEndpointCount !== svc.endpointCount && (
-                      <span className="ml-1 text-[11.5px] text-[var(--muted)]">({svc.activeEndpointCount} ativos)</span>
-                    )}
-                  </TableCell>
-                  <TableCell data-label="Origem" className="whitespace-nowrap">
-                    <Badge variant="outline">
-                      {SOURCE_FORMAT_LABELS[svc.sourceFormat ?? 'manual'] ?? svc.sourceFormat ?? 'Manual'}
-                    </Badge>
-                  </TableCell>
-                  <TableCell data-label="Atualizada" className="whitespace-nowrap text-right text-[12px] text-[var(--muted)]">
-                    {relativeTime(svc.updatedAt)}
-                  </TableCell>
-                  <TableCell className="whitespace-nowrap text-right">
-                    <div className="inline-flex items-center gap-1">
-                      <Button asChild size="sm" variant="outline">
-                        <Link href={`/endpoints/services/${svc.id}`}>Endpoints</Link>
-                      </Button>
-                      <IconButton
-                        asChild
-                        size="sm"
-                        aria-label={`Autenticação de ${svc.name}`}
-                        title="Autenticação OAuth / Token"
-                      >
-                        <Link href={`/endpoints/services/${svc.id}/auth`}>
-                          <KeyRound />
-                        </Link>
-                      </IconButton>
-                      <IconButton
-                        size="sm"
-                        aria-label={`Editar API ${svc.name}`}
-                        onClick={() => {
-                          setEditingService(svc);
-                          setServiceDialogOpen(true);
-                        }}
-                      >
-                        <Pencil />
-                      </IconButton>
-                      <IconButton
-                        size="sm"
-                        aria-label={`Excluir API ${svc.name}`}
-                        className="hover:bg-[var(--danger-soft)] hover:text-[var(--danger)]"
-                        onClick={() => {
-                          setDeletingService(svc);
-                          setDeleteWithEndpoints(false);
-                        }}
-                      >
-                        <Trash2 />
-                      </IconButton>
+
+            <div className="grid min-h-0 flex-1 grid-cols-[minmax(0,1fr)] grid-rows-[auto_minmax(0,1fr)] gap-2 md:grid-rows-1 md:grid-cols-[minmax(160px,200px)_minmax(0,1fr)]">
+              {/* Categorias pelo caminho */}
+              <label className="md:hidden">
+                <span className="sr-only">Categoria</span>
+                <select className="h-10 w-full rounded-[var(--radius-control)] border border-[var(--border)] bg-[var(--surface)] px-2 text-[13px]" value={category} onChange={(e) => setCategory(e.target.value)}>
+                  {[['all', scoped.length] as [string, number], ...categories].map(([c, n]) => <option key={c} value={c}>{c === 'all' ? 'Todas as categorias' : c} ({n})</option>)}
+                </select>
+              </label>
+              <div className="hidden gap-1 md:relative md:flex md:flex-col md:overflow-y-auto md:overflow-x-hidden md:rounded-[var(--radius-control)] md:border md:border-[var(--border)] md:bg-[var(--surface)] md:p-1" role="group" aria-label="Categorias">
+                {[['all', scoped.length] as [string, number], ...categories].map(([c, n]) => (
+                  <button key={c} type="button" aria-pressed={category === c} onClick={() => setCategory(c)}
+                    className={cn('flex shrink-0 items-center justify-between gap-2 rounded-md px-2.5 py-1.5 text-left text-[12.5px] max-md:border max-md:border-[var(--border)]', category === c ? 'bg-[var(--surface-warm)] font-semibold text-[var(--title)]' : 'text-[var(--text)] hover:bg-[var(--surface-muted)]')}>
+                    <span className="truncate">{c === 'all' ? 'Todas as categorias' : c}</span><span className="tabular-nums text-[11.5px] text-[var(--muted)]">{n}</span>
+                  </button>
+                ))}
+              </div>
+
+              <div ref={listRef} className="flex min-h-0 flex-col rounded-[var(--radius-control)] border border-[var(--border)] bg-[var(--surface)]">
+                {listed.length === 0 ? (
+                  <div className="grid flex-1 place-items-center p-6 text-center text-[13px] text-[var(--muted)]">
+                    <div>
+                      <p>Nenhum endpoint com esses filtros.</p>
+                      <Button variant="link" onClick={() => { setQ(''); setMethod('all'); setCategory('all'); setDraftsOnly(false); }}>Limpar filtros</Button>
                     </div>
-                  </TableCell>
-                </TableRow>
-              ))}
-
-              {unassignedCount > 0 && !q.trim() && servicesPager.page === servicesPager.totalPages && (
-                <TableRow>
-                  <TableCell>
-                    <Link
-                      href="/endpoints/services/unassigned"
-                      className="group flex items-center gap-3 rounded-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--focus-ring)]"
-                    >
-                      <span className="grid size-8 shrink-0 place-items-center rounded-[var(--radius-control)] bg-[var(--surface-muted)] text-[var(--muted)]">
-                        <Webhook className="h-4 w-4" aria-hidden="true" />
-                      </span>
-                      <span>
-                        <span className="block font-medium text-[var(--title)] group-hover:underline">
-                          Endpoints sem API vinculada
-                        </span>
-                        <span className="block text-[11.5px] text-[var(--muted)]">Endpoints criados avulsos</span>
-                      </span>
-                    </Link>
-                  </TableCell>
-                  <TableCell data-label="URL base" className="text-[var(--muted)]">—</TableCell>
-                  <TableCell data-label="Autenticação">
-                    <Badge variant="neutral">Individual</Badge>
-                  </TableCell>
-                  <TableCell data-label="Endpoints" className="tabular text-right font-semibold text-[var(--title)]">
-                    {unassignedCount}
-                    {unassignedActive !== unassignedCount && (
-                      <span className="ml-1 text-[11.5px] font-normal text-[var(--muted)]">
-                        ({unassignedActive} ativos)
-                      </span>
-                    )}
-                  </TableCell>
-                  <TableCell data-label="Origem">
-                    <Badge variant="outline">Manual</Badge>
-                  </TableCell>
-                  <TableCell data-label="Atualizada" className="text-right text-[var(--muted)]">—</TableCell>
-                  <TableCell className="text-right">
-                    <Button asChild size="sm" variant="outline">
-                      <Link href="/endpoints/services/unassigned">Endpoints</Link>
-                    </Button>
-                  </TableCell>
-                </TableRow>
-              )}
-
-              {filteredServices.length === 0 && q.trim() && (
-                <TableRow>
-                  <TableCell colSpan={7} className="py-8 text-center text-[13px] text-[var(--muted)]">
-                    Nenhuma API encontrada com &ldquo;{q}&rdquo;.
-                  </TableCell>
-                </TableRow>
-              )}
-            </TableBody>
-          </Table>
-        </DataTableSection>
+                  </div>
+                ) : (
+                  <ul className="relative min-h-0 flex-1 divide-y divide-[var(--border)] overflow-y-auto">
+                    {visible.map((e) => (
+                      <li key={e.id} className="h-12">
+                        <Link href={`/endpoints/${e.id}`} className="flex h-full items-center gap-3 px-3 hover:bg-[var(--surface-muted)]">
+                          <span className="w-14 shrink-0"><HttpMethodBadge method={e.method} /></span>
+                          <span className="min-w-0 flex-1">
+                            <span className="flex items-center gap-2 truncate text-[13px] font-medium text-[var(--title)]">{e.name}{!e.enabled && <Badge variant="neutral">Rascunho</Badge>}</span>
+                            <span className="code-block block truncate text-[11.5px] text-[var(--muted)]">{pathOf(e.url)}</span>
+                          </span>
+                          {apiFilter === 'all' && e.service && <span className="hidden shrink-0 text-[11.5px] text-[var(--muted)] xl:inline">{e.service.name}</span>}
+                          <ArrowRight className="size-3.5 shrink-0 text-[var(--muted)]" aria-hidden="true" />
+                        </Link>
+                      </li>
+                    ))}
+                  </ul>
+                )}
+                {pages > 1 && (
+                  <div className="flex h-10 shrink-0 items-center justify-between border-t border-[var(--border)] px-3 text-[12.5px] text-[var(--muted)]">
+                    <span className="tabular-nums">{current * perPage + 1}–{Math.min(listed.length, (current + 1) * perPage)} de {listed.length}</span>
+                    <span className="flex items-center gap-1">
+                      <IconButton size="sm" aria-label="Página anterior" disabled={current === 0} onClick={() => setPage(current - 1)}><ChevronLeft /></IconButton>
+                      <span className="tabular-nums">{current + 1}/{pages}</span>
+                      <IconButton size="sm" aria-label="Próxima página" disabled={current >= pages - 1} onClick={() => setPage(current + 1)}><ChevronRight /></IconButton>
+                    </span>
+                  </div>
+                )}
+              </div>
+            </div>
+          </section>
+        </div>
       )}
 
       <RestServiceDialog
@@ -420,6 +373,6 @@ export default function ApisPage() {
           </DialogFooter>
         </DialogContent>
       </Dialog>
-    </>
+    </div>
   );
 }

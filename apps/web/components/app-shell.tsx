@@ -371,7 +371,8 @@ function Shell({ children }: { children: React.ReactNode }) {
   if (loading || !user) return <ShellSkeleton />;
 
   return (
-    <div className="min-h-screen bg-[var(--background)]">
+    // UX-01: altura fixa da janela; o documento nunca rola. As telas preenchem a área do <main>.
+    <div className="flex h-dvh flex-col overflow-hidden bg-[var(--background)]">
       <a
         href="#main"
         className="sr-only focus:not-sr-only focus:fixed focus:left-3 focus:top-3 focus:z-[80] focus:rounded-md focus:bg-[var(--surface)] focus:px-3 focus:py-2 focus:text-[var(--title)]"
@@ -395,7 +396,7 @@ function Shell({ children }: { children: React.ReactNode }) {
         />
       </aside>
 
-      <header className="sticky top-0 z-20 flex h-14 items-center justify-between bg-[var(--sidebar)] px-4 text-[#FAF7F2] lg:hidden">
+      <header className="z-20 flex h-14 shrink-0 items-center justify-between bg-[var(--sidebar)] px-4 text-[#FAF7F2] lg:hidden">
         <Logo tone="light" href="/dashboard" />
         <button
           type="button"
@@ -424,11 +425,12 @@ function Shell({ children }: { children: React.ReactNode }) {
         id="main"
         tabIndex={-1}
         className={cn(
-          'min-w-0 outline-none motion-safe:transition-[padding] motion-safe:duration-200',
+          // shortcut: overflow-y-auto como rede de segurança para telas ainda não ajustadas; a meta é 0 px de scroll em todas.
+          'relative min-h-0 min-w-0 flex-1 overflow-y-auto overflow-x-hidden outline-none motion-safe:transition-[padding] motion-safe:duration-200',
           collapsed ? 'lg:pl-[var(--sidebar-width-collapsed)]' : 'lg:pl-[var(--sidebar-width)]',
         )}
       >
-        <div ref={contentRef} className="mx-auto w-full max-w-[2160px] px-4 py-6 sm:px-6 lg:px-8 lg:py-7">
+        <div ref={contentRef} className="mx-auto flex h-full w-full max-w-[2160px] flex-col px-4 py-4 sm:px-6 lg:px-8 lg:py-5">
           {children}
         </div>
       </main>
