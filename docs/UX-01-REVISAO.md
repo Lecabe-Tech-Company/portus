@@ -67,3 +67,33 @@ Causa raiz comum (os quatro relatórios): o shell rola o documento inteiro (`app
 - Rotação de token de credencial (exige mudança de API).
 - Mudar o padrão "todas as tools" ao vincular conector (mudança de comportamento de segurança; a tela nova deixa o padrão explícito e oferece "Só leitura" em um clique).
 - Unificar Chamadas, Uso e Tokens numa só área de monitoramento.
+
+## Resultado (medido com Playwright, 20 telas × desktop 1440×900 e celular 390×844)
+
+Três verificações automáticas em cada captura:
+
+- **Rolagem da página** no `<main>`;
+- **Elementos cortados**: `overflow: hidden` com conteúdo maior que a caixa;
+- **Elementos fugindo do contêiner**: passam da borda do pai ou da tela, ou criam rolagem lateral.
+
+| | Antes | Depois |
+|---|---|---|
+| Desktop com rolagem vertical | 17 de 20 | 0 de 20 |
+| Celular com rolagem vertical | 18 de 20 | 4 de 20 (formulários: Conectar por URL 25 px, configuração do conector 19 px, Configurações 68 px, Importar API 182 px) |
+| Elementos cortados ou fugindo | não medido | 0 |
+| Rolagem lateral | 3 telas | 0 |
+
+Regra adotada: "sem scroll" significa caber sem cortar nem apertar. No celular, a página pode rolar quando o conteúdo não dá para compactar (formulários longos). O que não se aceita:
+
+- texto com reticências no lugar do conteúdo;
+- margens reduzidas para caber;
+- faixas com rolagem lateral.
+
+Padrões usados para caber:
+
+- paginação pelo espaço real (`useFitCount`, que mede até o fim do `<main>`);
+- seções em abas no celular (`MobileSectionTabs`);
+- seletor nativo no celular no lugar de faixas de categorias e conectores;
+- grades com `minmax(0,1fr)`;
+- URLs e referências que quebram linha;
+- paginador compacto (`3/7`) no celular.
