@@ -70,7 +70,12 @@ export async function toolVectors(embed: Embed, texts: string[]): Promise<Float3
       const vecs = await embed(chunk.map((k) => byKey.get(k)!));
       chunk.forEach((k, j) => cache.set(k, vecs[j]));
     }
-    if (cache.size > MAX_CACHE) cache.clear();
+    // Descarta os mais antigos (ordem de inserção do Map), nunca os vetores desta chamada.
+    const inUse = new Set(keys);
+    for (const k of cache.keys()) {
+      if (cache.size <= MAX_CACHE) break;
+      if (!inUse.has(k)) cache.delete(k);
+    }
   }
   return keys.map((k) => cache.get(k)!);
 }

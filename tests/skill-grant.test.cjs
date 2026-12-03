@@ -128,9 +128,22 @@ test('manual and OAuth grants scope search, pinned reads and shared downloads ac
   assert.equal(intent[0].body, undefined);
   assert.deepEqual(parse(await oauth('search_skills', { query: 'question plan' })).results, []);
   assert.equal(parse(await oauth('search_skills', { query: 'grill-me' })).results[0].skillId, alias.id);
-  assert.equal(parse(await oauth('read_skill', { skillId: alias.id, revisionId: original })).dependencies[0].skillId, null);
+  const aliasDeps = parse(await oauth('read_skill', { skillId: alias.id, revisionId: original })).dependencies;
+  assert.equal(aliasDeps[0].skillId, null);
+  assert.equal(aliasDeps[0].reason, 'not_granted', 'dependência fora do grant explica o motivo');
+  const overview = parse(await call('search_skills', { query: '', limit: 1 }));
+  assert.equal(overview.results.length, 1);
+  assert.ok(overview.available >= 1 && overview.available >= overview.results.length, 'available informa o total liberado');
   assert.equal((await oauth('read_skill', selection)).isError, true);
   assert.equal((await call('prepare_skill_download', { ...selection, sha256: digest })).isError, true);
+  // Manifesto de revisão imutável vem do cache: leituras repetidas não o recarregam do banco.
+  const originalFindUnique = prisma.skillRevision.findUnique.bind(prisma.skillRevision);
+  let manifestLoads = 0;
+  prisma.skillRevision.findUnique = (args) => { if (args?.select?.manifest) manifestLoads++; return originalFindUnique(args); };
+  try {
+    for (let i = 0; i < 3; i++) parse(await call('read_skill', selection));
+  } finally { prisma.skillRevision.findUnique = originalFindUnique; }
+  assert.equal(manifestLoads, 0, 'revisão já lida acima: manifesto em cache');
   const updated = await publish('second');
   assert.equal(parse(await call('search_skills', { query: 'grilling' })).results[0].revisionId, updated);
   await t.test('read_skill resolves basenames within the authorized pinned revision and reports UTF-8 lengths', async () => {
