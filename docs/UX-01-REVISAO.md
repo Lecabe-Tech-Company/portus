@@ -78,10 +78,10 @@ Três verificações automáticas em cada captura:
 
 | | Antes | Depois |
 |---|---|---|
-| Desktop com rolagem vertical | 17 de 20 | 0 de 20 |
-| Celular com rolagem vertical | 18 de 20 | 4 de 20 (formulários: Conectar por URL 25 px, configuração do conector 19 px, Configurações 68 px, Importar API 182 px) |
+| Desktop com rolagem vertical | 7 de 20 | 0 de 20 |
+| Celular com rolagem vertical | 17 de 20 | 4 de 20 (formulários: Conectar por URL 25 px, configuração do conector 19 px, Configurações 68 px, Importar API 182 px) |
 | Elementos cortados ou fugindo | não medido | 0 |
-| Rolagem lateral | 3 telas | 0 |
+| Rolagem lateral da página (celular) | 2 telas | 0 (nem dentro de componentes) |
 
 Regra adotada: "sem scroll" significa caber sem cortar nem apertar. No celular, a página pode rolar quando o conteúdo não dá para compactar (formulários longos). O que não se aceita:
 
