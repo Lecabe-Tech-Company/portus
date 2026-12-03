@@ -1297,7 +1297,7 @@ export default function ImportApiPage() {
                       size="sm"
                       onClick={() =>
                         router.push(
-                          importJob.service?.id ? `/endpoints/services/${importJob.service.id}` : '/endpoints',
+                          importJob.service?.id ? `/endpoints?api=${importJob.service.id}` : '/endpoints',
                         )
                       }
                     >

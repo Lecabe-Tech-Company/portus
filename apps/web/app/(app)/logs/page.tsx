@@ -12,7 +12,9 @@ import { Button } from '@/components/ui/button';
 import { Skeleton } from '@/components/ui/skeleton';
 import { ChevronDown } from 'lucide-react';
 import { api, errorMessage } from '@/lib/api';
-import { formatDate, useApi } from '@/lib/hooks';
+import Link from 'next/link';
+import { CodeCopyField } from '@/components/ui/code-copy-field';
+import { formatDate, useApi, useFitCount } from '@/lib/hooks';
 import type { CallLog, Grant, InstallationSummary } from '@/lib/types';
 
 type Page = { items: CallLog[]; nextBefore: string | null };
@@ -25,6 +27,23 @@ function bytes(n: number) {
 function tokens(count: number | null | undefined, bytesCount: number) {
   const nf = new Intl.NumberFormat('pt-BR');
   return count == null ? <span className="text-[var(--muted)]" title="Estimado pelo tamanho">~{nf.format(Math.ceil(bytesCount / 4))}</span> : nf.format(count);
+}
+
+/** UX-01: cada falha diz o que aconteceu e onde resolver, em vez de só mostrar o erro cru. */
+function diagnose(l: CallLog): { reason: string; href?: string; action?: string } | null {
+  const connector = l.installationId ? `/installations/${l.installationId}` : undefined;
+  switch (l.status) {
+    case 'denied':
+      return { reason: 'A credencial usada não tem acesso a esta ferramenta (ou foi revogada/expirou).', href: l.grantId ? `/credentials/${l.grantId}` : '/credentials', action: 'Liberar na credencial' };
+    case 'upstream_error':
+      return { reason: 'O MCP não respondeu ou recusou a conexão. Costuma ser autenticação vencida ou o servidor fora do ar.', href: connector, action: 'Abrir conector' };
+    case 'timeout':
+      return { reason: 'A ferramenta passou do tempo limite. Tente de novo; se repetir, confira o conector e o tamanho da consulta.', href: connector, action: 'Abrir conector' };
+    case 'tool_error':
+      return { reason: 'O MCP recebeu a chamada e devolveu erro, em geral por parâmetro inválido ou permissão no provedor. Veja a mensagem abaixo.', href: connector ? `${connector}` : undefined, action: 'Ver a ferramenta' };
+    default:
+      return null;
+  }
 }
 
 function Logs() {
@@ -42,6 +61,7 @@ function Logs() {
   const [loadingMore, setLoadingMore] = useState(false);
 
   const [pageIndex, setPageIndex] = useState(0);
+  const listRef = useRef<HTMLUListElement>(null);
   const request = useRef(0);
   const filtered = Boolean(filters.installationId || filters.grantId || filters.status);
 
@@ -86,8 +106,11 @@ function Logs() {
     updateFilters({ ...filters, [key]: value });
   const clear = () => updateFilters({ installationId: '', grantId: '', status: '' });
 
-  const visible = items?.slice(pageIndex * 10, pageIndex * 10 + 10) ?? [];
-  const cachedNext = Boolean(items && items.length > (pageIndex + 1) * 10);
+  // UX-01: registros por página = o que cabe na tela (até 10, o tamanho do lote da API).
+  const narrow = typeof window !== 'undefined' && window.innerWidth < 640;
+  const perPage = Math.min(10, useFitCount(listRef, narrow ? 70 : 49, { min: 3 }) ?? 10);
+  const visible = items?.slice(pageIndex * perPage, pageIndex * perPage + perPage) ?? [];
+  const cachedNext = Boolean(items && items.length > (pageIndex + 1) * perPage);
   const ok = visible.filter((call) => call.status === "ok").length;
 
   return (
@@ -122,15 +145,15 @@ function Logs() {
         </Panel>
       )}
       {items && items.length > 0 && (
-        <section aria-label="Registros de chamadas" className="overflow-hidden rounded-[var(--radius-card)] border border-[var(--border)] bg-[var(--surface)]">
-          <header className="flex flex-wrap items-center justify-between gap-3 border-b border-[var(--border)] px-4 py-3">
+        <section aria-label="Registros de chamadas" className="flex min-h-0 flex-1 flex-col overflow-hidden rounded-[var(--radius-card)] border border-[var(--border)] bg-[var(--surface)]">
+          <header className="flex shrink-0 flex-wrap items-center justify-between gap-3 border-b border-[var(--border)] px-4 py-3">
             <h2 className="text-base font-semibold">Histórico de chamadas</h2>
             <div className="flex flex-wrap items-center gap-2 text-xs text-[var(--muted)]">
               <span className="flex h-2 w-16 overflow-hidden rounded-full bg-[var(--warning)]" aria-hidden="true"><i className="bg-[var(--positive)]" style={{ width: (100 * ok / visible.length) + "%" }} /></span>
               Nesta página · {ok} OK · {visible.length - ok} sem sucesso
             </div>
           </header>
-          <ul className="divide-y divide-[var(--border)]">
+          <ul ref={listRef} className="relative min-h-0 flex-1 divide-y divide-[var(--border)] overflow-y-auto">
             {visible.map((l) => <li key={l.id}>
               <details className="group">
                 <summary className="flex cursor-pointer list-none flex-wrap items-center gap-x-3 gap-y-1 px-4 py-3 hover:bg-[var(--surface-muted)] [&::-webkit-details-marker]:hidden">
@@ -147,13 +170,28 @@ function Logs() {
                     <div><dt>Tokens de saída</dt><dd>{tokens(l.outputTokens, l.responseBytes)}</dd></div>
                     <div><dt>Resposta</dt><dd>{bytes(l.responseBytes)}</dd></div>
                   </dl>
+                  {(() => {
+                    const d = diagnose(l);
+                    return d && (
+                      <div className="mt-3 flex flex-wrap items-start gap-3 rounded-[var(--radius-control)] border border-[var(--warning-border,var(--border))] bg-[var(--surface)] p-3 text-sm">
+                        <p className="min-w-0 flex-1 text-[var(--title)]">{d.reason}</p>
+                        {d.href && <Button size="sm" variant="outline" asChild><Link href={d.href}>{d.action}</Link></Button>}
+                      </div>
+                    );
+                  })()}
                   {l.error && <p className="mt-3 whitespace-pre-wrap [overflow-wrap:anywhere] text-sm text-[var(--danger)]">{l.error}</p>}
+                  {l.status !== 'ok' && (
+                    <div className="mt-3 flex items-center gap-2 text-xs text-[var(--muted)]">
+                      <span>ID da chamada (para suporte):</span>
+                      <CodeCopyField value={l.id} ariaLabel="Copiar ID da chamada" />
+                    </div>
+                  )}
                 </div>
               </details>
             </li>)}
           </ul>
-          <nav aria-label="Páginas do histórico" className="flex flex-wrap items-center justify-between gap-2 border-t border-[var(--border)] px-4 py-2.5">
-            <span aria-live="polite" className="text-xs text-[var(--muted)]">Registros {pageIndex * 10 + 1}–{pageIndex * 10 + visible.length}</span>
+          <nav aria-label="Páginas do histórico" className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-t border-[var(--border)] px-4 py-2.5">
+            <span aria-live="polite" className="text-xs text-[var(--muted)]">Registros {pageIndex * perPage + 1}–{pageIndex * perPage + visible.length}</span>
             <div className="flex gap-2">
               <Button variant="outline" size="sm" disabled={loadingMore || !pageIndex} onClick={() => setPageIndex(pageIndex - 1)}>Anterior</Button>
               <Button variant="outline" size="sm" loading={loadingMore} disabled={!cachedNext && !next} onClick={() => cachedNext ? setPageIndex(pageIndex + 1) : next && void load(next)}>Próxima</Button>

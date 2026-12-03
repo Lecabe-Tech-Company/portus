@@ -7,9 +7,10 @@ import { ArrowRight, Library } from 'lucide-react';
 import { EmptyState, ErrorState } from '@/components/empty-state';
 import { PageHeader } from '@/components/page-header';
 import { Button } from '@/components/ui/button';
-import { FormField } from '@/components/ui/form-field';
 import { Input } from '@/components/ui/input';
-import { Skeleton } from '@/components/ui/skeleton';
+import { Pending, SkeletonRows } from '@/components/ui/skeleton';
+import { Badge } from '@/components/ui/badge';
+import type { SkillOption } from '@/components/skill-picker';
 import { api, errorMessage } from '@/lib/api';
 import { useApi } from '@/lib/hooks';
 import type { SkillPackage } from '@/lib/skill-packages';
@@ -63,31 +64,61 @@ export default function SkillsPage() {
     }
   }
 
+  const published = useApi<SkillOption[]>('/grants/skills');
+  const counts = new Map<string, number>();
+  for (const sk of published.data ?? []) if (sk.packageId) counts.set(sk.packageId, (counts.get(sk.packageId) ?? 0) + 1);
+  const [q, setQ] = useState('');
+  const list = (packages.data ?? []).filter((p) => !q.trim() || `${p.name} ${p.sourceKey}`.toLowerCase().includes(q.trim().toLowerCase()));
+
   return (
-    <>
-      <PageHeader title="Skills" description="Importe instruções e arquivos para seus agentes usarem pelo MCP do Plugway." />
-      <form onSubmit={importSource} className="grid gap-3 border-b border-[var(--border)] pb-6 sm:grid-cols-[minmax(0,1fr)_auto] sm:items-start">
-        <FormField id="skill-source" label="Repositório ou comando de instalação" hint="Cole o link de um repositório público do GitHub ou um comando npx compatível.">
-          <Input value={source} onChange={e => setSource(e.target.value)} placeholder="https://github.com/mattpocock/skills" required maxLength={2048} />
-        </FormField>
-        <Button type="submit" className="sm:mt-7" loading={submitting || poll} disabled={!source.trim()}>{retryingSource ? 'Tentar importação novamente' : 'Importar pacote'}</Button>
+    <div className="flex min-h-0 flex-1 flex-col">
+      <PageHeader title="Skills" description="Instruções e arquivos que seus agentes usam pelo MCP do Plugway. Importe um pacote, publique as skills e libere por credencial." />
+      <form onSubmit={importSource} className="mb-3 flex shrink-0 flex-wrap items-start gap-2">
+        <div className="min-w-[240px] flex-1">
+          <label htmlFor="skill-source" className="sr-only">Repositório ou comando de instalação</label>
+          <Input id="skill-source" value={source} onChange={e => setSource(e.target.value)} placeholder="https://github.com/dono/repo  ·  …/tree/main/pasta  ·  npx skills add dono/repo" required maxLength={2048} />
+        </div>
+        <Button type="submit" loading={submitting || poll} disabled={!source.trim()}>{retryingSource ? 'Tentar novamente' : 'Importar pacote'}</Button>
       </form>
-      {poll && <p role="status" className="my-3 text-sm">Preparando a revisão e verificando os arquivos…</p>}
-      {(error || job.error || importError) && <ErrorState message={error || job.error || importError || ''} onRetry={job.error ? () => { setPoll(true); void job.reload(); } : undefined} />}
-      <section className="mt-6">
-        <h2 className="mb-3 text-lg font-semibold">Pacotes importados</h2>
-        {packages.loading && <Skeleton className="h-28" />}
-        {packages.error && <ErrorState message={packages.error} onRetry={() => void packages.reload()} />}
-        {packages.data?.length === 0 && <EmptyState icon={Library} title="Nenhum pacote importado" description="Importe o primeiro pacote para revisar suas skills antes de publicá-las." />}
-        <ul className="divide-y divide-[var(--border)]">
-          {packages.data?.map(pkg => <li key={pkg.id}>
-            <Link href={'/skills/' + pkg.id} className="flex items-center justify-between gap-4 py-4">
-              <span className="min-w-0"><strong className="block break-words">{pkg.name}</strong><span className="break-all text-sm text-[var(--muted)]">{pkg.sourceKey}</span></span>
-              <span className="flex shrink-0 items-center gap-2 text-sm">{pkg.publishedRevisionId ? 'Publicado' : 'Em revisão'} <ArrowRight size={16} aria-hidden /></span>
-            </Link>
-          </li>)}
-        </ul>
-      </section>
-    </>
+      {poll && <Pending className="mb-3" label="Importando: baixando o pacote e verificando os arquivos" />}
+      {(error || job.error || importError) && <div className="mb-3"><ErrorState message={error || job.error || importError || ''} onRetry={job.error ? () => { setPoll(true); void job.reload(); } : undefined} /></div>}
+
+      {packages.loading && <SkeletonRows count={6} />}
+      {packages.error && <ErrorState message={packages.error} onRetry={() => void packages.reload()} />}
+      {packages.data?.length === 0 && <EmptyState icon={Library} title="Nenhum pacote importado" description="Cole acima o link de um repositório com arquivos SKILL.md (por exemplo https://github.com/anthropics/skills)." />}
+      {packages.data && packages.data.length > 0 && (
+        <section aria-label="Pacotes importados" className="flex min-h-0 flex-1 flex-col gap-2">
+          <div className="flex shrink-0 items-center gap-2">
+            <h2 className="text-[14px] font-semibold text-[var(--title)]">Pacotes ({packages.data.length})</h2>
+            {packages.data.length > 6 && <Input type="search" aria-label="Buscar pacote" placeholder="Buscar pacote…" className="ml-auto max-w-xs" value={q} onChange={(e) => setQ(e.target.value)} />}
+          </div>
+          <ul className="relative grid min-h-0 flex-1 auto-rows-min grid-cols-[repeat(auto-fill,minmax(280px,1fr))] gap-3 overflow-y-auto">
+            {list.map(pkg => {
+              const n = counts.get(pkg.id) ?? 0;
+              return (
+                <li key={pkg.id}>
+                  <Link href={'/skills/' + pkg.id} className="flex h-full flex-col gap-2 rounded-xl border border-[var(--border)] bg-[var(--surface)] p-4 hover:border-[var(--border-strong)]">
+                    <span className="flex items-start justify-between gap-2">
+                      <span className="flex min-w-0 items-center gap-2.5">
+                        <span className="grid size-9 shrink-0 place-items-center rounded-lg bg-[var(--surface-warm)] text-[var(--accent)]"><Library className="size-4" aria-hidden /></span>
+                        <span className="min-w-0">
+                          <strong className="block truncate text-[14px] text-[var(--title)]">{pkg.name.split('/').pop()}</strong>
+                          <span className="block truncate text-[12px] text-[var(--muted)]">{pkg.name.includes('/') ? pkg.name.split('/')[0] : pkg.sourceKey}</span>
+                        </span>
+                      </span>
+                      <Badge variant={pkg.publishedRevisionId ? 'positive' : 'warning'}>{pkg.publishedRevisionId ? 'Publicado' : 'Em revisão'}</Badge>
+                    </span>
+                    <span className="flex items-center justify-between text-[12.5px] text-[var(--muted)]">
+                      <span>{pkg.publishedRevisionId ? `${n} skill(s) publicada(s)` : 'Escolha as skills e publique'}</span>
+                      <ArrowRight className="size-3.5" aria-hidden />
+                    </span>
+                  </Link>
+                </li>
+              );
+            })}
+          </ul>
+        </section>
+      )}
+    </div>
   );
 }

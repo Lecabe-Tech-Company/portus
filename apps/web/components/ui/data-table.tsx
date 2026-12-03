@@ -108,11 +108,11 @@ export function DataTablePagination({
   return (
     <div className="flex flex-wrap items-center justify-between gap-3 text-[12.5px] text-[var(--muted)]">
       <span className="tabular">
-        Mostrando{' '}
+        <span className="max-sm:hidden">Mostrando </span>
         <strong className="font-medium text-[var(--title)]">
           {startIndex}–{endIndex}
         </strong>{' '}
-        de <strong className="font-medium text-[var(--title)]">{totalItems}</strong> {itemLabel}
+        de <strong className="font-medium text-[var(--title)]">{totalItems}</strong> <span className="max-sm:hidden">{itemLabel}</span>
       </span>
 
       {totalPages > 1 && (
@@ -126,10 +126,12 @@ export function DataTablePagination({
             aria-label="Página anterior"
           >
             <ChevronLeft className="h-3.5 w-3.5" aria-hidden="true" />
-            Anterior
+            <span className="max-sm:hidden">Anterior</span>
           </Button>
 
-          <div className="flex items-center gap-1 px-0.5">
+          {/* UX-01: no celular, "3/7" no lugar da lista de páginas, para o paginador nunca sair da tela. */}
+          <span className="tabular px-2 text-[12px] font-medium text-[var(--title)] sm:hidden" aria-live="polite">{page}/{totalPages}</span>
+          <div className="flex items-center gap-1 px-0.5 max-sm:hidden">
             {pages.map((entry, idx) =>
               entry === 'ellipsis' ? (
                 <span key={`e-${idx}`} className="px-1.5 text-[var(--placeholder)]" aria-hidden="true">
@@ -163,7 +165,7 @@ export function DataTablePagination({
             onClick={() => onPageChange(page + 1)}
             aria-label="Próxima página"
           >
-            Próxima
+            <span className="max-sm:hidden">Próxima</span>
             <ChevronRight className="h-3.5 w-3.5" aria-hidden="true" />
           </Button>
         </nav>

@@ -1,6 +1,7 @@
 'use client';
 
 import { DailyCallsChart } from '@/components/daily-chart';
+import { MobileSectionTabs, useMobileSections } from '@/components/mobile-sections';
 
 import Link from 'next/link';
 import { useMemo, useState } from 'react';
@@ -68,10 +69,10 @@ function CallsByGrantChart({
   }
 
   const max = Math.max(1, ...data.map((g) => g.calls));
-  const top = data.slice(0, 8);
+  const top = data.slice(0, 6);
 
   return (
-    <ul className="space-y-3 pt-4">
+    <ul className="space-y-2 pt-3">
       {top.map((g) => {
         const pct = Math.max(4, Math.round((g.calls / max) * 100));
         const active = Boolean(g.grantId && selectedGrantId === g.grantId);
@@ -97,7 +98,7 @@ function CallsByGrantChart({
                   {g.errors > 0 && <span className="ml-1.5 text-[var(--danger)]">· {g.errors} err</span>}
                 </span>
               </div>
-              <div className="h-2.5 w-full overflow-hidden rounded-full bg-[var(--surface-muted)]">
+              <div className="h-1.5 w-full overflow-hidden rounded-full bg-[var(--surface-muted)]">
                 <div
                   className={cn(
                     'h-full rounded-full transition-all',
@@ -196,10 +197,12 @@ export default function DashboardPage() {
     setInstallationId('');
     setGrantId('');
   }
+  const sections = useMobileSections(['resumo', 'graficos', 'conectar'] as const);
 
   return (
     <>
       <PageHeader title={`Olá, ${firstName}`} description="Atividade do seu hub, chamadas por credencial e conexão rápida com seus agentes." />
+      <MobileSectionTabs {...sections} labels={{ resumo: 'Resumo', graficos: 'Gráficos', conectar: 'Conectar agente' }} />
 
       {me.role === 'admin' && !me.mfaEnabled && (
         <div className="mb-5 flex flex-wrap items-center gap-3 rounded-[var(--radius-card)] border border-[var(--warning-border)] bg-[var(--warning-soft)] px-4 py-3 text-[13px] text-[var(--warning)]">
@@ -214,7 +217,7 @@ export default function DashboardPage() {
       {ready && (nInst === 0 || nGrants === 0) && <OnboardingStrip installs={nInst} grants={nGrants} />}
 
       {/* Barra de filtros do Dashboard */}
-      <section aria-label="Filtros do painel" className="mb-5 flex flex-wrap items-center gap-2">
+      <section aria-label="Filtros do painel" className={`mb-5 flex flex-wrap items-center gap-2 ${sections.current === 'conectar' ? 'max-lg:hidden' : ''}`}>
         <div
           role="group"
           aria-label="Período"
@@ -317,9 +320,9 @@ export default function DashboardPage() {
       )}
 
       {usage.data && (
-        <div className="space-y-8">
+        <div className="space-y-8 max-lg:space-y-0">
           {/* Barra única de KPIs (incluindo tokens integrados) */}
-          <KpiStrip
+          <div className={sections.hiddenUnless('resumo')}><KpiStrip
             items={[
               {
                 label: 'Chamadas no período',
@@ -345,10 +348,10 @@ export default function DashboardPage() {
                 hint: usage.data.totals.calls ? `p95: ${nf.format(usage.data.totals.p95Ms)} ms` : 'Sem chamadas ainda',
               },
             ]}
-          />
+          /></div>
 
           {/* Dois gráficos lado a lado em seção plana */}
-          <section className="grid gap-8 border-b border-[var(--border)] pb-8 lg:grid-cols-2 lg:gap-0 lg:divide-x lg:divide-[var(--border)]">
+          <section className={`grid gap-6 border-b border-[var(--border)] pb-6 lg:grid-cols-2 lg:gap-0 lg:divide-x lg:divide-[var(--border)] ${sections.hiddenUnless('graficos')}`}>
             <div className="min-w-0 lg:pr-8">
               <div className="flex items-baseline justify-between gap-2">
                 <div>
@@ -383,7 +386,7 @@ export default function DashboardPage() {
       )}
 
       {/* Seção Conecte seu agente com botões coloridos e logos oficiais */}
-      <section id="conectar" className="mt-8">
+      <section id="conectar" className={`mt-6 ${sections.hiddenUnless('conectar')}`}>
         <div className="mb-4">
           <h2 className="text-[15px] font-semibold text-[var(--title)]">Conecte seu agente</h2>
           <p className="mt-0.5 text-[12.5px] text-[var(--muted)]">

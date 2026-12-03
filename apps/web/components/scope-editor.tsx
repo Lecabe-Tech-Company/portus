@@ -72,7 +72,7 @@ export function ScopeEditor({ items, value, onChange }: { items: PickerItem[]; v
 
   return (
     <div className="flex min-h-0 flex-1 flex-col gap-3">
-      <div className="grid min-h-0 flex-1 gap-3 lg:grid-cols-[minmax(220px,280px)_1fr]">
+      <div className="grid min-h-0 flex-1 grid-cols-[minmax(0,1fr)] gap-3 lg:grid-cols-[minmax(220px,280px)_minmax(0,1fr)]">
         {/* Conectores vinculados */}
         <aside className="flex min-h-0 flex-col rounded-[var(--radius-control)] border border-[var(--border)] bg-[var(--surface)]">
           <div className="flex items-center justify-between gap-2 border-b border-[var(--border)] px-3 py-2">
@@ -84,13 +84,36 @@ export function ScopeEditor({ items, value, onChange }: { items: PickerItem[]; v
           {connected.length === 0 ? (
             <p className="p-4 text-[13px] text-[var(--muted)]">Nenhum conector vinculado. Use <strong>Vincular</strong> para liberar tools a esta credencial.</p>
           ) : (
-            <ul className="min-h-0 flex-1 overflow-y-auto p-1 max-lg:flex max-lg:gap-1 max-lg:overflow-x-auto max-lg:overflow-y-hidden">
+            <>
+            <div className="flex items-center gap-2 p-2 lg:hidden">
+              {/* UX-01: no celular, seletor em vez de faixa com rolagem lateral. */}
+              <label className="min-w-0 flex-1">
+                <span className="sr-only">Conector</span>
+                <select
+                  className="h-10 w-full rounded-[var(--radius-control)] border border-[var(--border)] bg-[var(--surface)] px-2 text-[13px]"
+                  value={active?.id ?? ''}
+                  onChange={(e) => setActiveId(e.target.value)}
+                >
+                  {connected.map((item) => {
+                    const c = counts(item);
+                    const broken = item.status === 'error' || item.status === 'needs_auth';
+                    return <option key={item.id} value={item.id}>{item.name} ({c.on}/{c.total}){broken ? ' · precisa de atenção' : ''}</option>;
+                  })}
+                </select>
+              </label>
+              {active && (
+                <Button type="button" size="sm" variant="outline" aria-label={`Desvincular ${active.name}`} onClick={() => { const next = { ...value }; delete next[active.id]; onChange(next); }}>
+                  <X className="size-3.5" /> Desvincular
+                </Button>
+              )}
+            </div>
+            <ul className="relative min-h-0 flex-1 overflow-y-auto p-1 max-lg:hidden">
               {connected.map((item) => {
                 const c = counts(item);
                 const isActive = item.id === active?.id;
                 const broken = item.status === 'error' || item.status === 'needs_auth';
                 return (
-                  <li key={item.id} className="group relative max-lg:shrink-0">
+                  <li key={item.id} className="group relative">
                     <button
                       type="button"
                       onClick={() => setActiveId(item.id)}
@@ -128,11 +151,12 @@ export function ScopeEditor({ items, value, onChange }: { items: PickerItem[]; v
                 );
               })}
             </ul>
+            </>
           )}
         </aside>
 
         {/* Tools/endpoints do conector ativo */}
-        <section className="flex min-h-0 flex-col gap-2" aria-label={active ? `Liberações de ${active.name}` : 'Liberações'}>
+        <section className="flex min-h-0 min-w-0 flex-col gap-2" aria-label={active ? `Liberações de ${active.name}` : 'Liberações'}>
           {active ? (
             <>
               <p className="text-[12.5px] text-[var(--muted)]">

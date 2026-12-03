@@ -108,7 +108,7 @@ export function GroupedPicker({
         <div className="ml-auto flex flex-wrap items-center gap-1.5">{toolbar}</div>
       </div>
 
-      <div className="grid min-h-0 flex-1 gap-3 md:grid-cols-[minmax(180px,240px)_1fr]">
+      <div className="grid min-h-0 flex-1 grid-cols-[minmax(0,1fr)] gap-3 md:grid-cols-[minmax(180px,240px)_minmax(0,1fr)]">
         {/* Grupos: lista no desktop, seletor no celular. */}
         <label className="md:hidden">
           <span className="sr-only">Grupo</span>
@@ -167,7 +167,7 @@ export function GroupedPicker({
             <p className="p-4 text-[13px] text-[var(--muted)]" role="status">Nenhum resultado para “{query}”.</p>
           ) : (
             // shortcut: grupos maiores que a tela rolam só aqui dentro; dividir o grupo se isso virar comum.
-            <ul className="relative grid min-h-0 flex-1 auto-rows-min grid-cols-[repeat(auto-fill,minmax(240px,1fr))] gap-x-3 overflow-y-auto p-2">
+            <ul className="relative grid min-h-0 flex-1 auto-rows-min grid-cols-[repeat(auto-fill,minmax(min(240px,100%),1fr))] gap-x-3 overflow-y-auto p-2">
               {visible.map((it) => (
                 <li key={it.id}>
                   <label className="flex h-10 items-center gap-2 rounded-md px-2 hover:bg-[var(--surface-muted)]" title={it.description || it.label}>

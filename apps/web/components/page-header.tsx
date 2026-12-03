@@ -69,7 +69,7 @@ export function PageHeader({
         >
           {title}
         </h1>
-        {description && <p className="mt-1.5 max-w-[68ch] [overflow-wrap:anywhere] text-sm leading-relaxed text-[var(--muted)]">{description}</p>}
+        {description && <p className={`mt-1.5 ${typeof description === 'string' ? 'max-sm:hidden' : ''} max-w-[68ch] [overflow-wrap:anywhere] text-sm leading-relaxed text-[var(--muted)]`}>{description}</p>}
       </div>
       {(children || action) && (
         <div className="flex min-w-0 max-w-full flex-wrap items-center gap-2 sm:justify-end">

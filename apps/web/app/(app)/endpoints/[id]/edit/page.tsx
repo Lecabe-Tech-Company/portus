@@ -26,8 +26,8 @@ export default function EditRestEndpointPage({ params }: { params: Promise<{ id:
         breadcrumbs={[
           { label: 'APIs', href: '/endpoints' },
           ep.service
-            ? { label: ep.service.name, href: `/endpoints/services/${ep.service.id}` }
-            : { label: 'Sem API vinculada', href: '/endpoints/services/unassigned' },
+            ? { label: ep.service.name, href: `/endpoints?api=${ep.service.id}` }
+            : { label: 'Sem API vinculada', href: '/endpoints?api=none' },
           { label: ep.name, href: `/endpoints/${ep.id}` },
           { label: 'Editar' },
         ]}

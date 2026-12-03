@@ -13,7 +13,6 @@ import {
   Link2Off,
   Plus,
   RefreshCw,
-  Search,
   Settings2,
   ShieldAlert,
   Trash2,
@@ -41,6 +40,8 @@ import { SearchSelect } from '@/components/ui/search-select';
 import ConnectorLoading from '../loading';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
+import { ToolBrowser } from '@/components/tool-browser';
+import { MobileSectionTabs, useMobileSections } from '@/components/mobile-sections';
 import { ApiError, api, errorMessage, fieldErrors } from '@/lib/api';
 import { formatDate, relativeTime, useApi } from '@/lib/hooks';
 import type { CallLog, InstallationDetail, OAuthRegistrationInfo, RestEndpointSummary, Tool } from '@/lib/types';
@@ -267,53 +268,6 @@ function ConnectionDiagnosticBanner({
   );
 }
 
-function ToolRow({ tool }: { tool: Tool }) {
-  const props = Object.entries(tool.inputSchema?.properties ?? {});
-  const required = new Set(tool.inputSchema?.required ?? []);
-  return (
-    <details className="group">
-      <summary className="flex cursor-pointer list-none items-start gap-3 px-3 py-3 transition-colors hover:bg-[var(--surface-muted)]">
-        <Wrench className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[var(--muted)]" aria-hidden="true" />
-        <span className="min-w-0 flex-1">
-          <span className="code-block flex flex-wrap items-center gap-2 text-[13px] font-medium text-[var(--title)]">
-            {tool.name}
-            {tool.annotations?.readOnlyHint && <Badge variant="positive">leitura</Badge>}
-            {tool.annotations?.destructiveHint && <Badge variant="destructive">destrutiva</Badge>}
-          </span>
-          {tool.description && (
-            <span className="mt-0.5 line-clamp-2 block text-[12.5px] leading-5 text-[var(--muted)] group-open:line-clamp-none">
-              {tool.description}
-            </span>
-          )}
-        </span>
-        <span className="shrink-0 text-[11.5px] text-[var(--muted)]">
-          {props.length} parâmetro{props.length === 1 ? '' : 's'}
-        </span>
-      </summary>
-      {(props.length > 0 || tool.instructions) && (
-        <div className="mx-3 mb-3 ml-9 grid gap-2">
-          {tool.instructions && (
-            <pre className="code-block whitespace-pre-wrap rounded-[var(--radius-control)] border border-[var(--border)] bg-[var(--surface-muted)] p-3 text-[11.5px] leading-5 text-[var(--text)]">
-              {tool.instructions}
-            </pre>
-          )}
-          {props.length > 0 && (
-            <ul className="grid gap-1.5 rounded-[var(--radius-control)] border border-[var(--border)] bg-[var(--surface-muted)] p-3">
-              {props.map(([k, v]) => (
-                <li key={k} className="text-[12px] leading-5">
-                  <span className="code-block font-medium text-[var(--title)]">{k}</span>
-                  <span className="code-block text-[var(--muted)]"> {v.type ?? 'any'}</span>
-                  {required.has(k) && <span className="ml-1.5 font-medium text-[var(--danger)]">obrigatório</span>}
-                  {v.description && <span className="block text-[var(--muted)]">{v.description}</span>}
-                </li>
-              ))}
-            </ul>
-          )}
-        </div>
-      )}
-    </details>
-  );
-}
 
 function OAuthSection({
   inst,
@@ -725,7 +679,6 @@ export default function InstallationDetailPage({ params }: { params: Promise<{ i
     itemLabel: 'chamadas',
   });
   const [busy, setBusy] = useState<string | null>(null);
-  const [q, setQ] = useState('');
   const [activeTab, setActiveTab] = useState<'tools' | 'config' | 'calls' | 'guide' | null>(null);
   const [editingOAuth, setEditingOAuth] = useState(false);
   const registration = useApi<OAuthRegistrationInfo>(
@@ -812,10 +765,10 @@ export default function InstallationDetailPage({ params }: { params: Promise<{ i
     }
   }
 
+  const configSections = useMobileSections(['auth', 'geral'] as const);
   if (error) return <ErrorState message={error} onRetry={reload} />;
   if (loading || !inst) return <ConnectorLoading />;
 
-  const tools = inst.tools.filter((t) => !q || `${t.name} ${t.description ?? ''}`.toLowerCase().includes(q.toLowerCase()));
   const defaultTab: 'tools' | 'config' | 'calls' =
     inst.status === 'needs_auth' || (inst.status === 'error' && inst.tools.length === 0) ? 'config' : 'tools';
   const showGuide = hasGuides(inst.template);
@@ -825,6 +778,7 @@ export default function InstallationDetailPage({ params }: { params: Promise<{ i
 
   return (
     <MotionConfig reducedMotion="user">
+      <div className="flex min-h-0 flex-1 flex-col">
       <PageHeader
         title={
           <span className="inline-flex max-w-full items-center gap-3">
@@ -856,7 +810,7 @@ export default function InstallationDetailPage({ params }: { params: Promise<{ i
         </Button>
       </PageHeader>
 
-      <div className="mb-5 grid grid-cols-[minmax(0,1fr)] gap-3">
+      <div className="mb-3 grid shrink-0 grid-cols-[minmax(0,1fr)] gap-3 empty:hidden">
         <ConnectionDiagnosticBanner
           inst={inst}
           registration={registration.data}
@@ -902,8 +856,8 @@ export default function InstallationDetailPage({ params }: { params: Promise<{ i
         )}
       </div>
 
-      <Tabs value={currentTab} onValueChange={(v) => setActiveTab(v as 'tools' | 'config' | 'calls' | 'guide')}>
-        <TabsList aria-label="Seções do conector" className={`mb-5 grid h-auto w-full ${showGuide ? 'grid-cols-2' : 'grid-cols-3'} rounded-lg p-1 sm:inline-flex sm:w-fit [&>button]:h-11 [&>button]:rounded-md [&>button]:px-1 sm:[&>button]:h-8 sm:[&>button]:px-3`}>
+      <Tabs className="flex min-h-[320px] flex-1 flex-col" value={currentTab} onValueChange={(v) => setActiveTab(v as 'tools' | 'config' | 'calls' | 'guide')}>
+        <TabsList aria-label="Seções do conector" className={`mb-3 grid h-auto w-full shrink-0 ${showGuide ? 'grid-cols-2' : 'grid-cols-3'} rounded-lg p-1 sm:inline-flex sm:w-fit [&>button]:h-11 [&>button]:rounded-md [&>button]:px-1 sm:[&>button]:h-8 sm:[&>button]:px-3`}>
           <TabsTrigger value="tools">Ferramentas</TabsTrigger>
           <TabsTrigger value="config">Configuração</TabsTrigger>
           <TabsTrigger value="calls">Chamadas</TabsTrigger>
@@ -922,40 +876,13 @@ export default function InstallationDetailPage({ params }: { params: Promise<{ i
           </TabsContent>
         )}
 
-        <TabsContent value="tools">
-          <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
-            <p className="text-[12.5px] text-[var(--muted)]">
-              Descobertas {relativeTime(inst.toolsRefreshedAt)} · expostas via{' '}
-              <code className="code-block text-[var(--title)]">list_mcp_tools({`{ mcp: "${inst.slug}" }`})</code>
-            </p>
-            {inst.tools.length > 5 && (
-              <div className="relative w-full sm:w-64">
-                <Search
-                  className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-[var(--placeholder)]"
-                  aria-hidden="true"
-                />
-                <Input
-                  aria-label="Filtrar ferramentas"
-                  placeholder="Filtrar ferramentas…"
-                  className="pl-8"
-                  value={q}
-                  onChange={(e) => setQ(e.target.value)}
-                />
-              </div>
-            )}
-          </div>
-
+        <TabsContent value="tools" fill>
+          <p className="mb-2 shrink-0 text-[12.5px] text-[var(--muted)]">
+            {inst.tools.length} ferramentas · descobertas {relativeTime(inst.toolsRefreshedAt)} · expostas via{' '}
+            <code className="code-block text-[var(--title)]">list_mcp_tools({`{ mcp: "${inst.slug}" }`})</code>
+          </p>
           {inst.tools.length ? (
-            <div className="divide-y divide-[var(--border)] border-y border-[var(--border)] bg-[var(--surface)]/75">
-              {tools.map((t) => (
-                <ToolRow key={t.name} tool={t} />
-              ))}
-              {!tools.length && (
-                <p className="py-8 text-center text-[13px] text-[var(--muted)]">
-                  Nenhuma ferramenta encontrada com &ldquo;{q}&rdquo;.
-                </p>
-              )}
-            </div>
+            <ToolBrowser tools={inst.tools} />
           ) : (
             <EmptyState
               icon={Wrench}
@@ -969,24 +896,32 @@ export default function InstallationDetailPage({ params }: { params: Promise<{ i
           )}
         </TabsContent>
 
-        <TabsContent value="config" className="max-w-3xl [&>div]:space-y-6">
-          {inst.oauth && (
-            <OAuthSection
-              inst={inst}
-              reload={reload}
-              registration={registration.data}
-              reloadRegistration={registration.reload}
-              editing={editingOAuth}
-              onEditingChange={setEditingOAuth}
-            />
-          )}
-          {inst.transport === 'builtin' && <RestEndpointsScopeSection key={inst.updatedAt} inst={inst} reload={reload} />}
-          <ConfigSection key={inst.updatedAt} inst={inst} reload={reload} />
-          <div className="flex items-center gap-2 border-t border-[var(--border)] pt-4 text-[12px] text-[var(--muted)]">
-            <span>ID do conector:</span>
-            <CodeCopyField value={inst.id} ariaLabel="Copiar ID do conector" />
+        <TabsContent value="config" fill>
+          {/* UX-01: autenticação e configuração lado a lado no desktop; cada coluna rola sozinha se precisar. */}
+          <MobileSectionTabs {...configSections} labels={{ auth: inst.oauth ? 'Autenticação' : 'Conector', geral: 'Geral' }} />
+          <div className="grid min-h-0 flex-1 gap-6 lg:grid-cols-2">
+            <div className={`relative min-h-0 space-y-6 lg:overflow-y-auto lg:pr-2 ${configSections.hiddenUnless('auth')}`}>
+              {inst.oauth && (
+                <OAuthSection
+                  inst={inst}
+                  reload={reload}
+                  registration={registration.data}
+                  reloadRegistration={registration.reload}
+                  editing={editingOAuth}
+                  onEditingChange={setEditingOAuth}
+                />
+              )}
+              {inst.transport === 'builtin' && <RestEndpointsScopeSection key={inst.updatedAt} inst={inst} reload={reload} />}
+              <div className="flex flex-wrap items-center gap-3 border-t border-[var(--border)] pt-4 text-[12px] text-[var(--muted)]">
+                <span>ID do conector:</span>
+                <CodeCopyField value={inst.id} ariaLabel="Copiar ID do conector" />
+                <Button className="ml-auto" variant="destructive-outline" onClick={remove}><Trash2 /> Desinstalar conector</Button>
+              </div>
+            </div>
+            <div className={`relative min-h-0 lg:overflow-y-auto lg:pr-2 ${configSections.hiddenUnless('geral')}`}>
+              <ConfigSection key={inst.updatedAt} inst={inst} reload={reload} />
+            </div>
           </div>
-          <Button variant="destructive-outline" onClick={remove}><Trash2 /> Desinstalar conector</Button>
         </TabsContent>
 
         <TabsContent value="calls">
@@ -1033,6 +968,7 @@ export default function InstallationDetailPage({ params }: { params: Promise<{ i
           )}
         </TabsContent>
       </Tabs>
+      </div>
     </MotionConfig>
   );
 }

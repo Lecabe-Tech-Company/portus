@@ -23,10 +23,10 @@ export function DailyChart({ data, tokens = false }: { data: Day[]; tokens?: boo
 
   return (
     <figure className="min-w-0 py-3">
-      <div className="flex h-32 items-end gap-px sm:gap-1" aria-hidden="true">
+      <div className="flex h-20 items-end justify-around gap-px sm:gap-1" aria-hidden="true">
         {data.map((row) => (
           <div key={row.day} onPointerMove={() => setPicked(row.day)} onPointerDown={() => setPicked(row.day)}
-            className="flex h-full min-w-0 flex-1 cursor-crosshair flex-col justify-end rounded-sm"
+            className="flex h-full min-w-0 max-w-6 flex-1 cursor-crosshair flex-col justify-end rounded-sm"
             style={{ background: row.day === active.day ? 'var(--surface-muted)' : undefined }}>
             <i style={{ height: (100 * row.second / peak) + '%', background: secondColor }} />
             <i style={{ height: (100 * row.first / peak) + '%', background: 'var(--chart-1)' }} />

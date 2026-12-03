@@ -173,7 +173,7 @@ export default function CredentialsPage() {
             </div>
           </div>
 
-          <div className="grid min-h-0 flex-1 gap-3 lg:grid-cols-[1fr_minmax(320px,400px)]">
+          <div className="grid min-h-0 flex-1 grid-cols-[minmax(0,1fr)] gap-3 lg:grid-cols-[minmax(0,1fr)_minmax(320px,400px)]">
             {/* Lista com altura fixa por linha; pagina pela altura da tela. */}
             <div ref={listRef} className="flex min-h-0 flex-col rounded-[var(--radius-control)] border border-[var(--border)] bg-[var(--surface)]">
               {rows.length === 0 ? (
@@ -184,7 +184,7 @@ export default function CredentialsPage() {
                   </div>
                 </div>
               ) : (
-                <ul className="min-h-0 flex-1 divide-y divide-[var(--border)] overflow-hidden">
+                <ul className="relative min-h-0 flex-1 divide-y divide-[var(--border)] overflow-y-auto">
                   {visible.map((g) => {
                     const h = health(g);
                     const a = access(g);

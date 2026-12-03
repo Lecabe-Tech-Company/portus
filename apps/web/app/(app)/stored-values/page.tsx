@@ -345,7 +345,7 @@ export default function StoredValuesPage() {
             </>
           }
         >
-          <Table>
+          <Table className="max-md:[&_:is(th,td):is(:nth-child(2),:nth-child(3),:nth-child(4),:nth-child(5),:nth-child(6))]:hidden">
             <TableHeader>
               <TableRow>
                 <TableHead>Nome</TableHead>
@@ -360,7 +360,7 @@ export default function StoredValuesPage() {
             <TableBody>
               {rowsPager.pageItems.map((v) => (
                 <TableRow key={v.id}>
-                  <TableCell className="min-w-[180px]">
+                  <TableCell className="md:min-w-[180px]">
                     <div className="flex items-start gap-2.5">
                       {v.kind === 'secret' ? (
                         <LockKeyhole className="mt-0.5 h-4 w-4 shrink-0 text-[var(--accent)]" aria-hidden="true" />
@@ -372,6 +372,10 @@ export default function StoredValuesPage() {
                         {v.description && (
                           <span className="line-clamp-1 block text-[12px] text-[var(--muted)]">{v.description}</span>
                         )}
+                        {/* UX-01: no celular as colunas secundárias somem; a referência para copiar vem aqui. */}
+                        <span className="mt-1 block md:hidden">
+                          <CodeCopyField truncate={false} value={usageToken(v)} ariaLabel={`Copiar referência ${usageToken(v)}`} />
+                        </span>
                       </div>
                     </div>
                   </TableCell>

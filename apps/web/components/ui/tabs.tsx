@@ -44,11 +44,11 @@ TabsTrigger.displayName = 'TabsTrigger';
 
 export const TabsContent = React.forwardRef<
   React.ComponentRef<typeof TabsPrimitive.Content>,
-  React.ComponentPropsWithoutRef<typeof TabsPrimitive.Content>
->(({ className, children, ...props }, ref) => (
-  <TabsPrimitive.Content ref={ref} className={cn('outline-none', className)} {...props}>
+  React.ComponentPropsWithoutRef<typeof TabsPrimitive.Content> & { fill?: boolean }
+>(({ className, children, fill, ...props }, ref) => (
+  <TabsPrimitive.Content ref={ref} className={cn('outline-none', fill && 'flex min-h-0 flex-1 flex-col', className)} {...props}>
     {/* Radix monta só a aba ativa: a troca entra com um fade curto. */}
-    <motion.div initial={{ opacity: 0, y: 4 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.16, ease: 'easeOut' }}>
+    <motion.div initial={{ opacity: 0, y: 4 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.16, ease: 'easeOut' }} className={fill ? 'flex min-h-0 flex-1 flex-col' : undefined}>
       {children}
     </motion.div>
   </TabsPrimitive.Content>

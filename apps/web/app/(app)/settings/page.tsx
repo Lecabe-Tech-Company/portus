@@ -19,7 +19,7 @@ function SettingsSection({ id, title, description, icon: Icon, open, children }:
   id?: string; title: React.ReactNode; description: string; icon: LucideIcon; open?: boolean; children: React.ReactNode;
 }) {
   return (
-    <details id={id} open={open} className="group min-w-0 rounded-[var(--radius-card)] border border-[var(--border)] bg-[var(--surface)]">
+    <details id={id} name="configuracoes" open={open} className="group min-w-0 rounded-[var(--radius-card)] border border-[var(--border)] bg-[var(--surface)]">
       <summary className="flex cursor-pointer list-none items-center gap-3 rounded-[inherit] px-4 py-4 hover:bg-[var(--surface-muted)] focus-visible:outline-2 focus-visible:outline-[var(--accent)] sm:px-5 [&::-webkit-details-marker]:hidden">
         <Icon className="size-5 shrink-0 text-[var(--muted)]" aria-hidden="true" />
         <span className="min-w-0 flex-1">
@@ -53,7 +53,7 @@ function Profile() {
     setSaving(false);
   }
   return (
-    <SettingsSection title="Perfil" description={me.email} icon={UserRound} open>
+    <SettingsSection title="Perfil" description={me.email} icon={UserRound} open={me.mfaEnabled}>
       <form onSubmit={save} className="grid gap-4 p-5 sm:grid-cols-2" noValidate>
         <FormField id="name" label="Nome" required error={errors.name}>
           <Input value={name} onChange={(e) => setName(e.target.value)} />
@@ -157,7 +157,7 @@ function Mfa() {
   }
 
   return (
-    <SettingsSection id="mfa" icon={ShieldCheck} open
+    <SettingsSection id="mfa" icon={ShieldCheck} open={!me.mfaEnabled}
       title={<span className="flex flex-wrap items-center gap-2">Verificação em duas etapas {me.mfaEnabled ? <Badge variant="positive">Ativa</Badge> : <Badge variant="neutral">Desativada</Badge>}</span>}
       description="Um código do app autenticador (Google Authenticator, 1Password, Authy…) a cada login."
     >

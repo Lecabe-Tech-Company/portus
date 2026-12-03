@@ -95,11 +95,21 @@ export function useFitCount(
 ) {
   const { gap = 0, min = 3, columns = 1, reserve = 0 } = options;
   const [count, setCount] = React.useState<number | null>(null);
+  // O contêiner costuma surgir só depois do carregamento (skeleton antes): acompanha quando o nó muda.
+  const [node, setNode] = React.useState<HTMLElement | null>(null);
+  React.useLayoutEffect(() => {
+    if (ref.current !== node) setNode(ref.current);
+  });
   React.useEffect(() => {
-    const el = ref.current;
+    const el = node;
     if (!el) return;
+    const main = el.closest('main');
     const compute = () => {
-      const h = el.clientHeight - reserve;
+      // Espaço que realmente sobra na tela: o menor entre a altura do contêiner e o que cabe até o fim do <main>.
+      // Sem isso, um contêiner que cresce com o conteúdo "cabe" tudo e o excesso é cortado (UX-01: nunca cortar).
+      const pad = main ? parseFloat(getComputedStyle(main.firstElementChild ?? main).paddingBottom) || 16 : 0;
+      const avail = main ? main.getBoundingClientRect().bottom - el.getBoundingClientRect().top - pad : Infinity;
+      const h = Math.min(el.clientHeight, avail) - reserve;
       if (h <= 0) return;
       const rows = Math.max(min, Math.floor((h + gap) / (itemHeight + gap)));
       setCount((prev) => (prev === rows * columns ? prev : rows * columns));
@@ -107,7 +117,8 @@ export function useFitCount(
     compute();
     const ro = new ResizeObserver(compute);
     ro.observe(el);
+    if (main) ro.observe(main);
     return () => ro.disconnect();
-  }, [ref, itemHeight, gap, min, columns, reserve]);
+  }, [node, itemHeight, gap, min, columns, reserve]);
   return count;
 }

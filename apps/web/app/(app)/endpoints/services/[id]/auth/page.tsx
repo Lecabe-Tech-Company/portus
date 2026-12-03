@@ -10,6 +10,7 @@ import { RestServiceAuthForm } from '@/components/rest-service-auth-form';
 import { Button } from '@/components/ui/button';
 import { Skeleton } from '@/components/ui/skeleton';
 import { useApi } from '@/lib/hooks';
+import { oauthReason } from '@/lib/api';
 import type { RestEndpointSummary, RestServiceSummary } from '@/lib/types';
 
 export default function ApiServiceAuthPage({ params }: { params: Promise<{ id: string }> }) {
@@ -26,8 +27,8 @@ export default function ApiServiceAuthPage({ params }: { params: Promise<{ id: s
     if (result === 'ok') {
       toast.success('Conta OAuth da API conectada com sucesso!');
     } else if (result === 'error') {
-      const reason = qs.get('reason') || 'Erro na autenticação OAuth.';
-      toast.error(`Falha ao conectar OAuth da API: ${reason}`);
+      const reason = oauthReason(qs.get('reason'));
+      toast.error(`Falha ao conectar OAuth da API: ${reason}`, { autoClose: 12000 });
     }
     qs.delete('serviceAuth');
     qs.delete('reason');
@@ -69,13 +70,13 @@ export default function ApiServiceAuthPage({ params }: { params: Promise<{ id: s
         title="Autenticação da API"
         breadcrumbs={[
           { label: 'APIs', href: '/endpoints' },
-          { label: service.name, href: `/endpoints/services/${service.id}` },
+          { label: service.name, href: `/endpoints?api=${service.id}` },
           { label: 'Autenticação' },
         ]}
         description="Configure OAuth 2.0 ou um endpoint de geração de token uma única vez. Os endpoints que usam a autenticação da API compartilham esse token."
       >
         <Button variant="outline" asChild>
-          <Link href={`/endpoints/services/${service.id}`}>
+          <Link href={`/endpoints?api=${service.id}`}>
             <Layers className="h-3.5 w-3.5" /> Ver endpoints ({service.endpointCount})
           </Link>
         </Button>
@@ -84,7 +85,7 @@ export default function ApiServiceAuthPage({ params }: { params: Promise<{ id: s
       <RestServiceAuthForm
         service={service}
         endpoints={endpoints}
-        backHref={`/endpoints/services/${service.id}`}
+        backHref={`/endpoints?api=${service.id}`}
         onSaved={() => {
           void serviceApi.reload();
         }}
