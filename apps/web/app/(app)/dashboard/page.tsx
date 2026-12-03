@@ -44,7 +44,7 @@ type Preset = '1' | '7' | '30' | 'custom';
 const nf = new Intl.NumberFormat('pt-BR');
 const cf = new Intl.NumberFormat('pt-BR', { notation: 'compact', maximumFractionDigits: 1 });
 const selectCls =
-  'h-8 rounded-[var(--radius-control)] border border-[var(--border)] bg-[var(--surface)] px-2.5 text-[12.5px] text-[var(--title)] outline-none focus-visible:border-[var(--accent)] focus-visible:ring-[3px] focus-visible:ring-[var(--focus-ring)]';
+  'h-8 rounded-[var(--radius-control)] border border-[var(--border)] bg-[var(--surface)] px-2.5 text-[12.5px] text-[var(--title)] outline-none focus-visible:border-[var(--accent)] focus-visible:ring-2 focus-visible:ring-[var(--focus-ring)] focus-visible:ring-offset-1 focus-visible:ring-offset-[var(--surface)]';
 
 function isoDaysAgo(daysAgo: number) {
   return new Date(Date.now() - daysAgo * 86400_000).toISOString().slice(0, 10);

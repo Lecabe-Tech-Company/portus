@@ -15,7 +15,7 @@ export function CopyButton({ value, label = 'Copiar', className, tone = 'light' 
         setTimeout(() => setDone(false), 1600);
       }}
       className={cn(
-        'inline-flex h-7 shrink-0 cursor-pointer items-center gap-1.5 rounded-md border px-2 text-[12px] font-medium transition-colors focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-[var(--focus-ring)]',
+        'inline-flex h-7 shrink-0 cursor-pointer items-center gap-1.5 rounded-md border px-2 text-[12px] font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--focus-ring)] focus-visible:ring-offset-1 focus-visible:ring-offset-[var(--surface)]',
         tone === 'dark'
           ? 'border-[#F2E6D6]/20 bg-[#F2E6D6]/10 text-[#F2E6D6] hover:bg-[#F2E6D6]/18 hover:text-white'
           : 'border-[var(--border)] bg-[var(--surface)] text-[var(--text)] hover:bg-[var(--surface-muted)]',

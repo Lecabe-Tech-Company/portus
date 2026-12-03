@@ -31,7 +31,7 @@ export const TabsTrigger = React.forwardRef<
     ref={ref}
     className={cn(
       'inline-flex h-7 shrink-0 items-center justify-center gap-1.5 whitespace-nowrap rounded-full px-3 text-[12px] font-medium transition-colors',
-      'hover:text-foreground focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-[var(--focus-ring)]',
+      'hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--focus-ring)] focus-visible:ring-offset-1 focus-visible:ring-offset-[var(--surface)]',
       'disabled:pointer-events-none disabled:opacity-50',
       'data-[state=active]:bg-primary data-[state=active]:text-primary-foreground',
       "[&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-3.5",

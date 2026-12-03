@@ -1,5 +1,6 @@
 'use client';
 
+import * as React from 'react';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { api, errorMessage } from './api';
 
@@ -81,4 +82,32 @@ export function slugify(value: string) {
     .replace(/[^a-z0-9]+/g, '-')
     .replace(/^-+|-+$/g, '')
     .slice(0, 40);
+}
+
+/**
+ * UX-01: quantos itens de altura fixa cabem na área do elemento (que deve ser flex-1/min-h-0 dentro do shell).
+ * A lista passa a paginar por "telas cheias", sem gerar scroll.
+ */
+export function useFitCount(
+  ref: React.RefObject<HTMLElement | null>,
+  itemHeight: number,
+  options: { gap?: number; min?: number; columns?: number; reserve?: number } = {},
+) {
+  const { gap = 0, min = 3, columns = 1, reserve = 0 } = options;
+  const [count, setCount] = React.useState<number | null>(null);
+  React.useEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    const compute = () => {
+      const h = el.clientHeight - reserve;
+      if (h <= 0) return;
+      const rows = Math.max(min, Math.floor((h + gap) / (itemHeight + gap)));
+      setCount((prev) => (prev === rows * columns ? prev : rows * columns));
+    };
+    compute();
+    const ro = new ResizeObserver(compute);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, [ref, itemHeight, gap, min, columns, reserve]);
+  return count;
 }

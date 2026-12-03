@@ -203,7 +203,7 @@ export function PlatformConnect({
             <a
               href={deepUrl}
               style={{ backgroundColor: current.bg, color: current.fg }}
-              className="inline-flex min-h-11 items-center gap-2 rounded-[var(--radius-control)] px-3.5 text-[13px] font-medium transition-opacity hover:underline underline-offset-4 focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-[var(--focus-ring)]"
+              className="inline-flex min-h-11 items-center gap-2 rounded-[var(--radius-control)] px-3.5 text-[13px] font-medium transition-opacity hover:underline underline-offset-4 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--focus-ring)] focus-visible:ring-offset-1 focus-visible:ring-offset-[var(--surface)]"
             >
               <PlatformIcon platform={current} />
               <span>{current.deepLinkLabel}</span>
@@ -273,7 +273,7 @@ export function PlatformConnect({
                 color: p.fg,
               }}
               className={cn(
-                'group inline-flex min-h-11 border border-[var(--border-strong)] cursor-pointer items-center gap-2.5 rounded-[var(--radius-control)] px-3.5 text-[13px] font-medium transition-all focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-[var(--focus-ring)]',
+                'group inline-flex min-h-11 border border-[var(--border-strong)] cursor-pointer items-center gap-2.5 rounded-[var(--radius-control)] px-3.5 text-[13px] font-medium transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--focus-ring)] focus-visible:ring-offset-1 focus-visible:ring-offset-[var(--surface)]',
                 'hover:underline underline-offset-4',
                 !popover && active && 'ring-2 ring-[var(--title)] ring-offset-2 ring-offset-[var(--background)]',
               )}
