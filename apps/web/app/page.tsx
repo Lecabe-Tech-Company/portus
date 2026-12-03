@@ -222,6 +222,10 @@ export default function Landing() {
 
       <footer className="border-t border-[var(--border)]">
         <div className="mx-auto flex max-w-6xl flex-col items-center justify-between gap-4 px-4 py-8 text-[13px] text-[var(--muted)] sm:flex-row sm:px-6">
+          <nav aria-label="Informações legais" className="flex flex-wrap justify-center gap-x-5 gap-y-2 sm:order-1">
+            <Link href="/privacy" className="hover:text-[var(--title)]">Política de Privacidade</Link>
+            <Link href="/terms" className="hover:text-[var(--title)]">Termos de Serviço</Link>
+          </nav>
           <Logo />
           <p>© {new Date().getFullYear()} Lecabe. Plugway · Conectores MCP e APIs REST.</p>
           <div className="flex gap-5">
