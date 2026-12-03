@@ -3,6 +3,8 @@
 > Data: 2026-12-03. Entrada: quatro relatórios independentes (agentes isolados) sobre o sistema rodando com dados realistas, mais a medição de scroll de 20 telas em desktop (1440×900) e celular (390×844).
 > Relatórios: `impeccable` (skill impeccable), `frontend-design` (skill frontend-design), `ui-ux-pro-max` (skill ui-ux-pro-max) e `user-stories` (histórias de usuário, falhas e ações erradas). Skills lidas pelo Plugway.
 
+Relatórios originais de cada agente (isolados): `docs/ux-01-relatorios/` (impeccable, frontend-design, ui-ux-pro-max, user-stories).
+
 ## 1. Medição de partida (scroll em px)
 
 | Tela | Desktop | Celular |
