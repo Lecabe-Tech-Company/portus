@@ -266,7 +266,7 @@ test('URL de pasta do GitHub importa só a pasta, com identidade própria', asyn
   assert.ok(refs[0].endsWith('/commits/main'), 'usa a ref da URL');
 });
 
-test('mensagens distintas para nenhuma skill e para mais de 256', async t => {
+test('nenhuma skill, manifesto quebrado e mais de 256', async t => {
   const dir = await mkdtemp(join(tmpdir(), 'plugway-import-count-'));
   t.after(() => rm(dir, { recursive: true, force: true }));
   const sha = 'c'.repeat(40);
@@ -276,8 +276,10 @@ test('mensagens distintas para nenhuma skill e para mais de 256', async t => {
   archive = await tgz([['README.md', 'sem skills']]);
   await assert.rejects(buildSkillImport('https://github.com/o/empty', dir), /Nenhuma skill encontrada/);
 
-  archive = await tgz([['.claude-plugin/plugin.json', JSON.stringify({ skills: ['./missing/'] })], ['real/SKILL.md', '---\nname: real\ndescription: d\n---\nx']]);
-  await assert.rejects(buildSkillImport('https://github.com/o/manifest', dir), /plugin\.json declara caminhos/);
+  // Manifesto quebrado (caminho declarado sem skill, como em morluto/rea): usa os SKILL.md do repositório.
+  archive = await tgz([['.claude-plugin/plugin.json', JSON.stringify({ skills: './skills' })], ['.agents/skills/real/SKILL.md', '---\nname: real\ndescription: d\n---\nx']]);
+  const fallback = await buildSkillImport('https://github.com/o/manifest', dir);
+  assert.deepEqual(fallback.skills.map((s) => [s.key, s.sourcePath]), [['real', '.agents/skills/real/SKILL.md']]);
 
   archive = await tgz(Array.from({ length: 257 }, (_, i) => [`s${i}/SKILL.md`, `---\nname: s${i}\ndescription: d\n---\nx`]));
   await assert.rejects(buildSkillImport('https://github.com/o/huge', dir), /tem 257 skills e o limite por importação é 256\. Importe uma pasta/);

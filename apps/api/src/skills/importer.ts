@@ -87,13 +87,11 @@ async function skillsArchive(files: Files, directory: string, deadline: AbortSig
     } catch { throw new SkillImportError('Manifesto do plugin inválido.'); }
   }
   const allRoots = new Set([...files.keys()].filter(p => posix.basename(p) === 'SKILL.md').map(p => p.slice(0, -8)));
-  const roots = [...allRoots].filter(root => !declared || declared.some(path =>
+  let roots = [...allRoots].filter(root => !declared || declared.some(path =>
     path.endsWith('SKILL.md') ? root + 'SKILL.md' === path : root.startsWith(path)));
-  if (!roots.length) {
-    throw new SkillImportError(declared && allRoots.size
-      ? 'O .claude-plugin/plugin.json declara caminhos de skills que não contêm nenhum SKILL.md.'
-      : 'Nenhuma skill encontrada: o repositório (ou a pasta) precisa ter ao menos um arquivo SKILL.md.');
-  }
+  // Manifesto apontando para caminhos sem skill (ex.: "./skills" inexistente): usa todos os SKILL.md do repositório.
+  if (!roots.length) roots = [...allRoots];
+  if (!roots.length) throw new SkillImportError('Nenhuma skill encontrada: o repositório (ou a pasta) precisa ter ao menos um arquivo SKILL.md.');
   if (roots.length > 256) {
     throw new SkillImportError(`O repositório tem ${roots.length} skills e o limite por importação é 256. Importe uma pasta por vez, ex.: https://github.com/dono/repo/tree/main/<pasta>.`);
   }
