@@ -1,9 +1,11 @@
 'use client';
 
 import * as React from 'react';
-import { Search } from 'lucide-react';
+import { ChevronLeft, ChevronRight, Search } from 'lucide-react';
 import { Checkbox } from '@/components/ui/checkbox';
+import { IconButton } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
+import { useFitCount } from '@/lib/hooks';
 import { RISK_LABEL, type Risk } from '@/lib/categorize';
 import { cn } from '@/lib/utils';
 
@@ -83,6 +85,14 @@ export function GroupedPicker({
   const matches = (it: PickItem) => !q || `${it.label} ${it.description ?? ''} ${it.group} ${it.section ?? ''}`.toLocaleLowerCase('pt-BR').includes(q);
   const visible = q ? items.filter(matches) : (groups.find(([g]) => g === active)?.[1] ?? []);
   const visibleIds = visible.map((i) => i.id);
+  const listRef = React.useRef<HTMLUListElement>(null);
+  const perPage = useFitCount(listRef, 40, { reserve: 16, min: 2, minColumnWidth: 240, columnGap: 12, padX: 16 }) ?? 24;
+  const [pageState, setPageState] = React.useState({ key: '', page: 0 });
+  const pageKey = `${active}|${q}`;
+  const pages = Math.max(1, Math.ceil(visible.length / perPage));
+  const page = pageState.key === pageKey ? Math.min(pageState.page, pages - 1) : 0;
+  const setPage = (n: number) => setPageState({ key: pageKey, page: n });
+  const pageItems = visible.slice(page * perPage, page * perPage + perPage);
 
   const setMany = (ids: string[], on: boolean) => {
     const next = new Set(sel);
@@ -108,7 +118,7 @@ export function GroupedPicker({
         <div className="ml-auto flex flex-wrap items-center gap-1.5">{toolbar}</div>
       </div>
 
-      <div className="grid min-h-0 flex-1 grid-cols-[minmax(0,1fr)] gap-3 md:grid-cols-[minmax(180px,240px)_minmax(0,1fr)]">
+      <div className="grid min-h-0 flex-1 grid-cols-[minmax(0,1fr)] grid-rows-[auto_minmax(0,1fr)] gap-3 md:grid-rows-1 md:grid-cols-[minmax(180px,240px)_minmax(0,1fr)]">
         {/* Grupos: lista no desktop, seletor no celular. */}
         <label className="md:hidden">
           <span className="sr-only">Grupo</span>
@@ -153,6 +163,13 @@ export function GroupedPicker({
         <section aria-label={q ? 'Resultados da busca' : `Itens do grupo ${groupLabel(active)}`} className="relative flex min-h-0 flex-col rounded-[var(--radius-control)] border border-[var(--border)] bg-[var(--surface)]">
           <div className="flex items-center justify-between gap-2 border-b border-[var(--border)] px-3 py-2">
             <span className="truncate text-[13px] font-semibold text-[var(--title)]">{q ? `Busca: ${visible.length} resultado(s)` : `${groupSection(active) ? groupSection(active) + ' · ' : ''}${groupLabel(active)}`}</span>
+            {pages > 1 && (
+              <span className="ml-auto flex shrink-0 items-center gap-0.5 text-[12px] tabular-nums text-[var(--muted)]">
+                <IconButton size="sm" type="button" aria-label="Página anterior" disabled={page === 0} onClick={() => setPage(page - 1)}><ChevronLeft /></IconButton>
+                {page + 1}/{pages}
+                <IconButton size="sm" type="button" aria-label="Próxima página" disabled={page >= pages - 1} onClick={() => setPage(page + 1)}><ChevronRight /></IconButton>
+              </span>
+            )}
             {visible.length > 0 && (
               <button
                 type="button"
@@ -166,13 +183,13 @@ export function GroupedPicker({
           {visible.length === 0 ? (
             <p className="p-4 text-[13px] text-[var(--muted)]" role="status">Nenhum resultado para “{query}”.</p>
           ) : (
-            // shortcut: grupos maiores que a tela rolam só aqui dentro; dividir o grupo se isso virar comum.
-            <ul className="relative grid min-h-0 flex-1 auto-rows-min grid-cols-[repeat(auto-fill,minmax(min(240px,100%),1fr))] gap-x-3 overflow-y-auto p-2">
-              {visible.map((it) => (
+            // UX-01: o grupo é paginado pelo que cabe (colunas × linhas); a rolagem interna fica só como rede de segurança.
+            <ul ref={listRef} className="relative grid min-h-0 flex-1 auto-rows-min grid-cols-[repeat(auto-fill,minmax(min(240px,100%),1fr))] gap-x-3 overflow-y-auto p-2">
+              {pageItems.map((it) => (
                 <li key={it.id}>
-                  <label className="flex h-10 items-center gap-2 rounded-md px-2 hover:bg-[var(--surface-muted)]" title={it.description || it.label}>
+                  <label className="flex min-h-10 items-center gap-2 rounded-md px-2 py-1 hover:bg-[var(--surface-muted)]" title={it.description || it.label}>
                     <Checkbox checked={sel.has(it.id)} onCheckedChange={(v) => setMany([it.id], v === true)} />
-                    <span className={cn('min-w-0 flex-1 truncate text-[13px] text-[var(--title)]', it.mono && 'code-block text-[12.5px]')}>{it.label}</span>
+                    <span className={cn('min-w-0 flex-1 [overflow-wrap:anywhere] text-[13px] leading-tight text-[var(--title)]', it.mono && 'code-block text-[12.5px]')}>{it.label}</span>
                     {it.tag}
                     {it.risk && <RiskBadge risk={it.risk} />}
                   </label>

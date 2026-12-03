@@ -72,20 +72,23 @@ Causa raiz comum (os quatro relatórios): o shell rola o documento inteiro (`app
 
 ## Resultado (medido com Playwright, 20 telas × desktop 1440×900 e celular 390×844)
 
-Três verificações automáticas em cada captura:
+Verificações automáticas em cada captura (a captura é invalidada se cair no login ou num item "não encontrado"):
 
 - **Rolagem da página** no `<main>`;
 - **Elementos cortados**: `overflow: hidden` com conteúdo maior que a caixa;
-- **Elementos fugindo do contêiner**: passam da borda do pai ou da tela, ou criam rolagem lateral.
+- **Elementos fugindo do contêiner**: passam da borda do pai ou da tela, ou criam rolagem lateral;
+- **Rolagem interna** em qualquer painel e **texto com reticências**.
 
 | | Antes | Depois |
 |---|---|---|
 | Desktop com rolagem vertical | 7 de 20 | 0 de 20 |
-| Celular com rolagem vertical | 17 de 20 | 4 de 20 (formulários: Conectar por URL 25 px, configuração do conector 19 px, Configurações 68 px, Importar API 182 px) |
+| Celular com rolagem vertical | 17 de 20 | 0 de 20 |
+| Rolagem interna em painéis | não medido | 0 (listas paginadas pelo espaço real) |
+| Texto cortado com reticências | não medido | 0 |
 | Elementos cortados ou fugindo | não medido | 0 |
 | Rolagem lateral da página (celular) | 2 telas | 0 (nem dentro de componentes) |
 
-Regra adotada: "sem scroll" significa caber sem cortar nem apertar. No celular, a página pode rolar quando o conteúdo não dá para compactar (formulários longos). O que não se aceita:
+Regra adotada: "sem scroll" significa caber sem cortar nem apertar. No celular a página poderia rolar quando não desse para compactar, mas nenhuma das 20 telas precisou. O que não se aceita:
 
 - texto com reticências no lugar do conteúdo;
 - margens reduzidas para caber;

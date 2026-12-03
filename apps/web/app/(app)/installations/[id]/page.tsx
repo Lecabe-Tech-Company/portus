@@ -799,14 +799,14 @@ export default function InstallationDetailPage({ params }: { params: Promise<{ i
           <span className="flex flex-wrap items-center gap-2">
             <InstallationStatusBadge status={inst.status} />
             <span className="code-block">{inst.slug}</span>·<span>{TRANSPORT_LABEL[inst.transport]}</span>·
-            <span className="code-block truncate">
+            <span className="code-block min-w-0 [overflow-wrap:anywhere]">
               {inst.transport === 'builtin' ? 'Nativo Plugway · APIs REST' : (inst.template?.packageRef ?? inst.url)}
             </span>
           </span>
         }
       >
-        <Button variant="outline" onClick={() => run('refresh')} loading={busy === 'refresh'}>
-          <RefreshCw /> Atualizar ferramentas
+        <Button variant="outline" onClick={() => run('refresh')} loading={busy === 'refresh'} aria-label="Atualizar ferramentas" title="Atualizar ferramentas">
+          <RefreshCw /> <span className="max-sm:hidden">Atualizar ferramentas</span>
         </Button>
       </PageHeader>
 

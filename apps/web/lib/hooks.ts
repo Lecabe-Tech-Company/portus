@@ -91,9 +91,9 @@ export function slugify(value: string) {
 export function useFitCount(
   ref: React.RefObject<HTMLElement | null>,
   itemHeight: number,
-  options: { gap?: number; min?: number; columns?: number; reserve?: number } = {},
+  options: { gap?: number; min?: number; columns?: number; reserve?: number; minColumnWidth?: number; columnGap?: number; padX?: number } = {},
 ) {
-  const { gap = 0, min = 3, columns = 1, reserve = 0 } = options;
+  const { gap = 0, min = 3, columns: fixedColumns = 1, reserve = 0, minColumnWidth, columnGap = 0, padX = 0 } = options;
   const [count, setCount] = React.useState<number | null>(null);
   // O contêiner costuma surgir só depois do carregamento (skeleton antes): acompanha quando o nó muda.
   const [node, setNode] = React.useState<HTMLElement | null>(null);
@@ -112,6 +112,10 @@ export function useFitCount(
       const h = Math.min(el.clientHeight, avail) - reserve;
       if (h <= 0) return;
       const rows = Math.max(min, Math.floor((h + gap) / (itemHeight + gap)));
+      // Grade auto-fill: colunas pela largura real, como o CSS calcula.
+      const columns = minColumnWidth
+        ? Math.max(1, Math.floor((el.clientWidth - padX + columnGap) / (Math.min(minColumnWidth, el.clientWidth - padX) + columnGap)))
+        : fixedColumns;
       setCount((prev) => (prev === rows * columns ? prev : rows * columns));
     };
     compute();
@@ -119,6 +123,6 @@ export function useFitCount(
     ro.observe(el);
     if (main) ro.observe(main);
     return () => ro.disconnect();
-  }, [node, itemHeight, gap, min, columns, reserve]);
+  }, [node, itemHeight, gap, min, fixedColumns, reserve, minColumnWidth, columnGap, padX]);
   return count;
 }

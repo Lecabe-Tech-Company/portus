@@ -517,7 +517,7 @@ export default function ImportApiPage() {
       {/* Stepper guiado em 3 etapas */}
       <ol
         aria-label="Etapas da importação"
-        className="mb-6 grid gap-2 border-b border-[var(--border)] pb-4 sm:grid-cols-3"
+        className="mb-6 grid grid-cols-3 gap-2 border-b border-[var(--border)] pb-4"
       >
         {(
           [
@@ -533,7 +533,7 @@ export default function ImportApiPage() {
               key={s.n}
               aria-current={current ? 'step' : undefined}
               className={cn(
-                'flex items-center gap-3 rounded-[var(--radius-control)] px-3 py-2 transition-colors',
+                'flex items-center gap-3 rounded-[var(--radius-control)] px-3 py-2 transition-colors max-sm:flex-col max-sm:gap-1 max-sm:px-1 max-sm:text-center',
                 current && 'bg-[var(--surface-warm)]/70',
               )}
             >
@@ -553,7 +553,7 @@ export default function ImportApiPage() {
                 <span className={cn('block text-[13px] font-semibold', current ? 'text-[var(--title)]' : 'text-[var(--muted)]')}>
                   {s.label}
                 </span>
-                <span className="block truncate text-[11.5px] text-[var(--muted)]">{s.sub}</span>
+                <span className="block truncate text-[11.5px] text-[var(--muted)] max-sm:hidden">{s.sub}</span>
               </span>
             </li>
           );
@@ -567,7 +567,7 @@ export default function ImportApiPage() {
               title="1. Origem da especificação"
               description="Detectamos automaticamente a especificação a partir da página de documentação ou do arquivo OpenAPI / Swagger / Postman."
             />
-            <div className="grid gap-4 p-5">
+            <div className="grid gap-4 py-5 sm:px-5">
               <div className="flex flex-wrap gap-2">
                 <button
                   type="button"
@@ -603,7 +603,7 @@ export default function ImportApiPage() {
                 </button>
               </div>
 
-              <div className="flex flex-wrap items-center gap-1.5">
+              <div className="flex flex-wrap items-center gap-1.5 max-sm:hidden">
                 <span className="text-[11.5px] text-[var(--muted)]">Compatível com:</span>
                 {SUPPORTED_BADGES.map((label) => (
                   <Badge key={label} variant="outline">
@@ -611,6 +611,13 @@ export default function ImportApiPage() {
                   </Badge>
                 ))}
               </div>
+              {/* UX-01: no celular, a lista de formatos fica a um toque, sem ocupar a tela. */}
+              <details className="group sm:hidden">
+                <summary className="cursor-pointer text-[12px] text-[var(--muted)] hover:text-[var(--title)]">Compatível com {SUPPORTED_BADGES.length} formatos (OpenAPI, Swagger, Postman…)</summary>
+                <div className="mt-2 flex flex-wrap gap-1.5">
+                  {SUPPORTED_BADGES.map((label) => <Badge key={label} variant="outline">{label}</Badge>)}
+                </div>
+              </details>
 
               {sourceMode === 'url' ? (
                 <div className="grid gap-4">
@@ -618,7 +625,7 @@ export default function ImportApiPage() {
                     id="import-url"
                     label="Link da API ou da documentação"
                     required
-                    hint="Pode ser a URL raiz da API, o portal /docs (Swagger UI, Knuckles Scribe, Redoc, Scalar) ou diretamente /openapi.json, /docs.openapi, /swagger.json."
+                    hint="URL raiz da API, o portal /docs ou o arquivo da especificação (/openapi.json, /docs.openapi, /swagger.json)."
                   >
                     <Input
                       className="code-block"
@@ -833,7 +840,7 @@ export default function ImportApiPage() {
               title="2. Serviço (App) e URL base"
               description="Todos os endpoints selecionados serão agrupados neste serviço e terão suas URLs montadas a partir da URL base."
             />
-            <div className="grid gap-4 p-5">
+            <div className="grid gap-4 py-5 sm:px-5">
               <div className="flex flex-wrap gap-2">
                 {(
                   [

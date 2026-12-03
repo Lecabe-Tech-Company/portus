@@ -31,8 +31,9 @@ export function PageHeader({
   children?: ReactNode;
 }) {
   return (
-    <header className="mb-4 flex shrink-0 flex-col gap-2 border-b border-[var(--border)] pb-3 lg:flex-row lg:flex-wrap lg:items-end lg:justify-between">
-      <div className="min-w-0 lg:flex-[1_1_21rem]">
+    <header className="mb-4 flex shrink-0 flex-wrap items-end justify-between gap-2 border-b border-[var(--border)] pb-3">
+      {/* UX-01: ações ao lado do título quando cabem; senão descem para a linha de baixo. */}
+      <div className="min-w-0 flex-[1_1_14rem] lg:flex-[1_1_21rem]">
         {breadcrumbs && breadcrumbs.length > 0 && (
           <nav aria-label="Navegação estrutural" className="mb-1.5 flex flex-wrap items-center gap-1 text-[12px] text-[var(--muted)]">
             {breadcrumbs.map((b, idx) => (

@@ -24,7 +24,7 @@ function SettingsSection({ id, title, description, icon: Icon, open, children }:
         <Icon className="size-5 shrink-0 text-[var(--muted)]" aria-hidden="true" />
         <span className="min-w-0 flex-1">
           <span className="block text-base font-semibold text-[var(--title)]">{title}</span>
-          <span className="mt-0.5 block break-words text-sm text-[var(--muted)]">{description}</span>
+          <span className="mt-0.5 block break-words text-sm text-[var(--muted)] max-sm:hidden max-sm:group-open:block">{description}</span>
         </span>
         <ChevronDown className="size-4 shrink-0 text-[var(--muted)] transition-transform group-open:rotate-180 motion-reduce:transition-none" aria-hidden="true" />
       </summary>

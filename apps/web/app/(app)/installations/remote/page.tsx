@@ -114,8 +114,8 @@ export default function CustomRemoteConnectorPage() {
         )}
 
         <section className="grid gap-4 sm:grid-cols-2">
-          <FormField id="remote-name" label="Nome" required error={errors.name} hint="Ex.: Linear da Equipe">
-            <Input value={name} onChange={(e) => onName(e.target.value)} />
+          <FormField id="remote-name" label="Nome" required error={errors.name}>
+            <Input placeholder="Ex.: Linear da Equipe" value={name} onChange={(e) => onName(e.target.value)} />
           </FormField>
           <FormField
             id="remote-slug"

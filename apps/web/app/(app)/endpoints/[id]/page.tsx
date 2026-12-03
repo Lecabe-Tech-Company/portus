@@ -198,7 +198,7 @@ export default function EndpointInspectAndTestPage({ params }: { params: Promise
       <div className="grid min-h-0 flex-1 grid-cols-[minmax(0,1fr)] gap-3 lg:grid-cols-2">
         <section aria-label="Requisição" className={cn('relative min-h-0 flex-col rounded-[var(--radius-control)] border border-[var(--border)] bg-[var(--surface)]', view === 'request' ? 'flex' : 'hidden lg:flex')}>
           <Tabs defaultValue="params" className="flex min-h-0 flex-1 flex-col">
-            <TabsList aria-label="Partes da requisição" className="m-2 mb-0 flex w-auto flex-wrap justify-start">
+            <TabsList aria-label="Partes da requisição" className="m-2 mb-0 flex h-auto w-auto flex-wrap justify-start rounded-xl">
               <TabsTrigger value="params">Params ({editableParams.length})</TabsTrigger>
               <TabsTrigger value="headers">Headers ({ep.headers.length})</TabsTrigger>
               {ep.method !== 'GET' && <TabsTrigger value="body">Body</TabsTrigger>}

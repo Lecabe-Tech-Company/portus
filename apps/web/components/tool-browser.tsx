@@ -1,7 +1,7 @@
 'use client';
 
 import { useMemo, useState } from 'react';
-import { Search } from 'lucide-react';
+import { ChevronLeft, Search } from 'lucide-react';
 import { RiskBadge } from '@/components/grouped-picker';
 import { Input } from '@/components/ui/input';
 import { categorize, toolRisk } from '@/lib/categorize';
@@ -17,6 +17,8 @@ export function ToolBrowser({ tools }: { tools: Tool[] }) {
   const groups = useMemo(() => [...categorize(tools, (t) => t.name)], [tools]);
   const [group, setGroup] = useState<string>(() => groups[0]?.[0] ?? '');
   const [selectedName, setSelectedName] = useState<string | null>(null);
+  // Celular: a lista e o detalhe se alternam (tocar numa tool abre o detalhe; "Voltar" retorna à lista).
+  const [mobileDetail, setMobileDetail] = useState(false);
   const term = q.trim().toLowerCase();
   const list = term
     ? tools.filter((t) => `${t.name} ${t.description ?? ''}`.toLowerCase().includes(term))
@@ -34,7 +36,7 @@ export function ToolBrowser({ tools }: { tools: Tool[] }) {
       <div className="grid min-h-0 flex-1 grid-cols-[minmax(0,1fr)] grid-rows-[auto_minmax(0,1fr)] gap-2 md:grid-rows-1 md:grid-cols-[minmax(150px,200px)_minmax(220px,1fr)_minmax(260px,1.2fr)]">
         <label className="md:hidden">
           <span className="sr-only">Categoria</span>
-          <select className="h-10 w-full rounded-[var(--radius-control)] border border-[var(--border)] bg-[var(--surface)] px-2 text-[13px]" value={term ? '' : group} onChange={(e) => { setQ(''); setGroup(e.target.value); setSelectedName(null); }}>
+          <select className="h-10 w-full rounded-[var(--radius-control)] border border-[var(--border)] bg-[var(--surface)] px-2 text-[13px]" value={term ? '' : group} onChange={(e) => { setQ(''); setGroup(e.target.value); setSelectedName(null); setMobileDetail(false); }}>
             {term && <option value="">Resultados da busca ({list.length})</option>}
             {groups.map(([g, items]) => <option key={g} value={g}>{g} ({items.length})</option>)}
           </select>
@@ -45,7 +47,7 @@ export function ToolBrowser({ tools }: { tools: Tool[] }) {
               key={g}
               type="button"
               aria-current={!term && g === group ? 'true' : undefined}
-              onClick={() => { setQ(''); setGroup(g); setSelectedName(null); }}
+              onClick={() => { setQ(''); setGroup(g); setSelectedName(null); setMobileDetail(false); }}
               className={cn('flex shrink-0 items-center justify-between gap-2 rounded-md px-2.5 py-1.5 text-left text-[12.5px] max-md:border max-md:border-[var(--border)]', !term && g === group ? 'bg-[var(--surface-warm)] font-semibold text-[var(--title)]' : 'text-[var(--text)] hover:bg-[var(--surface-muted)]')}
             >
               <span className="truncate">{g}</span>
@@ -54,25 +56,28 @@ export function ToolBrowser({ tools }: { tools: Tool[] }) {
           ))}
         </nav>
 
-        <ul aria-label="Ferramentas" className="relative min-h-0 divide-y divide-[var(--border)] overflow-y-auto rounded-[var(--radius-control)] border border-[var(--border)] bg-[var(--surface)]">
+        <ul aria-label="Ferramentas" className={cn('relative min-h-0 divide-y divide-[var(--border)] overflow-y-auto rounded-[var(--radius-control)] border border-[var(--border)] bg-[var(--surface)]', mobileDetail && 'max-md:hidden')}>
           {list.length === 0 && <li className="p-4 text-[13px] text-[var(--muted)]">Nenhuma ferramenta encontrada com “{q}”.</li>}
           {list.map((t) => (
             <li key={t.name}>
               <button
                 type="button"
-                onClick={() => setSelectedName(t.name)}
+                onClick={() => { setSelectedName(t.name); setMobileDetail(true); }}
                 aria-current={selected?.name === t.name ? 'true' : undefined}
-                className={cn('flex h-10 w-full items-center gap-2 px-3 text-left', selected?.name === t.name ? 'bg-[var(--surface-warm)]' : 'hover:bg-[var(--surface-muted)]')}
+                className={cn('flex min-h-10 w-full items-center gap-2 px-3 py-1.5 text-left', selected?.name === t.name ? 'bg-[var(--surface-warm)]' : 'hover:bg-[var(--surface-muted)]')}
                 title={t.description}
               >
-                <span className="code-block min-w-0 flex-1 truncate text-[12.5px] text-[var(--title)]">{t.name}</span>
+                <span className="code-block min-w-0 flex-1 [overflow-wrap:anywhere] text-[12.5px] leading-tight text-[var(--title)]">{t.name}</span>
                 <RiskBadge risk={toolRisk(t.name, t.annotations?.readOnlyHint)} />
               </button>
             </li>
           ))}
         </ul>
 
-        <section aria-label="Detalhe da ferramenta" className="relative hidden min-h-0 overflow-y-auto rounded-[var(--radius-control)] border border-[var(--border)] bg-[var(--surface)] p-4 md:block">
+        <section aria-label="Detalhe da ferramenta" className={cn('relative min-h-0 overflow-y-auto rounded-[var(--radius-control)] border border-[var(--border)] bg-[var(--surface)] p-4 md:block', mobileDetail ? 'max-md:block' : 'max-md:hidden')}>
+          <button type="button" onClick={() => setMobileDetail(false)} className="mb-3 inline-flex items-center gap-1 rounded text-[12.5px] font-medium text-[var(--accent)] hover:underline md:hidden">
+            <ChevronLeft className="size-3.5" aria-hidden="true" /> Voltar à lista
+          </button>
           {selected ? (
             <div className="grid gap-3 text-[12.5px]">
               <div className="flex flex-wrap items-center gap-2">

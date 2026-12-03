@@ -386,6 +386,7 @@ export default function StoredValuesPage() {
                   </TableCell>
                   <TableCell className="max-w-[260px]">
                     <CodeCopyField
+                      truncate={false}
                       value={usageToken(v)}
                       ariaLabel={`Copiar referência ${usageToken(v)}`}
                     />

@@ -6,6 +6,7 @@ import { useSearchParams } from 'next/navigation';
 import { toast } from 'react-toastify';
 import { ErrorState } from '@/components/empty-state';
 import { PageHeader } from '@/components/page-header';
+import { MobileSectionTabs, useMobileSections } from '@/components/mobile-sections';
 import { SkillPicker } from '@/components/skill-picker';
 import { Button } from '@/components/ui/button';
 import { FormField } from '@/components/ui/form-field';
@@ -74,6 +75,7 @@ function Evidence({revision, reload}: { revision: SkillRevision; reload: () => P
 
 function RevisionView({pkg, revision, reload}: {pkg: PackageDetail; revision: SkillRevision; reload: () => Promise<void>}) {
   const [ids, setIds] = useState<string[]>(revision.selectedSkillIds);
+  const sections = useMobileSections(['skills', 'publicar'] as const);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [conflict, setConflict] = useState(false);
@@ -103,9 +105,12 @@ function RevisionView({pkg, revision, reload}: {pkg: PackageDetail; revision: Sk
     } finally { setBusy(false); }
   }
   // UX-01: seletor ocupa a altura; publicar, avisos, compatibilidade e origem ficam na coluna lateral.
-  return <div className="grid min-h-0 flex-1 grid-cols-[minmax(0,1fr)] gap-3 lg:grid-cols-[minmax(0,1fr)_minmax(280px,340px)]">
-    <SkillPicker items={revision.skills} selected={ids} onChange={setIds} legend="Skills para publicar" selectAllRevision />
-    <aside className="relative grid min-h-0 content-start gap-4 overflow-y-auto rounded-[var(--radius-control)] border border-[var(--border)] bg-[var(--surface)] p-4 text-[13px]">
+  // No celular, seletor e publicação ficam em abas: cada um usa a tela toda.
+  return <div className="flex min-h-0 flex-1 flex-col">
+    <MobileSectionTabs {...sections} labels={{ skills: `Skills (${ids.length}/${revision.skills.length})`, publicar: 'Publicação' }} />
+    <div className="grid min-h-0 flex-1 grid-cols-[minmax(0,1fr)] gap-3 lg:grid-cols-[minmax(0,1fr)_minmax(280px,340px)]">
+    <SkillPicker items={revision.skills} selected={ids} onChange={setIds} legend="Skills para publicar" selectAllRevision className={sections.hiddenUnless('skills')} />
+    <aside className={`relative grid min-h-0 content-start gap-4 overflow-y-auto ${sections.hiddenUnless('publicar')} rounded-[var(--radius-control)] border border-[var(--border)] bg-[var(--surface)] p-4 text-[13px]`}>
     <div className="grid gap-2">
       <p className="text-[14px] font-semibold text-[var(--title)]">{ids.length} de {revision.skills.length} skills selecionadas</p>
       <p className="text-[12.5px] text-[var(--muted)]">{revision.artifacts.some(a => a.requiresInstaller) ? 'Este pacote requer preparação com instalador no projeto.' : 'Pode ser usada sem instalador.'}</p>
@@ -139,6 +144,7 @@ function RevisionView({pkg, revision, reload}: {pkg: PackageDetail; revision: Sk
       </li>)}</ul>
     </details>
     </aside>
+    </div>
   </div>;
 }
 
