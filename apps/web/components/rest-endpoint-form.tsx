@@ -566,6 +566,9 @@ export function RestEndpointForm({
                     <p className="text-[12px] text-[var(--muted)]">
                       Desmarcado: somente status e metadados em chamadas com credenciais.
                     </p>
+                    <p className="text-[12px] text-[var(--muted)]">
+                      Para filtrar campos, use <code className="code-block">&quot;additionalProperties&quot;: false</code> no schema de saída: só as <code className="code-block">properties</code> declaradas chegam ao agente.
+                    </p>
                   </div>
                 )}
               </FormField>

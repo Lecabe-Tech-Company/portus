@@ -129,3 +129,20 @@ test('T12 error body omitted even without credentials; fixed error not arbitrary
   const safe=core.publicRestError(new Error(sentinel));assert.equal(safe.code,'UPSTREAM_ERROR');
   assert.ok(!JSON.stringify([r,safe]).includes(sentinel));
 });
+test('T13 test mode returns full raw body with credentials masked; agent body unchanged',async()=>{
+  const meta=await core.executeRestEndpoint(ep('/ok',{headers:credential()}),{},undefined,{includeRawBody:true});
+  assert.equal(meta.body,null);assert.equal(meta.redacted,true);
+  assert.deepEqual(meta.raw.body,{ok:true});assert.equal(meta.raw.status,200);assert.equal(meta.raw.truncated,false);
+  const err=await core.executeRestEndpoint(ep('/error'),{},undefined,{includeRawBody:true});
+  assert.equal(err.body,null);assert.equal(err.raw.status,503);assert.notEqual(err.raw.body,null);
+  const echo=await core.executeRestEndpoint(ep('/echo',{headers:credential(),responsePolicy:'redacted_body'}),{},undefined,{includeRawBody:true});
+  assert.equal(echo.body,null);assert.ok(!JSON.stringify(echo).includes(sentinel),'sentinel leaked in raw');
+  const plain=await core.executeRestEndpoint(ep('/ok'),{});
+  assert.equal(plain.raw,undefined);
+});
+test('T13 outputSchema additionalProperties:false prunes agent body',()=>{
+  const schema={type:'object',additionalProperties:false,properties:{id:{},items:{type:'array',items:{type:'object',additionalProperties:false,properties:{n:{}}}},meta:{type:'object'}}};
+  const out=core.projectToOutputSchema({id:1,secret:'x',items:[{n:1,cpf:'y'}],meta:{a:1,b:2}},schema);
+  assert.deepEqual(out,{id:1,items:[{n:1}],meta:{a:1,b:2}});
+  assert.deepEqual(core.projectToOutputSchema({a:1,b:2},{type:'object',properties:{a:{}}}),{a:1,b:2});
+});

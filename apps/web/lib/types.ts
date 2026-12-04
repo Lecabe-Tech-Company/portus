@@ -275,6 +275,15 @@ export interface RestEndpointTestResult {
   code?: string;
   outcomeUnknown?: boolean;
   trace?: EndpointExecutionTraceStep[];
+  /** Corpo integral da API (só em testes pela interface), com credenciais mascaradas. */
+  raw?: {
+    status: number;
+    contentType: string | null;
+    headers: Record<string, string>;
+    body: unknown;
+    truncated: boolean;
+    bytes: number;
+  };
 }
 
 export interface ConfigField {
