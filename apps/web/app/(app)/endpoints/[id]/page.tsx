@@ -304,7 +304,19 @@ export default function EndpointInspectAndTestPage({ params }: { params: Promise
                   </ol>
                 )}
                 {result.outcomeUnknown && <p className="text-[12.5px] text-[var(--warning)]">O tempo esgotou depois do envio: a chamada pode ter sido executada no destino.</p>}
-                <pre className="code-block whitespace-pre-wrap break-all text-[12px] text-[var(--title)]">{result.body === null || result.body === undefined ? '(sem corpo)' : typeof result.body === 'string' ? result.body : JSON.stringify(result.body, null, 2)}</pre>
+                <div className="grid gap-3 xl:grid-cols-2">
+                  <BodyPane
+                    title="Corpo completo (API)"
+                    hint={result.raw ? `${formatBytes(result.raw.bytes)}${result.raw.truncated ? ' · truncado' : ''} · credenciais mascaradas` : undefined}
+                    body={result.raw ? result.raw.body : result.body}
+                  />
+                  <BodyPane
+                    title="Enviado ao agente"
+                    hint={result.redacted ? agentRedactionReason(result, ep.responsePolicy) : 'após sanitização do endpoint'}
+                    body={result.body}
+                    warn={Boolean(result.redacted)}
+                  />
+                </div>
               </div>
             )}
           </div>
@@ -312,6 +324,31 @@ export default function EndpointInspectAndTestPage({ params }: { params: Promise
       </div>
     </div>
   );
+}
+
+function BodyPane({ title, hint, body, warn }: { title: string; hint?: string; body: unknown; warn?: boolean }) {
+  const text = body === null || body === undefined || body === '' ? '' : typeof body === 'string' ? body : JSON.stringify(body, null, 2);
+  return (
+    <div className="flex min-w-0 flex-col rounded-[var(--radius-control)] border border-[var(--border)]">
+      <div className="flex flex-wrap items-center gap-2 border-b border-[var(--border)] px-2.5 py-1.5 text-[12px]">
+        <span className="font-semibold text-[var(--title)]">{title}</span>
+        {hint && <span className={cn('min-w-0', warn ? 'text-[var(--warning)]' : 'text-[var(--muted)]')}>{hint}</span>}
+        {text && <span className="ml-auto"><CopyButton value={text} label="Copiar" className="[&>span]:sr-only" /></span>}
+      </div>
+      <pre className="code-block max-h-[60vh] overflow-auto whitespace-pre-wrap break-all p-2.5 text-[12px] text-[var(--title)]">{text || '(sem corpo)'}</pre>
+    </div>
+  );
+}
+
+function agentRedactionReason(r: RestEndpointTestResult, policy?: string): string {
+  if (r.truncated) return 'omitido: resposta acima do limite';
+  if (!r.ok) return 'omitido: status sem sucesso';
+  if (policy !== 'redacted_body') return 'omitido: política "só metadados" (ative "Corpo sanitizado" em Editar)';
+  return 'omitido: a resposta contém uma credencial';
+}
+
+function formatBytes(n: number): string {
+  return n < 1024 ? `${n} B` : n < 1024 * 1024 ? `${(n / 1024).toFixed(1)} KB` : `${(n / 1024 / 1024).toFixed(2)} MB`;
 }
 
 type EditableParam = UrlParamMapping & { detected?: boolean };

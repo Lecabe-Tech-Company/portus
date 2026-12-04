@@ -414,7 +414,7 @@ export class RestEndpointsService {
     const ep = await this.owned(user, id);
     const traceId = randomUUID();
     try {
-      const result = await executeRestEndpoint(ep, input);
+      const result = await executeRestEndpoint(ep, input, undefined, { includeRawBody: true });
       if (result.code) this.logger.warn(JSON.stringify({ traceId, code: result.code }));
       return { ...result, traceId };
     } catch (err) {

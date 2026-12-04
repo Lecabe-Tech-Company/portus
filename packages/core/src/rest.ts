@@ -206,6 +206,19 @@ export interface RestCallResult {
   truncated?: boolean;
   outcomeUnknown?: boolean;
   trace?: EndpointExecutionTraceStep[];
+  /**
+   * Somente em execuções de teste pelo dono (options.includeRawBody): corpo integral devolvido pela API,
+   * independente de status/política, com os valores de credenciais conhecidos mascarados.
+   * Nunca é preenchido no caminho do agente (MCP).
+   */
+  raw?: {
+    status: number;
+    contentType: string | null;
+    headers: Record<string, string>;
+    body: unknown;
+    truncated: boolean;
+    bytes: number;
+  };
 }
 
 export class RestValidationError extends Error {
@@ -663,10 +676,67 @@ export function validateJsonSchema(schema: unknown, data: unknown, path = '$', d
   return errors.slice(0, 10);
 }
 
+// ------------------------------------------------------------------ Sanitização da resposta
+
+/**
+ * Sanitização configurável pelo outputSchema: em todo objeto cujo schema declara
+ * `additionalProperties: false`, só as chaves listadas em `properties` chegam ao agente.
+ * Arrays seguem `items`. Sem essa marca o corpo passa inalterado (compatível com endpoints existentes).
+ */
+export function projectToOutputSchema(data: unknown, schema: unknown, depth = 0): unknown {
+  if (depth > 32 || !isPlainObject(schema)) return data;
+  const s = schema as { items?: unknown; properties?: unknown; additionalProperties?: unknown };
+  if (Array.isArray(data)) {
+    return s.items !== undefined && isPlainObject(s.items)
+      ? data.map((item) => projectToOutputSchema(item, s.items, depth + 1))
+      : data;
+  }
+  if (!isPlainObject(data)) return data;
+  const props = isPlainObject(s.properties) ? (s.properties as Record<string, unknown>) : {};
+  const strict = s.additionalProperties === false;
+  const out: Record<string, unknown> = {};
+  for (const [key, value] of Object.entries(data)) {
+    if (Object.hasOwn(props, key)) out[key] = projectToOutputSchema(value, props[key], depth + 1);
+    else if (!strict) out[key] = value;
+  }
+  return out;
+}
+
+const RAW_HEADER_ALLOW = /^(content-type|content-length|content-language|date|etag|last-modified|cache-control|location|retry-after|x-request-id|x-correlation-id|x-ratelimit-[a-z-]+|ratelimit-[a-z-]+)$/i;
+
+export function maskSensitive(value: string, variants: string[]): string {
+  let out = value;
+  for (const v of [...variants].sort((a, b) => b.length - a.length)) {
+    if (v.length >= 4) out = out.split(v).join('[CREDENCIAL]');
+  }
+  return out;
+}
+
+function buildRawResponse(res: Response, text: string, truncated: boolean, variants: string[]): NonNullable<RestCallResult['raw']> {
+  const masked = maskSensitive(text, variants);
+  const contentType = res.headers.get('content-type');
+  let body: unknown = masked;
+  if (!truncated && masked.length > 0 && ((contentType && /json/i.test(contentType)) || /^\s*[\[{]/.test(masked))) {
+    try { body = JSON.parse(masked); } catch { body = masked; }
+  }
+  const headers: Record<string, string> = {};
+  res.headers.forEach((value, name) => {
+    if (RAW_HEADER_ALLOW.test(name)) headers[name] = maskSensitive(value, variants);
+  });
+  return {
+    status: res.status,
+    contentType: contentType ? maskSensitive(contentType, variants) : null,
+    headers,
+    body,
+    truncated,
+    bytes: Buffer.byteLength(text),
+  };
+}
+
 // ------------------------------------------------------------------ Execução HTTP
 
-async function readBoundedText(res: Response, signal: AbortSignal): Promise<{ text: string; truncated: boolean }> {
-  if (!res.body) return { text: '', truncated: false };
+async function readBoundedText(res: Response, signal: AbortSignal): Promise<{ text: string; truncated: boolean; partial: string }> {
+  if (!res.body) return { text: '', truncated: false, partial: '' };
   const reader = res.body.getReader();
   const chunks: Uint8Array[] = [];
   let total = 0;
@@ -678,13 +748,15 @@ async function readBoundedText(res: Response, signal: AbortSignal): Promise<{ te
       if (!value) continue;
       if (total + value.byteLength > MAX_RESPONSE_BYTES) {
         void reader.cancel().catch(() => undefined);
-        return { text: '', truncated: true };
+        // `partial` só é exposto no modo de teste (corpo bruto); o caminho normal continua descartando tudo.
+        return { text: '', truncated: true, partial: Buffer.concat(chunks).toString('utf8') };
       }
       chunks.push(value);
       total += value.byteLength;
     }
     signal.throwIfAborted();
-    return { text: Buffer.concat(chunks).toString('utf8'), truncated: false };
+    const text = Buffer.concat(chunks).toString('utf8');
+    return { text, truncated: false, partial: text };
   } catch (error) {
     void reader.cancel().catch(() => undefined);
     throw error;
@@ -745,7 +817,7 @@ export async function executeRestEndpoint(
   endpoint: RestEndpoint,
   input: RestCallInput,
   parentSignal?: AbortSignal,
-  options?: { depth?: number; onRawJson?: (parsed: unknown) => void },
+  options?: { depth?: number; onRawJson?: (parsed: unknown) => void; includeRawBody?: boolean },
 ): Promise<RestCallResult> {
   const depth = options?.depth ?? 0;
   const started = performance.now();
@@ -1056,7 +1128,7 @@ export async function executeRestEndpoint(
     }
 
     if (!res) throw new RestExecutionError('UPSTREAM_ERROR', 'Falha na comunicação com a API de destino.');
-    const { text, truncated } = await readBoundedText(res, signal);
+    const { text, truncated, partial } = await readBoundedText(res, signal);
     check();
     if (options?.onRawJson && res.ok && !truncated && text.length > 0) {
       try {
@@ -1079,6 +1151,12 @@ export async function executeRestEndpoint(
         } catch { if (sensitive) redacted = true; else parsedBody = text; }
       }
     }
+    if (!redacted && parsedBody !== null && typeof parsedBody === 'object') {
+      parsedBody = projectToOutputSchema(parsedBody, endpoint.outputSchema);
+    }
+    const raw = options?.includeRawBody && depth === 0
+      ? buildRawResponse(res, truncated ? partial : text, truncated, variants)
+      : undefined;
     const safeUrl = protectedUrl || sensitive || !res.ok || truncated ? currentUrl.origin : currentUrl.toString();
     const contentType = sensitive || !res.ok || truncated || !rawContentType || rawContentType.length > 128
       ? null : rawContentType;
@@ -1108,6 +1186,7 @@ export async function executeRestEndpoint(
       ...(truncated ? { truncated: true, code: 'REST_RESPONSE_LIMIT', outcomeUnknown: mutationDispatched }
         : !res.ok ? { code: 'UPSTREAM_HTTP_ERROR' } : {}),
       ...(depth === 0 ? { trace } : {}),
+      ...(raw ? { raw } : {}),
     };
   } catch (error) {
     if (timer.aborted || performance.now() - started >= timeoutMs || (error instanceof RestExecutionError && error.code === 'REST_TIMEOUT')
