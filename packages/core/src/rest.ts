@@ -7,7 +7,7 @@ import { decryptJson, encryptJson } from './crypto';
 import { prisma, type HttpMethod, type RestEndpoint } from './db';
 import { assertPublicUrl, parsePublicUrl, NetworkPolicyError } from './net';
 import { pinnedHttpRequest, assertRedirectOrigin, isSensitiveHeader } from './pinned-http';
-import { valueRefSchema, headerTemplate, hasReferenceSyntax, publicMappings, assertProtectedInputs, prepareRestReferences, RestReferenceError, type HeaderPart } from './rest-references';
+import { valueRefSchema, hiddenValuePartsSchema, headerTemplate, hasReferenceSyntax, publicMappings, assertProtectedInputs, prepareRestReferences, RestReferenceError, type HeaderPart } from './rest-references';
 import { extractJsonPath, resolveServiceAuthHeader, RestServiceAuthError, type ResolvedServiceAuth } from './rest-service-auth';
 import type { InstallationConfig } from './templates';
 import type { CachedTool, LoadedInstallation } from './upstream';
@@ -46,10 +46,17 @@ export const urlParamMappingSchema = z.object({
   defaultValue: z.string().max(1000).optional().default(''),
   variableName: z.string().regex(/^[A-Z][A-Z0-9_]{0,63}$/).optional(),
   variableRef: valueRefSchema.optional(),
+  /**
+   * Query padrão oculta (apenas `in: 'query'`): sempre enviada com o valor configurado pelo dono do endpoint.
+   * O agente não a vê na descoberta e não consegue informá-la nem sobrescrevê-la. O valor pode ser literal
+   * (`defaultValue`) ou um template com Variables do Plugway (`{{variables.NOME}}`), compilado em `valueParts`.
+   */
+  hidden: z.boolean().optional(),
+  valueParts: hiddenValuePartsSchema.optional(),
 });
 export type UrlParamMapping = z.infer<typeof urlParamMappingSchema>;
 export const urlParamsSchema = z.array(urlParamMappingSchema).max(50);
-export const adminUrlParamsSchema = z.array(urlParamMappingSchema.omit({variableRef:true}).strict()).max(50);
+export const adminUrlParamsSchema = z.array(urlParamMappingSchema.omit({variableRef:true,valueParts:true}).strict()).max(50);
 
 /**
  * Deduplica parâmetros de query repetidos (ex.: `id[]=1&id[]=2`), marcando-os como `multiple: true`
@@ -62,6 +69,10 @@ export function normalizeUrlParams(rawParams: UrlParamMapping[]): UrlParamMappin
   for (const raw of rawParams) {
     const name = raw.name.trim();
     if (!name) continue;
+    if (raw.hidden) {
+      result.push({ ...raw, name, in: 'query', sourceKey: '', type: 'string', multiple: false, required: false });
+      continue;
+    }
     const key = `${raw.in}:${name}`;
     const existing = byKey.get(key);
     const endsWithBrackets = raw.in === 'query' && name.endsWith('[]');
@@ -88,11 +99,12 @@ export function normalizeUrlParams(rawParams: UrlParamMapping[]): UrlParamMappin
   // Sugere sourceKey limpo sem `[]` para parâmetros query múltiplos (ex.: `id[]` -> `id`) na camada MCP
   const usedKeys = new Set<string>();
   for (const p of result) {
+    if (p.hidden) continue;
     usedKeys.add(p.name.toLowerCase());
     if (p.sourceKey?.trim()) usedKeys.add(p.sourceKey.trim().toLowerCase());
   }
   for (const p of result) {
-    if (p.in === 'query' && p.multiple && !p.sourceKey?.trim() && p.name.endsWith('[]')) {
+    if (!p.hidden && p.in === 'query' && p.multiple && !p.sourceKey?.trim() && p.name.endsWith('[]')) {
       const clean = p.name.slice(0, -2);
       if (clean && /^[A-Za-z0-9_.\-]+$/.test(clean) && !usedKeys.has(clean.toLowerCase())) {
         p.sourceKey = clean;
@@ -102,6 +114,41 @@ export function normalizeUrlParams(rawParams: UrlParamMapping[]): UrlParamMappin
   }
 
   return result;
+}
+
+/** Chaves (minúsculas) que um parâmetro de query oculto reserva: o nome e a variante com `[]`. */
+function hiddenQueryKeys(name: string): string[] {
+  const lower = name.trim().toLowerCase();
+  const base = lower.endsWith('[]') ? lower.slice(0, -2) : lower;
+  return [base, `${base}[]`];
+}
+
+/**
+ * Valida as queries padrão ocultas de um endpoint. Retorna a mensagem de erro, ou `null` se estiver tudo certo.
+ * Uma query oculta não pode repetir outra nem colidir com um parâmetro que o agente informa.
+ */
+export function hiddenQueryParamsError(params: UrlParamMapping[]): string | null {
+  const hidden = params.filter((p) => p.hidden);
+  if (!hidden.length) return null;
+  const agentKeys = new Set<string>();
+  for (const p of params) {
+    if (p.hidden) continue;
+    for (const k of [p.name, p.sourceKey]) if (k?.trim()) agentKeys.add(k.trim().toLowerCase());
+  }
+  const seen = new Set<string>();
+  for (const p of hidden) {
+    if (p.in !== 'query') return `Query padrão "${p.name}" deve ser de query string.`;
+    if (p.variableName !== undefined || p.variableRef !== undefined) {
+      return `Query padrão "${p.name}": use {{variables.NOME}} no valor em vez de Variable protegida.`;
+    }
+    const keys = hiddenQueryKeys(p.name);
+    if (keys.some((k) => seen.has(k))) return `Query padrão "${p.name}" duplicada.`;
+    if (keys.some((k) => agentKeys.has(k))) {
+      return `Query padrão "${p.name}" conflita com um parâmetro informado pelo agente.`;
+    }
+    keys.forEach((k) => seen.add(k));
+  }
+  return null;
 }
 
 export const restHeaderInputSchema = z.object({
@@ -387,8 +434,10 @@ export async function buildEndpointUrl(
 
   const pathMappings = new Map<string, UrlParamMapping>();
   const queryMappings: UrlParamMapping[] = [];
+  const hiddenMappings: UrlParamMapping[] = [];
   for (const m of mappings) {
-    if (m.in === 'path') pathMappings.set(m.name, m);
+    if (m.hidden) hiddenMappings.push(m);
+    else if (m.in === 'path') pathMappings.set(m.name, m);
     else queryMappings.push(m);
   }
 
@@ -500,6 +549,16 @@ export async function buildEndpointUrl(
     } else if (!url.searchParams.has(k)) {
       url.searchParams.set(k, String(v));
     }
+  }
+
+  // 4. Queries padrão ocultas: o valor configurado sempre vence. Qualquer chave equivalente enviada
+  // pelo agente (mesmo nome em qualquer caixa, com ou sem `[]`) é descartada em silêncio.
+  if (hiddenMappings.length) {
+    const reserved = new Set(hiddenMappings.flatMap((m) => hiddenQueryKeys(m.name)));
+    for (const k of [...new Set(url.searchParams.keys())]) {
+      if (reserved.has(k.toLowerCase())) url.searchParams.delete(k);
+    }
+    for (const m of hiddenMappings) url.searchParams.append(m.name, m.defaultValue ?? '');
   }
 
   if (Buffer.byteLength(url.toString()) > 8192 || [...url.searchParams].length + extractPathPlaceholders(baseUrl).length > 50) inputLimit();
@@ -990,6 +1049,8 @@ export async function executeRestEndpoint(
 
     const prepared = await prepareRestReferences(endpoint, storedHeaders, mappings, signal);
     const protectedUrl = mappings.some(m=>m.variableRef);
+    // Com query padrão oculta, a URL final não volta para o agente (só a origem).
+    const maskUrl = protectedUrl || mappings.some(m=>m.hidden);
     const initialUrl = await buildEndpointUrl(endpoint.url, prepared.mappings, effectiveInput, signal);
     const resolved = await prepared.resolveHeaders(initialUrl);
     const defaultHeaders = [...resolved.headers];
@@ -1157,7 +1218,7 @@ export async function executeRestEndpoint(
     const raw = options?.includeRawBody && depth === 0
       ? buildRawResponse(res, truncated ? partial : text, truncated, variants)
       : undefined;
-    const safeUrl = protectedUrl || sensitive || !res.ok || truncated ? currentUrl.origin : currentUrl.toString();
+    const safeUrl = maskUrl || sensitive || !res.ok || truncated ? currentUrl.origin : currentUrl.toString();
     const contentType = sensitive || !res.ok || truncated || !rawContentType || rawContentType.length > 128
       ? null : rawContentType;
     check();
@@ -1281,8 +1342,9 @@ export async function builtinToolsFor(
         `Endpoints REST disponíveis (${endpoints.length}):`,
         ...endpoints.slice(0, 60).map((e) => {
           const params = parseUrlParams(e.urlParams);
-          const pInfo = params.length
-            ? ` [urlParams: ${params
+          const visible = params.filter((p) => !p.hidden);
+          const pInfo = visible.length
+            ? ` [urlParams: ${visible
                 .map((p) => {
                   const key = p.variableRef ? `${p.name} (protegido)` : p.sourceKey || p.name;
                   const multi = p.in === 'query' && p.multiple ? '[]' : '';

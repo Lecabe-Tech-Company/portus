@@ -25,6 +25,8 @@ export interface UrlParamMapping {
   defaultValue: string;
   multiple?: boolean;
   variableName?: string;
+  /** Query padrão oculta: o agente não vê nem altera. `defaultValue` aceita {{variables.NOME}}. */
+  hidden?: boolean;
 }
 
 export interface StoredValueMetadata {

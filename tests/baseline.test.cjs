@@ -455,6 +455,42 @@ test('E3 variable path/query/header via actual loopback, protected aliases and W
   assert.equal((await api('DELETE','/'+ep.id)).status,204);
   assert.equal((await valueApi('DELETE','/'+variable.id,{revision:2})).status,204);
 });
+test('Hidden default query: literal and variable values, invisible to the agent and never overridable',async()=>{
+  const variable=await makeVariable('HIDDEN_TENANT','tenant-fixture');
+  const ep=await createRest('hidden-query',{url:fixture.origin+'/hidden?static=1',urlParams:[
+    {name:'page',in:'query',sourceKey:'',type:'integer',description:'Página',required:false,defaultValue:''},
+    {name:'format',in:'query',hidden:true,defaultValue:'json'},
+    {name:'tenant',in:'query',hidden:true,defaultValue:'t-{{variables.HIDDEN_TENANT}}'},
+  ]});
+  const admin=ep.urlParams.filter(p=>p.hidden);
+  assert.deepEqual(admin.map(p=>[p.name,p.defaultValue]),[['format','json'],['tenant','t-{{variables.HIDDEN_TENANT}}']]);
+  assert.ok(!JSON.stringify(ep.urlParams).includes(variable.id));
+  const used=await valueApi('GET','/'+variable.id+'/where-used');assert.deepEqual((await used.json()).map(e=>e.id),[ep.id]);
+  const discovered=body(await call(hub,'plugway-rest','get_api_endpoint',{slug:ep.slug}));
+  const text=JSON.stringify(discovered);
+  for(const secret of ['format','json','tenant','HIDDEN_TENANT','tenant-fixture'])assert.ok(!text.includes(secret),secret);
+  assert.deepEqual(discovered.urlParams.map(p=>p.name),['page']);
+  const result=await call(hub,'plugway-rest','call_api_endpoint',{slug:ep.slug,query:{page:2,FORMAT:'xml','tenant[]':['evil'],extra:'ok'},params:{tenant:'evil2',format:'csv'}});
+  assert.equal(result.isError,undefined);
+  const hit=fixture.hits.at(-1);
+  assert.equal(hit.pathname,'/hidden');
+  assert.deepEqual(hit.query.filter(([k])=>k!=='static'&&k!=='page'&&k!=='extra'),[['format','json'],['tenant','t-tenant-fixture']]);
+  assert.deepEqual(hit.query.find(([k])=>k==='page'),['page','2']);
+  assert.ok(!JSON.stringify(result).includes('tenant-fixture'));assert.ok(!JSON.stringify(result).includes('format=json'));
+  for(const urlParams of [
+    [{name:'format',in:'query',hidden:true,defaultValue:'a'},{name:'FORMAT',in:'query',hidden:true,defaultValue:'b'}],
+    [{name:'format',in:'query',hidden:true,defaultValue:'a'},{name:'f',in:'query',sourceKey:'format'}],
+    [{name:'format',in:'query',hidden:true,defaultValue:'{{secrets.ANY}}'}],
+    [{name:'format',in:'query',hidden:true,defaultValue:'{{variables.DOES_NOT_EXIST}}'}],
+  ]){
+    const r=await api('PATCH','/'+ep.id,{urlParams});assert.equal(r.status,400,JSON.stringify(urlParams));
+  }
+  const kept=await api('PATCH','/'+ep.id,{description:'still hidden'});assert.equal(kept.status,200);
+  await call(hub,'plugway-rest','call_api_endpoint',{slug:ep.slug});
+  assert.deepEqual(fixture.hits.at(-1).query.find(([k])=>k==='tenant'),['tenant','t-tenant-fixture']);
+  assert.equal((await api('DELETE','/'+ep.id)).status,204);
+  assert.equal((await valueApi('DELETE','/'+variable.id,{revision:1})).status,204);
+});
 test('E3 invalid reference compilation is atomic and denies cross tenant/type/AST injection',async()=>{
   const foreign=await makeVariable('FOREIGN_ONLY','not-shared',outsiderCookie);
   const own=await makeVariable('OWN_REF','original');

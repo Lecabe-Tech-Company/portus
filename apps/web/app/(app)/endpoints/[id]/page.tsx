@@ -231,6 +231,9 @@ export default function EndpointInspectAndTestPage({ params }: { params: Promise
                 {ep.urlParams.some((p) => p.variableName) && (
                   <p className="mt-3 text-[12px] text-[var(--muted)]"><Lock className="mr-1 inline size-3" />Parâmetros protegidos vêm das Variáveis e não aparecem aqui.</p>
                 )}
+                {ep.urlParams.some((p) => p.hidden) && (
+                  <p className="mt-3 text-[12px] text-[var(--muted)]"><Lock className="mr-1 inline size-3" />Queries padrão ocultas ({ep.urlParams.filter((p) => p.hidden).map((p) => p.name).join(', ')}) são enviadas automaticamente.</p>
+                )}
                 {pathCount > 0 && <p className="mt-3 text-[12px] text-[var(--muted)]">Os valores de caminho substituem os marcadores destacados na URL.</p>}
               </TabsContent>
               <TabsContent value="headers" className="mt-0">
@@ -355,7 +358,7 @@ type EditableParam = UrlParamMapping & { detected?: boolean };
 
 /** Parâmetros editáveis: os mapeados (sem variável protegida) mais os marcadores {x} da URL que faltarem. */
 function paramsFor(ep: RestEndpointDetail): EditableParam[] {
-  const mapped: EditableParam[] = ep.urlParams.filter((p) => !p.variableName);
+  const mapped: EditableParam[] = ep.urlParams.filter((p) => !p.variableName && !p.hidden);
   const known = new Set(ep.urlParams.map((p) => p.name));
   const path = ep.url.split('?')[0];
   for (const m of path.matchAll(/\{([A-Za-z0-9_.-]+)\}/g)) {

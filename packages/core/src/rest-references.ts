@@ -10,6 +10,12 @@ export const valueRefSchema = z.object({ id: z.string().uuid(), name: z.string()
 export type ValueRef = z.infer<typeof valueRefSchema>;
 export type HeaderPart = { literal: string } | { ref: ValueRef };
 export const headerPartsSchema = z.array(z.union([z.object({literal:z.string()}).strict(),z.object({ref:valueRefSchema}).strict()])).min(1).max(31);
+/** Partes do valor de uma query padrão oculta: literais livres e Variables (nunca Secrets, que não vão para URL). */
+export type HiddenValuePart = { literal: string } | { ref: ValueRef };
+export const hiddenValuePartsSchema = z.array(z.union([
+  z.object({ literal: z.string().max(1000) }).strict(),
+  z.object({ ref: valueRefSchema }).strict(),
+])).min(1).max(31);
 const TOKEN = /\{\{ *(secrets|variables)\.([A-Z][A-Z0-9_]{0,63}) *\}\}/g;
 export function hasReferenceSyntax(value: string): boolean { return value.includes('{{') || value.includes('}}'); }
 const keyAlias = (key:string) => key.toLowerCase().split(/[.\[]/,1)[0];
@@ -39,6 +45,28 @@ function parseTemplate(template: string): Array<{literal:string}|{name:string;ki
   if(!count||!SAFE_LITERAL.test(tail)) invalid();
   if(tail)parts.push({literal:tail});
   return parts;
+}
+/** Converte o valor digitado de uma query oculta (`abc-{{variables.NOME}}`) em partes; só Variables. */
+function parseHiddenValue(template: string): Array<{literal:string}|{name:string}> {
+  if (template.length>1000) invalid();
+  const parts: Array<{literal:string}|{name:string}>=[];
+  let last=0, count=0;
+  for(const m of template.matchAll(TOKEN)){
+    if(m[1]!=='variables') invalid();
+    const literal=template.slice(last,m.index);
+    if(hasReferenceSyntax(literal)) invalid();
+    if(literal) parts.push({literal});
+    parts.push({name:m[2]});
+    last=m.index!+m[0].length;
+    if(++count>15) invalid();
+  }
+  const tail=template.slice(last);
+  if(!count||hasReferenceSyntax(tail)) invalid();
+  if(tail) parts.push({literal:tail});
+  return parts;
+}
+export function hiddenValueTemplate(parts: HiddenValuePart[]): string {
+  return parts.map(p=>'literal' in p?p.literal:'{{variables.'+p.ref.name+'}}').join('');
 }
 type Tx = Prisma.TransactionClient;
 type HeaderInput = RestHeaderSecret & { template?: string };
@@ -83,6 +111,20 @@ export async function compileRestReferences(
   const out:UrlParamMapping[]=[];
   const reserved=new Set<string>();
   for(const m of mappings){
+    if(m.hidden){
+      if(m.in!=='query'||m.variableName!==undefined||m.variableRef!==undefined)invalid();
+      const {valueParts:stored,...rest}=m;
+      const valueParts:HiddenValuePart[]=[];
+      if(stored!==undefined){
+        // Já compilado (ex.: PATCH sem urlParams): revalida cada Variable pelo ID.
+        const result=hiddenValuePartsSchema.safeParse(stored);
+        if(!result.success||m.defaultValue)invalid();
+        for(const p of result.data)valueParts.push('literal'in p?p:{ref:await find(p.ref.name,'variable',p.ref.id)});
+      }else if(!hasReferenceSyntax(m.defaultValue)){out.push({...rest,hidden:true});continue;}
+      else for(const p of parseHiddenValue(m.defaultValue))valueParts.push('literal'in p?p:{ref:await find(p.name,'variable')});
+      out.push({...rest,hidden:true,defaultValue:'',valueParts});
+      continue;
+    }
     const name=m.variableName??m.variableRef?.name;
     if(name!==undefined){
       if(!NAME.test(name)||m.defaultValue!==''||m.variableRef?.kind==='secret'||!(/^[A-Za-z0-9_-]+$/).test(m.name)||!(/^[A-Za-z0-9_-]+$/).test(m.sourceKey||m.name))invalid();
@@ -101,7 +143,7 @@ export async function compileRestReferences(
       out.push(m);
     }
   }
-  for(const m of out)if(!m.variableRef&&[m.name,m.sourceKey].some(k=>k&&reserved.has(keyAlias(k))))invalid();
+  for(const m of out)if(!m.variableRef&&!m.hidden&&[m.name,m.sourceKey].some(k=>k&&reserved.has(keyAlias(k))))invalid();
   for(const k of base.searchParams.keys())if(reserved.has(keyAlias(k))&&!out.some(m=>m.variableRef&&m.in==='query'&&m.name===k))invalid();
   return {headers:compiled,mappings:out,ids:[...ids]};
 }
@@ -110,10 +152,15 @@ export async function replaceRestReferences(tx:Tx,userId:string,endpointId:strin
   if(ids.length)await tx.restEndpointStoredValueRef.createMany({data:ids.map(storedValueId=>({userId,endpointId,storedValueId}))});
 }
 export function adminMappings(mappings:UrlParamMapping[]){
-  return mappings.map(({variableRef,variableName:_,...m})=>({...m,...(variableRef?{variableName:variableRef.name}:{})}));
+  return mappings.map(({variableRef,variableName:_,valueParts,...m})=>({
+    ...m,
+    ...(variableRef?{variableName:variableRef.name}:{}),
+    ...(m.hidden&&valueParts?{defaultValue:hiddenValueTemplate(valueParts)}:{}),
+  }));
 }
+/** Visão do agente: queries padrão ocultas não aparecem; Variables protegidas aparecem só pelo nome. */
 export function publicMappings(mappings:UrlParamMapping[]){
-  return mappings.map(({variableRef,variableName:_,...m})=>variableRef?{name:m.name,in:m.in,type:m.type,protected:true,required:false}:m);
+  return mappings.filter(m=>!m.hidden).map(({variableRef,variableName:_,...m})=>variableRef?{name:m.name,in:m.in,type:m.type,protected:true,required:false}:m);
 }
 export function assertProtectedInputs(mappings:UrlParamMapping[],input:RestCallInput){
   const keys=new Set(mappings.filter(m=>m.variableRef).flatMap(m=>[m.name,m.sourceKey||m.name]).map(k=>k.toLowerCase()));
@@ -132,6 +179,13 @@ function refsOf(headers:RestHeaderSecret[],mappings:UrlParamMapping[]):ValueRef[
   }
   for(const m of mappings){
     if(m.variableName!==undefined)invalid();
+    if(m.hidden&&m.valueParts===undefined&&hasReferenceSyntax(m.defaultValue))invalid();
+    if(m.valueParts!==undefined){
+      const result=hiddenValuePartsSchema.safeParse(m.valueParts);
+      if(!m.hidden||m.variableRef||!result.success)invalid();
+      for(const p of result.data)if('ref'in p){if(p.ref.kind!=='variable')invalid();refs.push(p.ref);}
+      continue;
+    }
     if(m.variableRef){if(m.variableRef.kind!=='variable')invalid();refs.push(m.variableRef);}
   }
   return refs;
@@ -153,6 +207,12 @@ export async function prepareRestReferences(endpoint:RestEndpoint,headers:RestHe
   };
   const resolved:UrlParamMapping[]=[];
   for(const m of mappings){
+    if(m.hidden&&m.valueParts){
+      let value='';
+      for(const p of m.valueParts)value+='literal'in p?p.literal:await getVariable(p.ref);
+      resolved.push({...m,defaultValue:value});
+      continue;
+    }
     if(!m.variableRef){resolved.push(m);continue;}
     const value=await getVariable(m.variableRef);
     if(m.in==='path'&&(!value||value==='.'||value==='..'))invalid();

@@ -31,6 +31,7 @@ import {
   stopStdio,
   toPlugwaySlug,
   urlParamsSchema,
+  hiddenQueryParamsError,
   validateConfigValues,
   validatePackageRef,
   type CachedTool,
@@ -1410,6 +1411,13 @@ export async function callAdminTool(
             )
           : undefined;
         const normalizedParams = input.urlParams ? normalizeUrlParams(input.urlParams) : undefined;
+        if (normalizedParams) {
+          const hiddenError = hiddenQueryParamsError(normalizedParams);
+          if (hiddenError) return fail(hiddenError);
+          if (normalizedParams.some((p) => p.valueParts !== undefined || p.variableRef !== undefined || (p.hidden && /\{\{|\}\}/.test(p.defaultValue)))) {
+            return fail('Queries padrão ocultas com {{variables.NOME}} e Variables protegidas são configuradas pelo painel do Plugway.');
+          }
+        }
 
         if (existing) {
           const updated = await prisma.restEndpoint.update({
