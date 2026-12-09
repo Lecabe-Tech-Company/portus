@@ -32,9 +32,11 @@ Tanto `Bearer {{ variables.TESTE }}` quanto `Bearer {{variables.TESTE}}` são ac
 
 ## Query padrão oculta
 
-Em **Endpoints REST → Query padrão (oculta do agente)**, cadastre pares nome/valor que vão em toda chamada. O valor pode ser literal (`json`) ou usar Variables do Plugway, sozinhas ou misturadas com texto (`t-{{variables.EMPRESA_ID}}`); o seletor "Inserir Variable…" insere o token. Secrets não são aceitos, porque não vão para a URL.
+Em **Endpoints REST → Query padrão (oculta do agente)**, cadastre pares nome/valor que vão em toda chamada. O valor pode ser literal (`json`) ou usar Secrets e Variables do Plugway, sozinhos ou misturados com texto (`t-{{variables.EMPRESA_ID}}`, `{{secrets.API_KEY}}`); o seletor "Inserir referência…" insere o token.
+
+Secret em query oculta segue as mesmas regras do header: só em endpoint HTTPS cuja origem está autorizada no Secret, conferida ao salvar e a cada chamada. Com Secret na URL, redirecionamento é negado, a URL de retorno volta só com a origem e o valor é mascarado no corpo de resposta. O upstream recebe o Secret na query string, então use esta opção só para APIs que exigem a chave na URL (ex.: `?api_key=`); quando a API aceita header, prefira o header.
 
 - O agente não vê essas queries: `get_api_endpoint`, a lista de endpoints e a URL de retorno (que volta só com a origem) as omitem.
 - O agente não consegue mudá-las: chaves equivalentes enviadas em `query`/`params` (qualquer caixa, com ou sem `[]`) são descartadas em silêncio e o valor configurado é usado.
 - O nome não pode repetir outra query oculta nem coincidir com o nome ou alias de um parâmetro que o agente informa.
-- Variables são compiladas por ID e entram no Where Used, como nos headers. Pelo MCP de administração só dá para cadastrar queries ocultas literais; as que usam Variables são configuradas pelo painel.
+- Secrets e Variables são compilados por ID e entram no Where Used, como nos headers. Pelo MCP de administração só dá para cadastrar queries ocultas literais; as que usam referências são configuradas pelo painel.
