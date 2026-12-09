@@ -29,3 +29,12 @@ Limitações: CI é a evidência automatizada; não há navegador ou deploy veri
 ### Ajuste #18 — referência digitada no valor
 
 Tanto `Bearer {{ variables.TESTE }}` quanto `Bearer {{variables.TESTE}}` são aceitos diretamente no campo Valor do cabeçalho, além do seletor. Ao salvar, o backend compila a referência por ID, registra Where Used e protege o header. A forma canônica sem espaços será exibida no template. Para headers antigos salvos como literal, reabra o endpoint, salve novamente e teste; até a regravação, delimitadores não compilados bloqueiam a execução. Sintaxe inválida ou inexistente não é encaminhada literalmente. Sem migration automática nem resolução de referências enviadas pelo agente.
+
+## Query padrão oculta
+
+Em **Endpoints REST → Query padrão (oculta do agente)**, cadastre pares nome/valor que vão em toda chamada. O valor pode ser literal (`json`) ou usar Variables do Plugway, sozinhas ou misturadas com texto (`t-{{variables.EMPRESA_ID}}`); o seletor "Inserir Variable…" insere o token. Secrets não são aceitos, porque não vão para a URL.
+
+- O agente não vê essas queries: `get_api_endpoint`, a lista de endpoints e a URL de retorno (que volta só com a origem) as omitem.
+- O agente não consegue mudá-las: chaves equivalentes enviadas em `query`/`params` (qualquer caixa, com ou sem `[]`) são descartadas em silêncio e o valor configurado é usado.
+- O nome não pode repetir outra query oculta nem coincidir com o nome ou alias de um parâmetro que o agente informa.
+- Variables são compiladas por ID e entram no Where Used, como nos headers. Pelo MCP de administração só dá para cadastrar queries ocultas literais; as que usam Variables são configuradas pelo painel.

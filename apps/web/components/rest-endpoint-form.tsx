@@ -3,7 +3,7 @@
 import { SearchSelect } from '@/components/ui/search-select';
 
 import { useMemo, useState, type ReactNode } from 'react';
-import { Lock, Plus, ShieldCheck, Sparkles, Trash2, Wand2 } from 'lucide-react';
+import { EyeOff, Lock, Plus, ShieldCheck, Sparkles, Trash2, Wand2 } from 'lucide-react';
 import { toast } from 'react-toastify';
 import { ErrorState } from '@/components/empty-state';
 import {
@@ -41,6 +41,12 @@ interface HeaderEditRow {
   secret: boolean;
   valueSet?: boolean;
   template?: string;
+}
+
+/** Linha de query padrão oculta: nome e valor (literal ou com {{variables.NOME}}). */
+interface HiddenQueryRow {
+  name: string;
+  value: string;
 }
 
 const EMPTY_PARAM: UrlParamMapping = {
@@ -258,7 +264,12 @@ export function RestEndpointForm({
     initial?.responsePolicy ?? 'metadata_only',
   );
 
-  const [urlParams, setUrlParams] = useState<UrlParamMapping[]>(initial?.urlParams ?? []);
+  const [urlParams, setUrlParams] = useState<UrlParamMapping[]>(
+    (initial?.urlParams ?? []).filter((p) => !p.hidden),
+  );
+  const [hiddenQuery, setHiddenQuery] = useState<HiddenQueryRow[]>(
+    (initial?.urlParams ?? []).filter((p) => p.hidden).map((p) => ({ name: p.name, value: p.defaultValue })),
+  );
   const [preHooks, setPreHooks] = useState<EditableHookStep[]>(() => toEditableHooks(initial?.hooks?.pre));
   const [postHooks, setPostHooks] = useState<EditableHookStep[]>(() => toEditableHooks(initial?.hooks?.post));
   const [headers, setHeaders] = useState<HeaderEditRow[]>(
@@ -293,13 +304,14 @@ export function RestEndpointForm({
     const base = url.trim();
     if (!base) return '';
     const queryMappings = urlParams.filter((p) => p.in === 'query' && p.name.trim());
-    if (!queryMappings.length) return base;
+    if (!queryMappings.length && !hiddenQuery.some((h) => h.name.trim())) return base;
     const sep = base.includes('?') ? '&' : '?';
     const qs = queryMappings
       .map((p) => `${p.name}={${p.variableName ? 'protegido' : p.sourceKey.trim() || p.name}}`)
+      .concat(hiddenQuery.filter((h) => h.name.trim()).map((h) => `${h.name.trim()}={oculto}`))
       .join('&');
     return `${base}${sep}${qs}`;
-  }, [url, urlParams]);
+  }, [url, urlParams, hiddenQuery]);
 
   function onNameChange(v: string) {
     setName(v);
@@ -380,7 +392,12 @@ export function RestEndpointForm({
           name: p.name.trim(),
           sourceKey: p.sourceKey.trim(),
           description: p.description.trim(),
-        })),
+        }))
+        .concat(
+          hiddenQuery
+            .filter((h) => h.name.trim())
+            .map((h) => ({ ...EMPTY_PARAM, in: 'query' as const, name: h.name.trim(), defaultValue: h.value, hidden: true })),
+        ),
       headers: headers
         .filter((h) => h.name.trim())
         .map((h) => ({
@@ -793,6 +810,84 @@ export function RestEndpointForm({
                 ))}
               </div>
             )}
+          </div>
+        </SectionCard>
+
+        {/* Card 3b: Query padrão oculta */}
+        <SectionCard
+          title="Query padrão (oculta do agente)"
+          description="Parâmetros de query sempre enviados com o seu valor. O agente não vê nem consegue alterar. Use {{variables.NOME}} para valores das Variables do Plugway."
+          actions={
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              onClick={() => setHiddenQuery((rows) => [...rows, { name: '', value: '' }])}
+            >
+              <Plus /> Adicionar query padrão
+            </Button>
+          }
+        >
+          <div className="grid gap-2.5">
+            {hiddenQuery.length === 0 ? (
+              <p className="text-[13px] text-[var(--muted)]">
+                Nenhuma query padrão. Ex.: <code className="code-block">format=json</code> ou{' '}
+                <code className="code-block">{'empresa={{variables.EMPRESA_ID}}'}</code>.
+              </p>
+            ) : (
+              hiddenQuery.map((h, i) => (
+                <div key={i} className="flex flex-wrap items-center gap-2">
+                  <Input
+                    aria-label="Nome da query padrão"
+                    placeholder="format"
+                    className="code-block w-full sm:w-52"
+                    value={h.name}
+                    onChange={(e) =>
+                      setHiddenQuery((rows) => rows.map((r, j) => (j === i ? { ...r, name: e.target.value } : r)))
+                    }
+                  />
+                  <Input
+                    aria-label="Valor da query padrão"
+                    placeholder="json ou {{variables.NOME}}"
+                    className="code-block min-w-48 flex-1"
+                    value={h.value}
+                    onChange={(e) =>
+                      setHiddenQuery((rows) => rows.map((r, j) => (j === i ? { ...r, value: e.target.value } : r)))
+                    }
+                  />
+                  <SearchSelect
+                    aria-label="Inserir Variable"
+                    className="h-8 max-w-56 rounded-[var(--radius-control)] border border-[var(--border)] bg-[var(--surface)] px-2 text-[12px] text-[var(--title)]"
+                    value=""
+                    onValueChange={(nextValue) => {
+                      if (!nextValue) return;
+                      setHiddenQuery((rows) =>
+                        rows.map((r, j) => (j === i ? { ...r, value: `${r.value}{{variables.${nextValue}}}` } : r)),
+                      );
+                    }}
+                  >
+                    <option value="">Inserir Variable…</option>
+                    {(storedValues.data ?? [])
+                      .filter((v) => v.kind === 'variable')
+                      .map((v) => (
+                        <option key={v.id} value={v.name}>
+                          {v.name}
+                        </option>
+                      ))}
+                  </SearchSelect>
+                  <IconButton
+                    aria-label="Remover query padrão"
+                    onClick={() => setHiddenQuery((rows) => rows.filter((_, j) => j !== i))}
+                  >
+                    <Trash2 />
+                  </IconButton>
+                </div>
+              ))
+            )}
+            <p className="flex items-center gap-1.5 text-[12px] text-[var(--muted)]">
+              <EyeOff className="size-3" aria-hidden="true" />
+              Se o agente enviar uma query com o mesmo nome, ela é descartada e o seu valor é usado.
+            </p>
           </div>
         </SectionCard>
 

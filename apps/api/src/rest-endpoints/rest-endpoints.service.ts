@@ -9,6 +9,7 @@ import {
   executeRestEndpoint,
   maskEndpointHeaders,
   normalizeUrlParams,
+  hiddenQueryParamsError,
   parseEndpointHooks,
   parseUrlParams,
   prisma,
@@ -146,7 +147,12 @@ export class RestEndpointsService {
         seenPath.add(p.name);
       }
     }
-    return normalizeUrlParams(params);
+    const normalized = normalizeUrlParams(params);
+    const hiddenError = hiddenQueryParamsError(normalized);
+    if (hiddenError) {
+      throw new BadRequestException({ message: hiddenError, fields: { urlParams: hiddenError } });
+    }
+    return normalized;
   }
 
   private async assertHooks(user: User, hooks: EndpointHooksConfig | undefined, selfId?: string): Promise<EndpointHooksConfig> {
