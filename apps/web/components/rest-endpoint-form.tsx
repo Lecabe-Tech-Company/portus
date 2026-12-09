@@ -816,7 +816,7 @@ export function RestEndpointForm({
         {/* Card 3b: Query padrão oculta */}
         <SectionCard
           title="Query padrão (oculta do agente)"
-          description="Parâmetros de query sempre enviados com o seu valor. O agente não vê nem consegue alterar. Use {{variables.NOME}} para valores das Variables do Plugway."
+          description="Parâmetros de query sempre enviados com o seu valor. O agente não vê nem consegue alterar. Use {{variables.NOME}} ou {{secrets.NOME}} para valores de Secrets & Variables do Plugway."
           actions={
             <Button
               type="button"
@@ -848,7 +848,7 @@ export function RestEndpointForm({
                   />
                   <Input
                     aria-label="Valor da query padrão"
-                    placeholder="json ou {{variables.NOME}}"
+                    placeholder="json, {{variables.NOME}} ou {{secrets.NOME}}"
                     className="code-block min-w-48 flex-1"
                     value={h.value}
                     onChange={(e) =>
@@ -856,24 +856,22 @@ export function RestEndpointForm({
                     }
                   />
                   <SearchSelect
-                    aria-label="Inserir Variable"
+                    aria-label="Inserir Secret ou Variable"
                     className="h-8 max-w-56 rounded-[var(--radius-control)] border border-[var(--border)] bg-[var(--surface)] px-2 text-[12px] text-[var(--title)]"
                     value=""
                     onValueChange={(nextValue) => {
-                      if (!nextValue) return;
-                      setHiddenQuery((rows) =>
-                        rows.map((r, j) => (j === i ? { ...r, value: `${r.value}{{variables.${nextValue}}}` } : r)),
-                      );
+                      const v = storedValues.data?.find((sv) => sv.id === nextValue);
+                      if (!v) return;
+                      const token = `{{${v.kind === 'secret' ? 'secrets' : 'variables'}.${v.name}}}`;
+                      setHiddenQuery((rows) => rows.map((r, j) => (j === i ? { ...r, value: r.value + token } : r)));
                     }}
                   >
-                    <option value="">Inserir Variable…</option>
-                    {(storedValues.data ?? [])
-                      .filter((v) => v.kind === 'variable')
-                      .map((v) => (
-                        <option key={v.id} value={v.name}>
-                          {v.name}
-                        </option>
-                      ))}
+                    <option value="">Inserir referência…</option>
+                    {(storedValues.data ?? []).map((v) => (
+                      <option key={v.id} value={v.id}>
+                        {v.kind === 'secret' ? 'Secret' : 'Variable'} · {v.name}
+                      </option>
+                    ))}
                   </SearchSelect>
                   <IconButton
                     aria-label="Remover query padrão"
@@ -886,7 +884,8 @@ export function RestEndpointForm({
             )}
             <p className="flex items-center gap-1.5 text-[12px] text-[var(--muted)]">
               <EyeOff className="size-3" aria-hidden="true" />
-              Se o agente enviar uma query com o mesmo nome, ela é descartada e o seu valor é usado.
+              Se o agente enviar uma query com o mesmo nome, ela é descartada e o seu valor é usado. Secrets exigem URL
+              HTTPS com a origem autorizada no Secret.
             </p>
           </div>
         </SectionCard>

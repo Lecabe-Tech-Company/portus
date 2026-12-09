@@ -25,7 +25,7 @@ export interface UrlParamMapping {
   defaultValue: string;
   multiple?: boolean;
   variableName?: string;
-  /** Query padrão oculta: o agente não vê nem altera. `defaultValue` aceita {{variables.NOME}}. */
+  /** Query padrão oculta: o agente não vê nem altera. `defaultValue` aceita {{variables.NOME}} e {{secrets.NOME}}. */
   hidden?: boolean;
 }
 

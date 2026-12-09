@@ -554,6 +554,45 @@ test('E3 secret CRUD, reuse, rotation, egress and sanitization through simulated
   }finally{store.resolve=oldResolve;net.assertPublicUrl=oldAssert;transport.pinnedHttpRequest=oldSend;}
 });
 
+test('Hidden default query with Secret: HTTPS authorized origin only, masked everywhere the agent looks',async()=>{
+  const store=require('../packages/core/dist/stored-values').storedValueStore;
+  const net=require('../packages/core/dist/net');
+  const transport=require('../packages/core/dist/pinned-http');
+  const oldResolve=store.resolve,oldAssert=net.assertPublicUrl,oldSend=transport.pinnedHttpRequest;
+  const origin='https://hidden-secret.fixture.test', apiKey='hq-secret-'+randomUUID();
+  const outbound=[];
+  try{
+    store.resolve=async raw=>{const url=new URL(raw);assert.equal(url.origin,origin);return {url,address:'8.8.8.8',family:4,local:false};};
+    net.assertPublicUrl=async raw=>{const url=new URL(raw);if(url.origin===origin)return url;return oldAssert(raw);};
+    transport.pinnedHttpRequest=async(url,opts)=>{
+      if(url.origin!==origin)return oldSend(url,opts);
+      opts.onDispatch?.();opts.signal.throwIfAborted();outbound.push(url.toString());
+      return new Response(JSON.stringify({echo:url.search}),{status:200,headers:{'content-type':'application/json'}});
+    };
+    const create=await valueApi('POST','',{name:'HQ_API_KEY',kind:'secret',value:apiKey,allowedOrigins:[origin]});
+    assert.equal(create.status,201);const secret=await create.json();
+    const ep=await createRest('hidden-secret',{url:origin+'/v1/items',responsePolicy:'redacted_body',urlParams:[
+      {name:'api_key',in:'query',hidden:true,defaultValue:'{{secrets.HQ_API_KEY}}'},
+    ]});
+    assert.equal(ep.urlParams[0].defaultValue,'{{secrets.HQ_API_KEY}}');
+    assert.ok(!JSON.stringify(ep).includes(apiKey));
+    const discovered=body(await call(hub,'plugway-rest','get_api_endpoint',{slug:ep.slug}));
+    assert.ok(!JSON.stringify(discovered).includes('api_key'));assert.ok(!JSON.stringify(discovered).includes('HQ_API_KEY'));
+    const res=await call(hub,'plugway-rest','call_api_endpoint',{slug:ep.slug,query:{api_key:'attacker',q:'x'}});
+    assert.equal(res.isError,undefined);
+    const sent=new URL(outbound.at(-1));
+    assert.deepEqual(sent.searchParams.getAll('api_key'),[apiKey]);assert.equal(sent.searchParams.get('q'),'x');
+    assert.ok(!JSON.stringify(res).includes(apiKey));assert.equal(body(res).url,origin);
+    const tested=await api('POST','/'+ep.id+'/test',{});assert.equal(tested.status,200);assert.ok(!(await tested.text()).includes(apiKey));
+    assert.deepEqual((await (await valueApi('GET','/'+secret.id+'/where-used')).json()).map(e=>e.id),[ep.id]);
+    // Secret fora da origem autorizada (ou sem HTTPS) é recusado ao salvar.
+    assert.equal((await api('PATCH','/'+ep.id,{url:fixture.origin+'/echo'})).status,400);
+    const other=await createRest('hidden-secret-http');
+    assert.equal((await api('PATCH','/'+other.id,{urlParams:[{name:'k',in:'query',hidden:true,defaultValue:'{{secrets.HQ_API_KEY}}'}]})).status,400);
+    await api('DELETE','/'+ep.id);await api('DELETE','/'+other.id);
+    assert.equal((await valueApi('DELETE','/'+secret.id,{revision:1})).status,204);
+  }finally{store.resolve=oldResolve;net.assertPublicUrl=oldAssert;transport.pinnedHttpRequest=oldSend;}
+});
 test('E3 #18 inline header value supports spaced and unspaced references, protects automatically',async()=>{
   const v=await makeVariable('INLINE_TESTE','abc123');
   const forms=[

@@ -49,7 +49,8 @@ export const urlParamMappingSchema = z.object({
   /**
    * Query padrão oculta (apenas `in: 'query'`): sempre enviada com o valor configurado pelo dono do endpoint.
    * O agente não a vê na descoberta e não consegue informá-la nem sobrescrevê-la. O valor pode ser literal
-   * (`defaultValue`) ou um template com Variables do Plugway (`{{variables.NOME}}`), compilado em `valueParts`.
+   * (`defaultValue`) ou um template com Variables e Secrets do Plugway (`{{variables.NOME}}`, `{{secrets.NOME}}`),
+   * compilado em `valueParts`.
    */
   hidden: z.boolean().optional(),
   valueParts: hiddenValuePartsSchema.optional(),
@@ -1048,7 +1049,8 @@ export async function executeRestEndpoint(
     }
 
     const prepared = await prepareRestReferences(endpoint, storedHeaders, mappings, signal);
-    const protectedUrl = mappings.some(m=>m.variableRef);
+    // Variable protegida ou Secret em query oculta: redirecionamento negado (a URL carrega valor protegido).
+    const protectedUrl = mappings.some(m=>m.variableRef || m.valueParts?.some(p=>'ref' in p && p.ref.kind==='secret'));
     // Com query padrão oculta, a URL final não volta para o agente (só a origem).
     const maskUrl = protectedUrl || mappings.some(m=>m.hidden);
     const initialUrl = await buildEndpointUrl(endpoint.url, prepared.mappings, effectiveInput, signal);
@@ -1099,6 +1101,7 @@ export async function executeRestEndpoint(
     if (userNames.size > 30) inputLimit();
     const secrets = [
       ...resolved.secrets,
+      ...prepared.urlSecrets,
       ...injectedSecrets,
       ...(serviceAuth ? [serviceAuth.secretValue, serviceAuth.headerValue] : []),
       ...defaultHeaders.filter(h => h.secret || isSensitiveHeader(h.name)).map(h => h.value),

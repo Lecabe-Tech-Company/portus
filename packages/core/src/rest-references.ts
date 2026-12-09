@@ -10,7 +10,10 @@ export const valueRefSchema = z.object({ id: z.string().uuid(), name: z.string()
 export type ValueRef = z.infer<typeof valueRefSchema>;
 export type HeaderPart = { literal: string } | { ref: ValueRef };
 export const headerPartsSchema = z.array(z.union([z.object({literal:z.string()}).strict(),z.object({ref:valueRefSchema}).strict()])).min(1).max(31);
-/** Partes do valor de uma query padrão oculta: literais livres e Variables (nunca Secrets, que não vão para URL). */
+/**
+ * Partes do valor de uma query padrão oculta: literais livres, Variables e Secrets.
+ * Secrets só valem para endpoint HTTPS cuja origem esteja autorizada no Secret, como nos headers.
+ */
 export type HiddenValuePart = { literal: string } | { ref: ValueRef };
 export const hiddenValuePartsSchema = z.array(z.union([
   z.object({ literal: z.string().max(1000) }).strict(),
@@ -46,17 +49,16 @@ function parseTemplate(template: string): Array<{literal:string}|{name:string;ki
   if(tail)parts.push({literal:tail});
   return parts;
 }
-/** Converte o valor digitado de uma query oculta (`abc-{{variables.NOME}}`) em partes; só Variables. */
-function parseHiddenValue(template: string): Array<{literal:string}|{name:string}> {
+/** Converte o valor digitado de uma query oculta (`abc-{{variables.NOME}}`, `{{secrets.TOKEN}}`) em partes. */
+function parseHiddenValue(template: string): Array<{literal:string}|{name:string;kind:StoredValueKind}> {
   if (template.length>1000) invalid();
-  const parts: Array<{literal:string}|{name:string}>=[];
+  const parts: Array<{literal:string}|{name:string;kind:StoredValueKind}>=[];
   let last=0, count=0;
   for(const m of template.matchAll(TOKEN)){
-    if(m[1]!=='variables') invalid();
     const literal=template.slice(last,m.index);
     if(hasReferenceSyntax(literal)) invalid();
     if(literal) parts.push({literal});
-    parts.push({name:m[2]});
+    parts.push({name:m[2],kind:m[1]==='secrets'?'secret':'variable'});
     last=m.index!+m[0].length;
     if(++count>15) invalid();
   }
@@ -66,7 +68,7 @@ function parseHiddenValue(template: string): Array<{literal:string}|{name:string
   return parts;
 }
 export function hiddenValueTemplate(parts: HiddenValuePart[]): string {
-  return parts.map(p=>'literal' in p?p.literal:'{{variables.'+p.ref.name+'}}').join('');
+  return parts.map(p=>'literal' in p?p.literal:'{{'+(p.ref.kind==='secret'?'secrets':'variables')+'.'+p.ref.name+'}}').join('');
 }
 type Tx = Prisma.TransactionClient;
 type HeaderInput = RestHeaderSecret & { template?: string };
@@ -119,9 +121,9 @@ export async function compileRestReferences(
         // Já compilado (ex.: PATCH sem urlParams): revalida cada Variable pelo ID.
         const result=hiddenValuePartsSchema.safeParse(stored);
         if(!result.success||m.defaultValue)invalid();
-        for(const p of result.data)valueParts.push('literal'in p?p:{ref:await find(p.ref.name,'variable',p.ref.id)});
+        for(const p of result.data)valueParts.push('literal'in p?p:{ref:await find(p.ref.name,p.ref.kind,p.ref.id)});
       }else if(!hasReferenceSyntax(m.defaultValue)){out.push({...rest,hidden:true});continue;}
-      else for(const p of parseHiddenValue(m.defaultValue))valueParts.push('literal'in p?p:{ref:await find(p.name,'variable')});
+      else for(const p of parseHiddenValue(m.defaultValue))valueParts.push('literal'in p?p:{ref:await find(p.name,p.kind)});
       out.push({...rest,hidden:true,defaultValue:'',valueParts});
       continue;
     }
@@ -183,7 +185,7 @@ function refsOf(headers:RestHeaderSecret[],mappings:UrlParamMapping[]):ValueRef[
     if(m.valueParts!==undefined){
       const result=hiddenValuePartsSchema.safeParse(m.valueParts);
       if(!m.hidden||m.variableRef||!result.success)invalid();
-      for(const p of result.data)if('ref'in p){if(p.ref.kind!=='variable')invalid();refs.push(p.ref);}
+      for(const p of result.data)if('ref'in p)refs.push(p.ref);
       continue;
     }
     if(m.variableRef){if(m.variableRef.kind!=='variable')invalid();refs.push(m.variableRef);}
@@ -192,7 +194,7 @@ function refsOf(headers:RestHeaderSecret[],mappings:UrlParamMapping[]):ValueRef[
 }
 export async function prepareRestReferences(endpoint:RestEndpoint,headers:RestHeaderSecret[],mappings:UrlParamMapping[],signal:AbortSignal){
   const refs=refsOf(headers,mappings);
-  if(!refs.length)return {mappings,resolveHeaders:async(_url:URL)=>({headers,secrets:[] as string[]})};
+  if(!refs.length)return {mappings,urlSecrets:[] as string[],resolveHeaders:async(_url:URL)=>({headers,secrets:[] as string[]})};
   if(!endpoint.id||!endpoint.userId)invalid();
   const linked=await abortable(prisma.restEndpointStoredValueRef.findMany({where:{userId:endpoint.userId,endpointId:endpoint.id},select:{storedValueId:true}}),signal);
   const ids=new Set(linked.map(r=>r.storedValueId));
@@ -205,11 +207,22 @@ export async function prepareRestReferences(endpoint:RestEndpoint,headers:RestHe
     }
     return variables.get(ref.id)!;
   };
+  const urlSecrets=new Map<string,string>();
+  // Secrets de query oculta: resolvidos contra a origem configurada do endpoint (HTTPS e autorizada no Secret).
+  const getUrlSecret=async(ref:ValueRef)=>{
+    if(!urlSecrets.has(ref.id)){
+      try{
+        const origin=new URL(endpoint.url.replace(/\{[A-Za-z0-9_.-]+\}/g,'param')).origin;
+        urlSecrets.set(ref.id,(await storedValueStore.resolveValue({userId:endpoint.userId,id:ref.id,kind:'secret',destinationUrl:origin+'/',signal})).value);
+      }catch{invalid();}
+    }
+    return urlSecrets.get(ref.id)!;
+  };
   const resolved:UrlParamMapping[]=[];
   for(const m of mappings){
     if(m.hidden&&m.valueParts){
       let value='';
-      for(const p of m.valueParts)value+='literal'in p?p.literal:await getVariable(p.ref);
+      for(const p of m.valueParts)value+='literal'in p?p.literal:p.ref.kind==='secret'?await getUrlSecret(p.ref):await getVariable(p.ref);
       resolved.push({...m,defaultValue:value});
       continue;
     }
@@ -218,7 +231,7 @@ export async function prepareRestReferences(endpoint:RestEndpoint,headers:RestHe
     if(m.in==='path'&&(!value||value==='.'||value==='..'))invalid();
     resolved.push({...m,defaultValue:value});
   }
-  return {mappings:resolved,resolveHeaders:async(url:URL)=>{
+  return {mappings:resolved,urlSecrets:[...urlSecrets.values()],resolveHeaders:async(url:URL)=>{
     const result:RestHeaderSecret[]=[];
     const secrets=new Map<string,string>();
     for(const h of headers){
