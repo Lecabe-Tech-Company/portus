@@ -1,8 +1,12 @@
-import { posix } from 'node:path';
+import { mkdir, mkdtemp, rm } from 'node:fs/promises';
+import { join, posix } from 'node:path';
 import { parse } from 'yaml';
 import type { SkillArtifact, SkillEntry } from '@plugway/core';
-import { checkPath, digest, readTar, saveBundle, SkillImportError, type Files, type SourceFile } from './importer-archive';
-import { fetchBytes, githubRevision, npmBytes, npmPackage, parseSource, sourceKeyOf } from './importer-source';
+import {
+  checkPath, digest, fileSize, MAX_BUNDLE_BYTES, MAX_REPO_DOWNLOAD_MIB, readSourceFile, readTar, saveBundle,
+  SkillImportError, type Files, type SourceFile,
+} from './importer-archive';
+import { fetchBytes, fetchStream, githubRevision, npmBytes, npmPackage, parseSource, sourceKeyOf } from './importer-source';
 export { SkillImportError };
 
 export interface ImportedSkillPackage {
@@ -34,9 +38,10 @@ function folder(files: Files, prefix: string) {
   return scoped;
 }
 
-function skill(files: Files): SkillEntry {
-  const source = required(files, 'SKILL.md').data;
-  if (source.length > 160 * 1024) throw new SkillImportError('SKILL.md excede 160 KiB.');
+async function skill(files: Files): Promise<SkillEntry> {
+  const sourceFile = required(files, 'SKILL.md');
+  if (fileSize(sourceFile) > 160 * 1024) throw new SkillImportError('SKILL.md excede 160 KiB.');
+  const source = await readSourceFile(sourceFile);
   const match = /^\uFEFF?---\r?\n([\s\S]+?)\r?\n---\r?\n([\s\S]*)$/.exec(source.toString());
   if (!match) throw new SkillImportError('SKILL.md não contém frontmatter válido.');
   let info;
@@ -49,10 +54,11 @@ function skill(files: Files): SkillEntry {
   const references: Record<string,string> = Object.create(null);
   let referenceBytes = 0;
   for (const [path, f] of files) {
-    if (path === 'SKILL.md' || !/\.(?:md|txt)$/i.test(path) || f.data.length > 128 * 1024) continue;
-    referenceBytes += f.data.length;
-    if (referenceBytes > 2 * 1024 * 1024) throw new SkillImportError('Referências de texto excedem 2 MiB por skill.');
-    references[path] = f.data.toString();
+    const size = fileSize(f);
+    if (path === 'SKILL.md' || !/\.(?:md|txt)$/i.test(path) || size > 128 * 1024) continue;
+    referenceBytes += size;
+    if (referenceBytes > 4 * 1024 * 1024) throw new SkillImportError('Referências de texto excedem 4 MiB por skill.');
+    references[path] = (await readSourceFile(f)).toString();
   }
   const body = match[2].trim();
   const dependency = /^Call the Skill tool with "([a-z0-9-]+)"\.?$/.exec(body);
@@ -70,9 +76,9 @@ async function skillsArchive(files: Files, directory: string, deadline: AbortSig
   const manifest = files.get('.claude-plugin/plugin.json');
   let declared: string[] | undefined;
   if (manifest) {
-    if (manifest.data.length > 1024 * 1024) throw new SkillImportError('Manifesto do plugin excede 1 MiB.');
+    if (fileSize(manifest) > 1024 * 1024) throw new SkillImportError('Manifesto do plugin excede 1 MiB.');
     try {
-      const value: unknown = JSON.parse(manifest.data.toString()).skills;
+      const value: unknown = JSON.parse((await readSourceFile(manifest)).toString()).skills;
       if (value !== undefined) {
         const paths = typeof value === 'string' ? [value] : value;
         if (!Array.isArray(paths) || paths.length > 1024) throw new Error();
@@ -106,9 +112,10 @@ async function skillsArchive(files: Files, directory: string, deadline: AbortSig
     }
     folders.get(path.slice(0,parent + 1))?.set(path.slice(parent + 1),f);
   }
-  const candidates = [...folders].map(([root, scoped]) => ({
-    scoped, entry: { ...skill(scoped), sourcePath: root + 'SKILL.md' },
-  }));
+  const candidates: { scoped: Files; entry: SkillEntry & { sourcePath: string } }[] = [];
+  for (const [root, scoped] of folders) {
+    candidates.push({ scoped, entry: { ...(await skill(scoped)), sourcePath: root + 'SKILL.md' } });
+  }
   const names = new Map<string, typeof candidates>();
   for (const candidate of candidates) {
     const name = candidate.entry.name;
@@ -140,7 +147,7 @@ async function skillsArchive(files: Files, directory: string, deadline: AbortSig
   const fingerprint: string[] = [];
   let catalogBytes = 0, bundleBytes = 0;
   for (const { scoped, entry } of candidates) {
-    if (deadline.aborted) throw new SkillImportError('Importação excedeu oito minutos.');
+    if (deadline.aborted) throw new SkillImportError('Importação excedeu 15 minutos.');
     entry.dependencies = entry.dependencies.map(name => {
       const targets = names.get(name) ?? [];
       if (targets.length === 1) return targets[0].entry.key;
@@ -152,8 +159,8 @@ async function skillsArchive(files: Files, directory: string, deadline: AbortSig
     catalogBytes += Buffer.byteLength(JSON.stringify(entry));
     if (catalogBytes > 8 * 1024 * 1024) throw new SkillImportError('Catálogo de instruções e referências excede 8 MiB.');
     withLicense(scoped,licenses);
-    for (const f of scoped.values()) bundleBytes += f.data.length;
-    if (bundleBytes > 200 * 1024 * 1024) throw new SkillImportError('Conjunto de distribuições excede 200 MiB.');
+    for (const f of scoped.values()) bundleBytes += fileSize(f);
+    if (bundleBytes > MAX_BUNDLE_BYTES) throw new SkillImportError('Conjunto de distribuições excede 1,5 GiB.');
     const artifact = await saveBundle(scoped, directory, qualified.has(entry.name) ? entry.sourcePath : undefined);
     fingerprint.push(JSON.stringify([entry.key, entry.sourcePath, [...entry.dependencies].sort(), artifact.sha256]));
     artifacts.push({ ...artifact, skillKeys: [entry.key], client: 'any', platform: 'any', requiresInstaller: false,
@@ -162,8 +169,8 @@ async function skillsArchive(files: Files, directory: string, deadline: AbortSig
   return { skills: candidates.map(c => c.entry), artifacts, fingerprint: digest(Buffer.from(fingerprint.sort().join('\n'))) };
 }
 
-const getRepo = async (repo: string, sha: string, deadline: AbortSignal, select?: (p: string)=>boolean) =>
-  readTar(await fetchBytes('https://codeload.github.com/' + repo + '/tar.gz/' + sha, 105, deadline), select);
+const getRepo = async (repo: string, sha: string, deadline: AbortSignal, select?: (p: string) => boolean, stageDir?: string) =>
+  readTar(await fetchStream('https://codeload.github.com/' + repo + '/tar.gz/' + sha, MAX_REPO_DOWNLOAD_MIB, deadline), select, stageDir);
 
 // Stage the official installer in a separate work directory: it writes client config and a per-user defaults file.
 const prepareGsd = `const fs = require('node:fs');
@@ -199,7 +206,7 @@ async function gsdPackage(version: string, directory: string, deadline: AbortSig
   required(all, 'bin/install.js');
   const entrypoints = [...all.keys()].filter(p => /^skills\/[^/]+\/SKILL\.md$/.test(p));
   if (entrypoints.length > 256) throw new SkillImportError('Distribuição GSD excede 256 skills.');
-  const skills = entrypoints.map(p => skill(folder(all, p.slice(0, -8))));
+  const skills = await Promise.all(entrypoints.map(p => skill(folder(all, p.slice(0, -8)))));
   if (!skills.some(s => s.key === 'gsd-new-project') || new Set(skills.map(s=>s.key)).size !== skills.length || Buffer.byteLength(JSON.stringify(skills)) > 8 * 1024 * 1024) {
     throw new SkillImportError('Formato GSD sem catálogo de skills compatível.');
   }
@@ -225,16 +232,16 @@ async function impeccablePackage(repo: string, version: string, directory: strin
   const all = await getRepo(repo, sha, deadline, p => p.startsWith('.agents/skills/impeccable/') || p.startsWith('.claude/skills/impeccable/') || sameLicense.test(p));
   const engine = await npmPackage('@impeccable/cli-windows-x64', engineVersion, deadline);
   const exe = required(await readTar(await npmBytes(engine, deadline)), 'bin/impeccable.exe');
-  const engineHash = digest(exe.data);
+  const engineHash = digest(await readSourceFile(exe));
   const artifacts:SkillArtifact[] = [];
-  const canonical = skill(folder(all,'.agents/skills/impeccable/'));
+  const canonical = await skill(folder(all,'.agents/skills/impeccable/'));
   for (const [client, prefix] of [['codex','.agents'],['claude-code','.claude']] as const) {
     const files = withLicense(folder(all, prefix + '/skills/impeccable/'), all);
-    const expected = required(files,'scripts/engine-checksums.txt').data.toString().split(/\r?\n/).some(line => {
+    const expected = (await readSourceFile(required(files,'scripts/engine-checksums.txt'))).toString().split(/\r?\n/).some(line => {
       const [v,name,hash] = line.trim().split(/\s+/);
       return v === engineVersion && name === 'impeccable-windows-x64.exe' && hash === engineHash;
     });
-    if (!expected || required(files,'scripts/VERSION').data.toString().trim() !== engineVersion) throw new SkillImportError('Hash ou versão do motor incompatível com a skill.');
+    if (!expected || (await readSourceFile(required(files,'scripts/VERSION'))).toString().trim() !== engineVersion) throw new SkillImportError('Hash ou versão do motor incompatível com a skill.');
     files.set('scripts/bin/windows-x64/impeccable.exe',exe);
     const artifact = await saveBundle(files,directory);
     artifacts.push({...artifact, client, platform:'win32-x64', skillKeys:['impeccable'], requiresInstaller:false,
@@ -247,27 +254,33 @@ async function impeccablePackage(repo: string, version: string, directory: strin
 export async function buildSkillImport(source: string, artifactDirectory: string, previousSkills: PreviousSkill[] = []): Promise<ImportedSkillPackage> {
   const input = parseSource(source);
   const sourceKey = sourceKeyOf(input);
-  const deadline = AbortSignal.timeout(8 * 60 * 1000);
+  const deadline = AbortSignal.timeout(15 * 60 * 1000);
   const installer = input.installer ? await npmPackage('skills',input.installer,deadline) : undefined;
   let pkg: Omit<ImportedSkillPackage,'sourceKey'>;
   if (input.repo === 'open-gsd/gsd-core') pkg = await gsdPackage(input.npmVersion ?? 'latest',artifactDirectory,deadline);
   else if (input.repo === 'pbakaus/impeccable') pkg = await impeccablePackage(input.repo,input.npmVersion ?? 'latest',artifactDirectory,deadline);
   else {
-    const commit = await githubRevision(input.repo,input.ref ?? 'HEAD',deadline);
-    // Pasta: só ela e a licença da raiz; o manifesto do plugin vale para o repositório inteiro e fica de fora.
-    const files = await getRepo(input.repo,commit,deadline,input.path
-      ? p => p.startsWith(input.path + '/') || sameLicense.test(p)
-      : input.repo === 'mattpocock/skills'
-        ? p => p.startsWith('skills/') || sameLicense.test(p) || p === '.claude-plugin/plugin.json'
-        : undefined);
-    const {skills, artifacts, fingerprint} = await skillsArchive(files,artifactDirectory,deadline,previousSkills,commit);
-    pkg = {name:input.path ? input.repo + '/' + input.path : input.repo,revision:commit+'-'+fingerprint,
-      provenance:{commit,...(input.path && {path:input.path})},skills,artifacts};
+    await mkdir(artifactDirectory, { recursive: true });
+    const rawStage = await mkdtemp(join(artifactDirectory, '.raw-'));
+    try {
+      const commit = await githubRevision(input.repo,input.ref ?? 'HEAD',deadline);
+      // Pasta: só ela e a licença da raiz; o manifesto do plugin vale para o repositório inteiro e fica de fora.
+      const files = await getRepo(input.repo,commit,deadline,input.path
+        ? p => p.startsWith(input.path + '/') || sameLicense.test(p)
+        : input.repo === 'mattpocock/skills'
+          ? p => p.startsWith('skills/') || sameLicense.test(p) || p === '.claude-plugin/plugin.json'
+          : undefined, rawStage);
+      const {skills, artifacts, fingerprint} = await skillsArchive(files,artifactDirectory,deadline,previousSkills,commit);
+      pkg = {name:input.path ? input.repo + '/' + input.path : input.repo,revision:commit+'-'+fingerprint,
+        provenance:{commit,...(input.path && {path:input.path})},skills,artifacts};
+    } finally {
+      await rm(rawStage, { recursive: true, force: true });
+    }
   }
   if (installer) {
     pkg.provenance.installer = 'skills@' + installer.version;
     pkg.revision += '+skills.' + installer.version;
   }
-  if (deadline.aborted) throw new SkillImportError('Importação excedeu oito minutos.');
+  if (deadline.aborted) throw new SkillImportError('Importação excedeu 15 minutos.');
   return {...pkg,sourceKey};
 }

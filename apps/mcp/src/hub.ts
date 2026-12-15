@@ -9,6 +9,7 @@ import {
   agentUsage,
   authorizedSkill, authorizedSkillArtifact, publishedSkills, randomToken, sha256,
   listSkillFiles, getSkillFile, getSkillFileMetadata, SkillFileError, type SkillArtifact, type SkillAccess,
+  headSkillObject, isSkillR2Enabled, presignSkillDownload,
   logUpstreamError,
   publicUpstreamError,
   publicUpstreamErrorText,
@@ -628,17 +629,28 @@ export function buildHubServer(ctx: { grantId: string; userId: string; role?: 'u
   }, withHubLog(ctx, 'prepare_skill_download', async ({ skillId, revisionId, file, ...variant }) => {
     const access = await resolveDistribution(ctx, skillId, revisionId, variant);
     if (access.error) return access.error;
-    if (!redis) return fail('Serviço de download indisponível.');
     const { artifact, packageId } = access.found;
     const entry = file === undefined ? undefined : await getSkillFileMetadata(artifact, file);
     const digest = artifact.sha256;
-    const ticket = (entry ? 'f_' : '') + randomToken(32);
     const validity = 300;
     const expiresAt = new Date(Date.now() + validity * 1000).toISOString();
-    await redis.set('skill:download:' + sha256(ticket), JSON.stringify({
-      grantId: ctx.grantId, userId: ctx.userId, skillId, revisionId, sha256: digest, ...(entry && { file: entry.path }),
-    }), 'EX', validity);
-    const url = new URL('/api/skills/download/' + ticket, env.appUrl).href;
+    let url: string | undefined;
+    if (!entry && isSkillR2Enabled()) {
+      const head = await headSkillObject(artifact.filename).catch(() => null);
+      if (head && head.size === artifact.size) {
+        url = presignSkillDownload(artifact.filename, {
+          expiresSec: validity, downloadName: 'skill.zip', contentType: 'application/zip',
+        });
+      }
+    }
+    if (!url) {
+      if (!redis) return fail('Serviço de download indisponível.');
+      const ticket = (entry ? 'f_' : '') + randomToken(32);
+      await redis.set('skill:download:' + sha256(ticket), JSON.stringify({
+        grantId: ctx.grantId, userId: ctx.userId, skillId, revisionId, sha256: digest, ...(entry && { file: entry.path }),
+      }), 'EX', validity);
+      url = new URL('/api/skills/download/' + ticket, env.appUrl).href;
+    }
     if (entry) return json({ skillId, revisionId, url, expiresAt, path: entry.path, filename: entry.path.split('/').pop(),
       size: entry.size, sha256: entry.sha256, artifactSha256: digest });
     return json({

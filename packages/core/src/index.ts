@@ -25,3 +25,4 @@ export {
 export { compileRestReferences, replaceRestReferences, adminMappings, publicMappings, RestReferenceError } from './rest-references';
 export * from './skill-access';
 export * from './skill-files';
+export * from './skill-storage';
