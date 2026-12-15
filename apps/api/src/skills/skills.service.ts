@@ -121,7 +121,14 @@ export class SkillsService {
             throw new Error('Identificador de distribuição inválido');
           }
           if (useR2) {
-            await uploadSkillObject(join(staging, artifact.filename), artifact.filename, artifact.size);
+            const renewed = await prisma.skillImportJob.updateMany({
+              where: owned,
+              data: { leaseUntil: new Date(Date.now() + LEASE_MS) },
+            });
+            if (!renewed.count) return;
+            await uploadSkillObject(join(staging, artifact.filename), artifact.filename, artifact.size, {
+              signal: AbortSignal.timeout(15 * 60_000),
+            });
           } else {
             // O link é atômico no mesmo volume e nunca substitui um arquivo em uso.
             try { await link(join(staging, artifact.filename), join(this.directory, artifact.filename)); }
