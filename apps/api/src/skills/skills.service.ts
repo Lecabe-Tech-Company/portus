@@ -3,7 +3,10 @@ import {
   ServiceUnavailableException, StreamableFile,
 } from '@nestjs/common';
 import { Interval } from '@nestjs/schedule';
-import { authorizedSkillArtifact, getSkillFile, prisma, sha256, SkillFileError, type Prisma, type SkillArtifact } from '@plugway/core';
+import {
+  authorizedSkillArtifact, getSkillFile, getSkillObjectStream, isSkillR2Enabled, prisma, sha256,
+  SkillFileError, uploadSkillObject, type Prisma, type SkillArtifact,
+} from '@plugway/core';
 import { randomUUID } from 'node:crypto';
 import { link, mkdir, open, rm } from 'node:fs/promises';
 import { join, posix } from 'node:path';
@@ -23,7 +26,7 @@ const ticketPayload = z.object({
   revisionId: z.string().uuid(), sha256: z.string().regex(/^[0-9a-f]{64}$/),
   file: z.string().min(1).max(650).optional(),
 });
-const LEASE_MS = 10 * 60_000;
+const LEASE_MS = 18 * 60_000;
 const notFound = () => new NotFoundException('Recurso não encontrado');
 function manifestOf(json: Prisma.JsonValue) {
   return json as unknown as Manifest;
@@ -112,13 +115,18 @@ export class SkillsService {
           CROSS JOIN LATERAL jsonb_to_recordset(r.manifest -> 'skills') AS meta(key text, "sourcePath" text)
           WHERE p."userId" = ${job.userId} AND p."sourceKey" = ${sourceKey}`;
         const result = await buildSkillImport(job.source, staging, previousSkills);
+        const useR2 = isSkillR2Enabled();
         for (const artifact of result.artifacts) {
           if (artifact.filename !== artifact.sha256 + '.zip' || !/^[a-f0-9]{64}$/.test(artifact.sha256)) {
             throw new Error('Identificador de distribuição inválido');
           }
-          // O link é atômico no mesmo volume e nunca substitui um arquivo em uso.
-          try { await link(join(staging, artifact.filename), join(this.directory, artifact.filename)); }
-          catch (err) { if ((err as NodeJS.ErrnoException).code !== 'EEXIST') throw err; }
+          if (useR2) {
+            await uploadSkillObject(join(staging, artifact.filename), artifact.filename, artifact.size);
+          } else {
+            // O link é atômico no mesmo volume e nunca substitui um arquivo em uso.
+            try { await link(join(staging, artifact.filename), join(this.directory, artifact.filename)); }
+            catch (err) { if ((err as NodeJS.ErrnoException).code !== 'EEXIST') throw err; }
+          }
         }
         await prisma.$transaction(async tx => {
           const fence = await tx.skillImportJob.updateMany({ where: owned, data: { leaseUntil: null } });
@@ -229,6 +237,20 @@ export class SkillsService {
     if (artifact.filename !== decoded.sha256 + '.zip') throw notFound();
     response.setHeader('X-Content-Type-Options', 'nosniff');
     if (decoded.file !== undefined) return downloadFile(artifact, decoded.file);
+    if (isSkillR2Enabled()) {
+      const remote = await getSkillObjectStream(artifact.filename).catch(() => {
+        throw new ServiceUnavailableException('Distribuição indisponível');
+      });
+      if (remote) {
+        if (remote.size !== artifact.size) {
+          remote.stream.destroy();
+          throw new ServiceUnavailableException('Distribuição incompleta');
+        }
+        return new StreamableFile(remote.stream, {
+          length: remote.size, type: 'application/zip', disposition: 'attachment; filename="skill.zip"',
+        });
+      }
+    }
     const path = join(this.directory, artifact.filename);
     const handle = await open(path, 'r').catch(() => { throw new ServiceUnavailableException('Distribuição indisponível'); });
     try {

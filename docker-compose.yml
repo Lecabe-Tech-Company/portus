@@ -51,6 +51,13 @@ services:
       PLUGWAY_OAUTH_GITHUB_CLIENT_SECRET: ${PLUGWAY_OAUTH_GITHUB_CLIENT_SECRET:-}
       PLUGWAY_OAUTH_SLACK_CLIENT_ID: ${PLUGWAY_OAUTH_SLACK_CLIENT_ID:-}
       PLUGWAY_OAUTH_SLACK_CLIENT_SECRET: ${PLUGWAY_OAUTH_SLACK_CLIENT_SECRET:-}
+      # Armazenamento de skills no Cloudflare R2 (opcional; vazio = disco local em /var/lib/plugway/skills).
+      SKILL_R2_ENDPOINT: ${SKILL_R2_ENDPOINT:-}
+      SKILL_R2_BUCKET: ${SKILL_R2_BUCKET:-}
+      SKILL_R2_ACCESS_KEY_ID: ${SKILL_R2_ACCESS_KEY_ID:-}
+      SKILL_R2_SECRET_ACCESS_KEY: ${SKILL_R2_SECRET_ACCESS_KEY:-}
+      SKILL_R2_PREFIX: ${SKILL_R2_PREFIX:-}
+      SKILL_R2_REGION: ${SKILL_R2_REGION:-}
     healthcheck:
       test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3001/api/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
       interval: 15s
@@ -80,6 +87,13 @@ services:
       PLUGWAY_OAUTH_GITHUB_CLIENT_SECRET: ${PLUGWAY_OAUTH_GITHUB_CLIENT_SECRET:-}
       PLUGWAY_OAUTH_SLACK_CLIENT_ID: ${PLUGWAY_OAUTH_SLACK_CLIENT_ID:-}
       PLUGWAY_OAUTH_SLACK_CLIENT_SECRET: ${PLUGWAY_OAUTH_SLACK_CLIENT_SECRET:-}
+      # Armazenamento de skills no Cloudflare R2 (opcional; vazio = disco local em /var/lib/plugway/skills).
+      SKILL_R2_ENDPOINT: ${SKILL_R2_ENDPOINT:-}
+      SKILL_R2_BUCKET: ${SKILL_R2_BUCKET:-}
+      SKILL_R2_ACCESS_KEY_ID: ${SKILL_R2_ACCESS_KEY_ID:-}
+      SKILL_R2_SECRET_ACCESS_KEY: ${SKILL_R2_SECRET_ACCESS_KEY:-}
+      SKILL_R2_PREFIX: ${SKILL_R2_PREFIX:-}
+      SKILL_R2_REGION: ${SKILL_R2_REGION:-}
     volumes:
       - mcp-models:/models
       - skill-artifacts:/var/lib/plugway/skills:ro

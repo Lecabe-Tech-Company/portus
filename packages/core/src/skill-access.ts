@@ -17,6 +17,7 @@ export interface SkillArtifact {
   filename: string;
   sha256: string;
   size: number;
+  manifestSha256?: string;
   client: string;
   platform: string;
   skillKeys: string[];

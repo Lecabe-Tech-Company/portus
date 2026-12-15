@@ -284,3 +284,59 @@ test('nenhuma skill, manifesto quebrado e mais de 256', async t => {
   archive = await tgz(Array.from({ length: 257 }, (_, i) => [`s${i}/SKILL.md`, `---\nname: s${i}\ndescription: d\n---\nx`]));
   await assert.rejects(buildSkillImport('https://github.com/o/huge', dir), /tem 257 skills e o limite por importação é 256\. Importe uma pasta/);
 });
+
+test('streaming disk-staged import matches in-memory bytes and reads cleanly via core skill-files', async t => {
+  const { listSkillFiles, getSkillFile } = require('@plugway/core/dist/skill-files');
+  const { MAX_BUNDLE_BYTES, MAX_REPO_DOWNLOAD_MIB, MAX_TAR_UNCOMPRESSED_BYTES } = require('../apps/api/dist/skills/importer-archive');
+  assert.equal(MAX_REPO_DOWNLOAD_MIB, 1536);
+  assert.equal(MAX_TAR_UNCOMPRESSED_BYTES, 2048 * 1024 * 1024);
+  assert.equal(MAX_BUNDLE_BYTES, 1536 * 1024 * 1024);
+
+  const dir = await mkdtemp(join(tmpdir(), 'plugway-staged-import-'));
+  const stage = await mkdtemp(join(tmpdir(), 'plugway-staged-raw-'));
+  const previousArtifactDir = process.env.SKILL_ARTIFACT_DIR;
+  process.env.SKILL_ARTIFACT_DIR = dir;
+  t.after(async () => {
+    if (previousArtifactDir === undefined) delete process.env.SKILL_ARTIFACT_DIR;
+    else process.env.SKILL_ARTIFACT_DIR = previousArtifactDir;
+    await rm(dir, { recursive: true, force: true });
+    await rm(stage, { recursive: true, force: true });
+  });
+
+  const media = Buffer.from('00000018667479706d703432', 'hex');
+  const script = Buffer.from('#!/bin/sh\necho "hello"\n'.repeat(200));
+  const archive = await tgz([
+    ['SKILL.md', '---\nname: media-skill\ndescription: Skill with media and scripts\n---\nUse assets.'],
+    ['assets/clip.mp4', media],
+    ['assets/empty.txt', ''],
+    ['scripts/run.sh', script, { mode: 0o755 }],
+  ]);
+
+  const inMemFiles = await readTar(archive);
+  const stagedFiles = await readTar(archive, () => true, stage);
+  const memArtifact = await saveBundle(inMemFiles, dir);
+  const stagedArtifact = await saveBundle(stagedFiles, dir);
+  assert.equal(stagedArtifact.sha256, memArtifact.sha256);
+  assert.equal(stagedArtifact.size, memArtifact.size);
+
+  const zip = new AdmZip(await readFile(join(dir, stagedArtifact.filename)));
+  assert.equal(zip.getEntry('assets/clip.mp4').header.method, 0);
+  assert.equal(zip.getEntry('scripts/run.sh').header.method, 8);
+  assert.equal(zip.getEntry('assets/empty.txt').header.method, 0);
+
+  const listed = await listSkillFiles(stagedArtifact);
+  assert.equal(listed.total, 5);
+  assert.deepEqual((await getSkillFile(stagedArtifact, 'assets/clip.mp4')).bytes, media);
+  assert.deepEqual((await getSkillFile(stagedArtifact, 'scripts/run.sh')).bytes, script);
+  assert.deepEqual((await getSkillFile(stagedArtifact, 'assets/empty.txt')).bytes, Buffer.alloc(0));
+});
+
+test('fetchStream enforces compressed download byte limits without buffering', async t => {
+  const { fetchStream } = require('../apps/api/dist/skills/importer-source');
+  const overTwoMiB = Buffer.alloc(2 * 1024 * 1024 + 1024, 0x41);
+  t.mock.method(http, 'pinnedHttpRequest', async () => new Response(overTwoMiB));
+  const stream = await fetchStream('https://codeload.github.com/o/r/tar.gz/abc', 1, AbortSignal.timeout(5000));
+  await assert.rejects(async () => {
+    for await (const _chunk of stream) { /* consume */ }
+  }, /Download excede o limite de tamanho/);
+});

@@ -1,4 +1,6 @@
 import { createHash } from 'node:crypto';
+import { Readable, Transform } from 'node:stream';
+import type { ReadableStream as WebReadableStream } from 'node:stream/web';
 import { pinnedHttpRequest } from '@plugway/core/dist/pinned-http';
 import { SkillImportError } from './importer-archive';
 
@@ -38,12 +40,12 @@ export function parseSource(source: string): SkillSource {
 }
 
 const hosts = new Set(['registry.npmjs.org', 'api.github.com', 'codeload.github.com', 'raw.githubusercontent.com', 'nodejs.org']);
-export async function fetchBytes(raw: string, limit: number, deadline: AbortSignal) {
+export async function fetchStream(raw: string, limit: number, deadline: AbortSignal, timeoutMs?: number): Promise<Readable> {
   const url = new URL(raw);
   if (url.protocol !== 'https:' || url.username || url.password || url.port || !hosts.has(url.hostname)) {
     throw new SkillImportError('Destino de distribuição não permitido.');
   }
-  const signal = AbortSignal.any([deadline, AbortSignal.timeout(120000)]);
+  const signal = timeoutMs ? AbortSignal.any([deadline, AbortSignal.timeout(timeoutMs)]) : deadline;
   try {
     const response = await pinnedHttpRequest(url, { method: 'GET', sensitive: false, signal, headers: { 'user-agent': 'Plugway-skill-import', 'accept-encoding': 'identity' } });
     const max = limit * 1024 * 1024;
@@ -51,15 +53,42 @@ export async function fetchBytes(raw: string, limit: number, deadline: AbortSign
       await response.body?.cancel();
       throw new SkillImportError('A origem pública recusou o download ou excedeu o limite de tamanho (' + response.status + ').');
     }
-    const reader = response.body.getReader();
-    const chunks: Buffer[] = [];
+    const source = Readable.fromWeb(response.body as WebReadableStream<Uint8Array>);
     let size = 0;
-    for (;;) {
-      const { value, done } = await reader.read();
-      if (done) break;
-      size += value.byteLength;
-      if (size > max) { await reader.cancel(); throw new SkillImportError('Download excede o limite de tamanho.'); }
-      chunks.push(Buffer.from(value));
+    const bounded = new Transform({
+      transform(chunk, _encoding, cb) {
+        size += chunk.length;
+        if (size > max) {
+          source.destroy();
+          cb(new SkillImportError('Download excede o limite de tamanho.'));
+          return;
+        }
+        cb(null, chunk);
+      },
+    });
+    source.on('error', err => {
+      bounded.destroy(err instanceof SkillImportError ? err : new SkillImportError('Não foi possível obter a distribuição da origem pública.'));
+    });
+    bounded.on('close', () => {
+      if (!source.destroyed) source.destroy();
+    });
+    source.pipe(bounded);
+    return bounded;
+  } catch (e) {
+    if (e instanceof SkillImportError) throw e;
+    throw new SkillImportError('Não foi possível obter a distribuição da origem pública.');
+  }
+}
+
+export async function fetchBytes(raw: string, limit: number, deadline: AbortSignal) {
+  const stream = await fetchStream(raw, limit, deadline, 120000);
+  const chunks: Buffer[] = [];
+  let size = 0;
+  try {
+    for await (const chunk of stream) {
+      const buf = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk);
+      size += buf.length;
+      chunks.push(buf);
     }
     return Buffer.concat(chunks, size);
   } catch (e) {
