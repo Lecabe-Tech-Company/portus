@@ -53,6 +53,7 @@ function sampleFromSchema(schema: Record<string, unknown> | null): string {
 }
 
 const AUTH_TYPE_LABEL: Record<string, string> = {
+  bearer_token: 'Bearer Token (Header)',
   oauth2_client_credentials: 'OAuth 2.0 (Client Credentials)',
   oauth2_authorization_code: 'OAuth 2.0 (Authorization Code)',
   custom_token: 'Endpoint de Token Customizado',
@@ -256,7 +257,14 @@ export default function EndpointInspectAndTestPage({ params }: { params: Promise
               )}
               <TabsContent value="flow" className="mt-0">
                 <ol className="grid gap-2 text-[12.5px]">
-                  {hasServiceAuth && <li className="flex items-center gap-2"><KeyRound className="size-3.5 text-[var(--warning)]" />Renovar autenticação de {ep.service!.name} ({AUTH_TYPE_LABEL[ep.service!.authType ?? ''] ?? ep.service!.authType}, status {ep.service!.authStatus ?? 'idle'})</li>}
+                  {hasServiceAuth && (
+                    <li className="flex items-center gap-2">
+                      <KeyRound className="size-3.5 text-[var(--warning)]" />
+                      {ep.service!.authType === 'bearer_token'
+                        ? `Injetar Bearer Token de ${ep.service!.name}`
+                        : `Renovar autenticação de ${ep.service!.name} (${AUTH_TYPE_LABEL[ep.service!.authType ?? ''] ?? ep.service!.authType}, status ${ep.service!.authStatus ?? 'idle'})`}
+                    </li>
+                  )}
                   {preHooks.map((h) => <li key={h.id} className="flex items-center gap-2">{h.endpointMethod && <HttpMethodBadge method={h.endpointMethod} />}Antes: <Link className="font-medium hover:underline" href={`/endpoints/${h.endpointId}`}>{h.label || h.endpointName || h.endpointSlug}</Link><span className="text-[var(--muted)]">· se falhar {h.onError === 'abort' ? 'aborta' : 'continua'}</span></li>)}
                   <li className="flex items-center gap-2"><HttpMethodBadge method={ep.method} /><strong>{ep.name}</strong></li>
                   {postHooks.map((h) => <li key={h.id} className="flex items-center gap-2">{h.endpointMethod && <HttpMethodBadge method={h.endpointMethod} />}Depois: <Link className="font-medium hover:underline" href={`/endpoints/${h.endpointId}`}>{h.label || h.endpointName || h.endpointSlug}</Link></li>)}

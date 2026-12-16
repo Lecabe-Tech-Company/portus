@@ -53,6 +53,7 @@ export interface RestEndpointHeader {
 
 export type RestServiceAuthType =
   | 'none'
+  | 'bearer_token'
   | 'oauth2_client_credentials'
   | 'oauth2_authorization_code'
   | 'custom_token';

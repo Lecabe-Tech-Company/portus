@@ -36,6 +36,7 @@ const SELECT_CLS =
 
 const AUTH_MODES: { value: RestServiceAuthType; label: string; hint: string }[] = [
   { value: 'none', label: 'Nenhuma', hint: 'Cada endpoint usa apenas os próprios headers.' },
+  { value: 'bearer_token', label: 'Bearer Token (Header)', hint: 'Token fixo injetado no cabeçalho de todos os endpoints da API.' },
   { value: 'oauth2_client_credentials', label: 'OAuth 2.0 Client Credentials', hint: 'Machine-to-machine (client_id + client_secret).' },
   { value: 'custom_token', label: 'Endpoint de Token', hint: 'Chama um endpoint/URL de login e extrai o token do JSON.' },
   { value: 'oauth2_authorization_code', label: 'OAuth 2.0 Authorization Code', hint: 'Conecta via navegador com renovação via refresh_token.' },
@@ -143,6 +144,10 @@ export function RestServiceAuthForm({
   const [retryOn401, setRetryOn401] = useState(true);
   const [retryOn403, setRetryOn403] = useState(false);
 
+  // Static Bearer Token
+  const [bearerToken, setBearerToken] = useState('');
+  const [hasBearerToken, setHasBearerToken] = useState(false);
+
   // OAuth2 shared
   const [authorizationUrl, setAuthorizationUrl] = useState('');
   const [tokenUrl, setTokenUrl] = useState('');
@@ -200,6 +205,9 @@ export function RestServiceAuthForm({
     setRetryOn401(typeof cfg.retryOn401 === 'boolean' ? cfg.retryOn401 : true);
     setRetryOn403(typeof cfg.retryOn403 === 'boolean' ? cfg.retryOn403 : false);
 
+    setBearerToken('');
+    setHasBearerToken(type === 'bearer_token' && Boolean(cfg.hasToken ?? auth?.hasToken));
+
     setAuthorizationUrl(typeof cfg.authorizationUrl === 'string' ? cfg.authorizationUrl : '');
     setTokenUrl(typeof cfg.tokenUrl === 'string' ? cfg.tokenUrl : '');
     setClientId(typeof cfg.clientId === 'string' ? cfg.clientId : '');
@@ -252,6 +260,15 @@ export function RestServiceAuthForm({
     };
 
     if (authType === 'none') return { type: 'none' as const };
+
+    if (authType === 'bearer_token') {
+      return {
+        type: 'bearer_token' as const,
+        ...(bearerToken.trim() ? { token: bearerToken.trim() } : {}),
+        headerName: headerName.trim() || 'Authorization',
+        tokenPrefix,
+      };
+    }
 
     if (authType === 'oauth2_client_credentials') {
       return {
@@ -378,18 +395,22 @@ export function RestServiceAuthForm({
   }
 
   const providerTitle =
-    authType === 'oauth2_client_credentials'
-      ? 'Configuração OAuth 2.0 Client Credentials'
-      : authType === 'oauth2_authorization_code'
-        ? 'Configuração OAuth 2.0 Authorization Code'
-        : 'Configuração do Endpoint de Token';
+    authType === 'bearer_token'
+      ? 'Configuração do Bearer Token'
+      : authType === 'oauth2_client_credentials'
+        ? 'Configuração OAuth 2.0 Client Credentials'
+        : authType === 'oauth2_authorization_code'
+          ? 'Configuração OAuth 2.0 Authorization Code'
+          : 'Configuração do Endpoint de Token';
 
   const providerDescription =
-    authType === 'oauth2_client_credentials'
-      ? 'Informe a URL de token e as credenciais da aplicação. Segredos são armazenados cifrados.'
-      : authType === 'oauth2_authorization_code'
-        ? 'Cadastre a Redirect URI abaixo no provedor OAuth e conecte sua conta pelo navegador.'
-        : 'Escolha um endpoint já cadastrado ou configure diretamente a URL que retorna o token.';
+    authType === 'bearer_token'
+      ? 'Defina o token fixo uma única vez. Todos os endpoints desta API herdarão automaticamente este cabeçalho (armazenado cifrado).'
+      : authType === 'oauth2_client_credentials'
+        ? 'Informe a URL de token e as credenciais da aplicação. Segredos são armazenados cifrados.'
+        : authType === 'oauth2_authorization_code'
+          ? 'Cadastre a Redirect URI abaixo no provedor OAuth e conecte sua conta pelo navegador.'
+          : 'Escolha um endpoint já cadastrado ou configure diretamente a URL que retorna o token.';
 
   return (
     <form onSubmit={saveAuth} className={cn('grid gap-5', layout === 'page' && 'max-w-4xl')} noValidate>
@@ -415,43 +436,49 @@ export function RestServiceAuthForm({
                 <Clock className="h-4 w-4 text-[var(--muted)]" />
               )}
               <span className="text-[13.5px] font-semibold text-[var(--title)]">
-                {auth.status === 'active'
-                  ? 'Token ativo em cache'
-                  : auth.status === 'expired'
-                    ? 'Token expirado (será renovado na próxima chamada)'
-                    : auth.status === 'needs_auth'
-                      ? 'Aguardando conexão OAuth'
-                      : auth.status === 'error'
-                        ? 'Erro na última renovação'
-                        : 'Configurado (token ainda não gerado)'}
+                {auth.type === 'bearer_token'
+                  ? 'Bearer Token ativo'
+                  : auth.status === 'active'
+                    ? 'Token ativo em cache'
+                    : auth.status === 'expired'
+                      ? 'Token expirado (será renovado na próxima chamada)'
+                      : auth.status === 'needs_auth'
+                        ? 'Aguardando conexão OAuth'
+                        : auth.status === 'error'
+                          ? 'Erro na última renovação'
+                          : 'Configurado (token ainda não gerado)'}
               </span>
               {auth.hasRefreshToken && <Badge variant="outline">refresh_token salvo</Badge>}
             </div>
             <p className="mt-1 text-[12.5px] text-[var(--muted)]">
-              {auth.hasToken
-                ? formatExpiryLabel(auth.expiresAt)
-                : 'Clique em "Testar / Renovar" ou faça uma chamada para gerar o primeiro token.'}
+              {auth.type === 'bearer_token'
+                ? `Enviado automaticamente no cabeçalho ${auth.headerName} (${auth.tokenPrefix ? `prefixo "${auth.tokenPrefix.trim()}"` : 'sem prefixo'}) para os endpoints desta API.`
+                : auth.hasToken
+                  ? formatExpiryLabel(auth.expiresAt)
+                  : 'Clique em "Testar / Renovar" ou faça uma chamada para gerar o primeiro token.'}
             </p>
             {auth.lastError && <p className="mt-1.5 text-[12.5px] text-[var(--danger)]">{auth.lastError}</p>}
           </div>
 
-          <div className="flex flex-wrap items-center gap-2">
-            {auth.type === 'oauth2_authorization_code' && (
-              <Button type="button" size="sm" variant="outline" loading={connecting} onClick={handleSaveAndConnectOAuth}>
-                <ExternalLink /> {auth.hasToken ? 'Reconectar OAuth' : 'Conectar OAuth'}
-              </Button>
-            )}
-            {(auth.type !== 'oauth2_authorization_code' || auth.hasRefreshToken) && (
-              <Button type="button" size="sm" variant="outline" loading={refreshing} onClick={handleSaveAndRefresh}>
-                <RefreshCw /> Testar / Renovar
-              </Button>
-            )}
-            {auth.hasToken && (
-              <Button type="button" size="sm" variant="ghost" loading={disconnecting} onClick={handleDisconnect}>
-                <Unplug /> Limpar token
-              </Button>
-            )}
-          </div>
+          {auth.type !== 'bearer_token' && (
+            <div className="flex flex-wrap items-center gap-2">
+              {auth.type === 'oauth2_authorization_code' && (
+                <Button type="button" size="sm" variant="outline" loading={connecting} onClick={handleSaveAndConnectOAuth}>
+                  <ExternalLink /> {auth.hasToken ? 'Reconectar OAuth' : 'Conectar OAuth'}
+                </Button>
+              )}
+              {(auth.type !== 'oauth2_authorization_code' || auth.hasRefreshToken) && (
+                <Button type="button" size="sm" variant="outline" loading={refreshing} onClick={handleSaveAndRefresh}>
+                  <RefreshCw /> Testar / Renovar
+                </Button>
+              )}
+              {auth.hasToken && (
+                <Button type="button" size="sm" variant="ghost" loading={disconnecting} onClick={handleDisconnect}>
+                  <Unplug /> Limpar token
+                </Button>
+              )}
+            </div>
+          )}
         </div>
       )}
 
@@ -486,6 +513,47 @@ export function RestServiceAuthForm({
       {/* Card 2: Configuração específica do modo escolhido */}
       {authType !== 'none' && (
         <SectionCard title={providerTitle} description={providerDescription}>
+          {/* MODO 0: Bearer Token fixo no cabeçalho */}
+          {authType === 'bearer_token' && (
+            <>
+              <FormField
+                id="bt-token"
+                label="Bearer Token"
+                required={!hasBearerToken}
+                hint={
+                  hasBearerToken
+                    ? 'Token já salvo (cifrado). Deixe em branco para manter ou cole um novo para substituir.'
+                    : 'Cole apenas o valor do token — o prefixo abaixo (ex.: "Bearer ") é adicionado automaticamente.'
+                }
+                error={errors.token}
+              >
+                <Input
+                  type="password"
+                  className="code-block"
+                  placeholder={hasBearerToken ? '•••••••• (mantido)' : 'eyJhbGciOi... ou sk_live_...'}
+                  value={bearerToken}
+                  onChange={(e) => setBearerToken(e.target.value)}
+                />
+              </FormField>
+
+              <div className="grid gap-4 sm:grid-cols-2">
+                <FormField id="bt-header" label="Cabeçalho de destino" hint="Padrão: Authorization" error={errors.headerName}>
+                  <Input className="code-block" value={headerName} onChange={(e) => setHeaderName(e.target.value)} />
+                </FormField>
+                <FormField id="bt-prefix" label="Prefixo" hint='Padrão: "Bearer " (com espaço) ou deixe vazio.'>
+                  <Input className="code-block" value={tokenPrefix} onChange={(e) => setTokenPrefix(e.target.value)} />
+                </FormField>
+              </div>
+
+              <div className="rounded-[var(--radius-control)] border border-[var(--border)] bg-[var(--surface-footer)] px-3.5 py-2.5 text-[12px] text-[var(--muted)]">
+                <span className="font-medium text-[var(--title)]">Cabeçalho enviado nas requisições: </span>
+                <code className="code-block text-[var(--title)]">
+                  {(headerName.trim() || 'Authorization')}: {tokenPrefix}••••••••
+                </code>
+              </div>
+            </>
+          )}
+
           {/* MODO 1: OAuth 2.0 Client Credentials */}
           {authType === 'oauth2_client_credentials' && (
             <>
@@ -844,8 +912,8 @@ export function RestServiceAuthForm({
         </SectionCard>
       )}
 
-      {/* Card 3: Injeção & Renovação Automática */}
-      {authType !== 'none' && (
+      {/* Card 3: Injeção & Renovação Automática (apenas para modos dinâmicos com renovação) */}
+      {authType !== 'none' && authType !== 'bearer_token' && (
         <SectionCard
           title="Injeção nos endpoints e renovação inteligente"
           description="Como o token obtido é enviado nas chamadas dos endpoints desta API e quando renovar automaticamente."

@@ -73,7 +73,7 @@ export default function ApiServiceAuthPage({ params }: { params: Promise<{ id: s
           { label: service.name, href: `/endpoints?api=${service.id}` },
           { label: 'Autenticação' },
         ]}
-        description="Configure OAuth 2.0 ou um endpoint de geração de token uma única vez. Os endpoints que usam a autenticação da API compartilham esse token."
+        description="Configure um Bearer Token fixo, OAuth 2.0 ou um endpoint de geração de token uma única vez. Todos os endpoints que herdam a autenticação da API compartilham esse token."
       >
         <Button variant="outline" asChild>
           <Link href={`/endpoints?api=${service.id}`}>

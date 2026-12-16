@@ -410,6 +410,25 @@ export class RestEndpointsService {
     return result;
   }
 
+  async bulkSetEnabled(user: User, ids: string[], enabled: boolean) {
+    const uniqueIds = [...new Set(ids)];
+    const result = await prisma.restEndpoint.updateMany({
+      where: { userId: user.id, id: { in: uniqueIds } },
+      data: { enabled },
+    });
+    try {
+      await refreshUserBuiltinInstallations(user.id);
+    } catch {
+      throw new HttpException(
+        enabled
+          ? 'Endpoints ativados. Repita a ação para atualizar o catálogo do conector REST.'
+          : 'Endpoints desativados. Repita a ação para atualizar o catálogo do conector REST.',
+        503,
+      );
+    }
+    return { count: result.count, enabled };
+  }
+
   async remove(user: User, id: string) {
     await this.owned(user, id);
     await prisma.restEndpoint.delete({ where: { id } });
