@@ -44,6 +44,12 @@ const customHeaderSchema = z.object({
 const updateAuthSchema = z.discriminatedUnion('type', [
   z.object({ type: z.literal('none') }),
   z.object({
+    type: z.literal('bearer_token'),
+    token: z.string().max(8192).optional(),
+    headerName: z.string().trim().max(100).optional(),
+    tokenPrefix: z.string().max(64).optional(),
+  }),
+  z.object({
     type: z.literal('oauth2_client_credentials'),
     tokenUrl: z.string().trim().min(1, 'Informe a URL de token').max(2000),
     clientId: z.string().trim().min(1, 'Informe o Client ID').max(500),

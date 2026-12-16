@@ -553,12 +553,14 @@ export function RestEndpointHooksCard({
                 ) : hasConfiguredApiAuth ? (
                   <p className="mt-0.5 text-[var(--muted)]">
                     {useServiceAuth
-                      ? `Ativa (${selectedService.auth!.type === 'custom_token' ? 'Token gerenciado' : 'OAuth 2.0'} · header ${selectedService.auth!.headerName}). O Plugway verifica e renova o token automaticamente antes da chamada.`
+                      ? selectedService.auth!.type === 'bearer_token'
+                        ? `Ativa (Bearer Token · header ${selectedService.auth!.headerName}). O Plugway injeta o token automaticamente antes da chamada.`
+                        : `Ativa (${selectedService.auth!.type === 'custom_token' ? 'Token gerenciado' : 'OAuth 2.0'} · header ${selectedService.auth!.headerName}). O Plugway verifica e renova o token automaticamente antes da chamada.`
                       : 'Desativada para este endpoint.'}
                   </p>
                 ) : (
                   <p className="mt-0.5 text-[var(--muted)]">
-                    Nenhuma autenticação OAuth/Token configurada nesta API ainda.
+                    Nenhuma autenticação (Bearer Token / OAuth) configurada nesta API ainda.
                   </p>
                 )}
               </div>

@@ -14,6 +14,10 @@ import { RestEndpointsService } from './rest-endpoints.service';
 
 const slug = z.string().trim().toLowerCase();
 const activateDraftsSchema = z.object({ serviceId: z.string().uuid().nullable() });
+const bulkEnabledSchema = z.object({
+  ids: z.array(z.string().uuid()).min(1, 'Selecione ao menos um endpoint').max(500),
+  enabled: z.boolean(),
+});
 const name = z.string().trim().min(1, 'Informe um nome').max(80);
 const jsonObject = z.record(z.unknown()).nullable();
 
@@ -82,6 +86,15 @@ export class RestEndpointsController {
     @Body(new ZodPipe(activateDraftsSchema)) body: z.infer<typeof activateDraftsSchema>,
   ) {
     return this.svc.activateDrafts(user, body.serviceId);
+  }
+
+  @Post('bulk-enabled')
+  @HttpCode(200)
+  bulkSetEnabled(
+    @CurrentUser() user: User,
+    @Body(new ZodPipe(bulkEnabledSchema)) body: z.infer<typeof bulkEnabledSchema>,
+  ) {
+    return this.svc.bulkSetEnabled(user, body.ids, body.enabled);
   }
 
   @Get(':id')

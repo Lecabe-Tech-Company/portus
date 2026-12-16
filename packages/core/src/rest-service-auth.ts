@@ -11,6 +11,7 @@ import { decryptEndpointHeaders, parseUrlParams } from './rest';
 
 export const REST_SERVICE_AUTH_TYPES = [
   'none',
+  'bearer_token',
   'oauth2_client_credentials',
   'oauth2_authorization_code',
   'custom_token',
@@ -30,6 +31,13 @@ export interface ServiceAuthInjectionConfig {
   refreshMarginSec: number;
   retryOn401: boolean;
   retryOn403: boolean;
+}
+
+export interface BearerTokenAuthConfig {
+  type: 'bearer_token';
+  token: string;
+  headerName: string;
+  tokenPrefix: string;
 }
 
 export interface ClientCredentialsAuthConfig extends ServiceAuthInjectionConfig {
@@ -86,6 +94,7 @@ export interface CustomTokenAuthConfig extends ServiceAuthInjectionConfig {
 
 export type RestServiceAuthConfig =
   | { type: 'none' }
+  | BearerTokenAuthConfig
   | ClientCredentialsAuthConfig
   | AuthorizationCodeAuthConfig
   | CustomTokenAuthConfig;
@@ -236,15 +245,28 @@ export function maskRestServiceAuth(svc: Pick<
   const effectiveStatus =
     svc.authType === 'none'
       ? 'idle'
-      : svc.authStatus === 'active' && expired
-        ? 'expired'
-        : svc.authStatus;
+      : cfg.type === 'bearer_token'
+        ? cfg.token
+          ? 'active'
+          : 'idle'
+        : svc.authStatus === 'active' && expired
+          ? 'expired'
+          : svc.authStatus;
 
   let maskedConfig: Record<string, unknown> | null = null;
   let headerName = 'Authorization';
   let tokenPrefix = 'Bearer ';
 
-  if (cfg.type === 'oauth2_client_credentials') {
+  if (cfg.type === 'bearer_token') {
+    headerName = cfg.headerName;
+    tokenPrefix = cfg.tokenPrefix;
+    maskedConfig = {
+      type: cfg.type,
+      hasToken: Boolean(cfg.token),
+      headerName: cfg.headerName,
+      tokenPrefix: cfg.tokenPrefix,
+    };
+  } else if (cfg.type === 'oauth2_client_credentials') {
     headerName = cfg.headerName;
     tokenPrefix = cfg.tokenPrefix;
     maskedConfig = {
@@ -323,9 +345,9 @@ export function maskRestServiceAuth(svc: Pick<
     status: effectiveStatus,
     headerName,
     tokenPrefix,
-    hasToken: Boolean(tok?.accessToken),
+    hasToken: cfg.type === 'bearer_token' ? Boolean(cfg.token) : Boolean(tok?.accessToken),
     hasRefreshToken: Boolean(tok?.refreshToken),
-    expiresAt,
+    expiresAt: cfg.type === 'bearer_token' ? null : expiresAt,
     updatedAt: svc.authUpdatedAt?.toISOString() ?? null,
     lastError: svc.authLastError ?? null,
     callbackUrl: env.appUrl + REST_SERVICE_OAUTH_CALLBACK_PATH,
@@ -713,6 +735,9 @@ export async function refreshServiceAuthToken(
     if (svc.authType === 'none' || cfg.type === 'none') {
       throw new RestServiceAuthError('AUTH_NOT_CONFIGURED', 'Este serviço não possui autenticação gerenciada configurada.');
     }
+    if (cfg.type === 'bearer_token') {
+      throw new RestServiceAuthError('AUTH_NOT_REFRESHABLE', 'Token Bearer fixo não possui renovação automática.');
+    }
 
     const currentToken = decryptServiceAuthToken(svc.authToken);
     // Se outra requisição concorrente já renovou o token enquanto aguardávamos (401 race), reutilizar imediatamente!
@@ -782,6 +807,7 @@ export async function refreshServiceAuthToken(
 /**
  * Resolve o cabeçalho de autenticação gerenciada de um `RestService` para um endpoint:
  * - Respeita guarda de recursão (nunca injeta no próprio `authEndpointId`).
+ * - Para `bearer_token`, retorna diretamente o token fixo cifrado na configuração (sem renovação).
  * - Usa token em cache se ainda válido acima da margem proativa (`refreshMarginSec`).
  * - Caso expirado/ausente ou `forceRefresh`, renova com single-flight lock.
  */
@@ -796,13 +822,27 @@ export async function resolveServiceAuthHeader(
   const cfg = decryptServiceAuthConfig(svc.authConfig);
   if (cfg.type === 'none') return null;
 
+  const headerName = cfg.headerName?.trim() || 'Authorization';
+  const tokenPrefix = cfg.tokenPrefix ?? 'Bearer ';
+
+  if (cfg.type === 'bearer_token') {
+    if (!cfg.token) return null;
+    return {
+      headerName,
+      headerValue: `${tokenPrefix}${cfg.token}`,
+      secretValue: cfg.token,
+      fromCache: true,
+      retryOn401: false,
+      retryOn403: false,
+      expiresAt: null,
+    };
+  }
+
   // Guarda contra recursão infinita: o próprio endpoint de login/token nunca herda o token do serviço
   if (cfg.type === 'custom_token' && cfg.source === 'endpoint' && opts.endpointId && cfg.authEndpointId === opts.endpointId) {
     return null;
   }
 
-  const headerName = cfg.headerName?.trim() || 'Authorization';
-  const tokenPrefix = cfg.tokenPrefix ?? 'Bearer ';
   const marginMs = Math.max(0, cfg.refreshMarginSec ?? 60) * 1000;
 
   if (!opts.forceRefresh) {

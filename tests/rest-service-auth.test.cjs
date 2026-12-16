@@ -151,6 +151,32 @@ test('maskRestServiceAuth never exposes clientSecret, custom secret headers, bod
   assert.ok(!customJson.includes('PASSWORD_NEVER_LEAK_555'), 'direct body secret must never leak');
   assert.ok(customJson.includes('visible-val'), 'non-secret header remains visible');
   assert.equal(customMasked.config.hasBody, true);
+
+  const secretBearer = 'STATIC_BEARER_TOKEN_NEVER_LEAK_444';
+  const bearerMasked = maskRestServiceAuth({
+    authType: 'bearer_token',
+    authConfig: encryptServiceAuthConfig({
+      type: 'bearer_token',
+      token: secretBearer,
+      headerName: 'Authorization',
+      tokenPrefix: 'Bearer ',
+    }),
+    authToken: null,
+    authTokenExpiresAt: null,
+    authStatus: 'active',
+    authLastError: null,
+    authUpdatedAt: new Date(),
+  });
+
+  const bearerJson = JSON.stringify(bearerMasked);
+  assert.ok(!bearerJson.includes(secretBearer), 'bearer token must never leak');
+  assert.equal(bearerMasked.type, 'bearer_token');
+  assert.equal(bearerMasked.status, 'active');
+  assert.equal(bearerMasked.hasToken, true);
+  assert.equal(bearerMasked.headerName, 'Authorization');
+  assert.equal(bearerMasked.tokenPrefix, 'Bearer ');
+  assert.equal(bearerMasked.expiresAt, null);
+  assert.equal(bearerMasked.config.hasToken, true);
 });
 
 test('parseEndpointHooks safely normalizes pre/post hooks and rejects malformed payloads', () => {

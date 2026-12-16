@@ -346,9 +346,10 @@ enum RestResponsePolicy {
   redacted_body
 }
 
-/// Modo de autenticação gerenciada por serviço REST (OAuth 2.0 / endpoint de token customizado).
+/// Modo de autenticação gerenciada por serviço REST (Bearer Token, OAuth 2.0 ou endpoint de token customizado).
 enum RestServiceAuthType {
   none
+  bearer_token
   oauth2_client_credentials
   oauth2_authorization_code
   custom_token

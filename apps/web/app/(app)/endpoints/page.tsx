@@ -5,6 +5,7 @@ import styles from './endpoint-list.module.css';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   ArrowRight,
+  CheckCircle2,
   ChevronLeft,
   ChevronRight,
   Download,
@@ -13,6 +14,7 @@ import {
   Layers,
   Pencil,
   Plus,
+  Power,
   Search,
   Trash2,
   Webhook,
@@ -57,6 +59,9 @@ function authBadge(svc: RestServiceSummary) {
   const auth = svc.auth;
   if (!auth || auth.type === 'none') {
     return <Badge variant="neutral">Sem auth</Badge>;
+  }
+  if (auth.type === 'bearer_token' && auth.status === 'active') {
+    return <Badge variant="positive">Bearer Token</Badge>;
   }
   if (auth.status === 'active') {
     return <Badge variant="positive">OAuth / Token ativo</Badge>;
@@ -170,8 +175,11 @@ export default function ApisPage() {
   const [method, setMethod] = useState<string>('all');
   const [draftsOnly, setDraftsOnly] = useState(false);
   const [page, setPage] = useState(0);
+  const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
+  const [togglingIds, setTogglingIds] = useState<Set<string>>(new Set());
+  const [bulkLoading, setBulkLoading] = useState(false);
   const listRef = useRef<HTMLDivElement>(null);
-  const perPage = useFitCount(listRef, 48, { reserve: 40 }) ?? 10;
+  const perPage = useFitCount(listRef, 48, { reserve: 80 }) ?? 10;
 
   const scoped = useMemo(
     () => endpoints.filter((e) => apiFilter === 'all' || (apiFilter === 'none' ? !e.serviceId : e.serviceId === apiFilter)),
@@ -196,12 +204,96 @@ export default function ApisPage() {
       (!term || `${e.name} ${e.slug} ${e.url} ${e.description}`.toLowerCase().includes(term)));
   }, [scoped, category, method, draftsOnly, q]);
   useEffect(() => setPage(0), [apiFilter, category, method, draftsOnly, q, perPage]);
-  useEffect(() => setCategory('all'), [apiFilter]);
+  useEffect(() => {
+    setCategory('all');
+    setSelectedIds(new Set());
+  }, [apiFilter]);
+  useEffect(() => {
+    const valid = new Set(endpoints.map((e) => e.id));
+    setSelectedIds((prev) => {
+      let changed = false;
+      const next = new Set<string>();
+      for (const id of prev) {
+        if (valid.has(id)) next.add(id);
+        else changed = true;
+      }
+      return changed ? next : prev;
+    });
+  }, [endpoints]);
+
   const pages = Math.max(1, Math.ceil(listed.length / perPage));
   const current = Math.min(page, pages - 1);
   const visible = listed.slice(current * perPage, (current + 1) * perPage);
   const activeService = services.find((s) => s.id === apiFilter) ?? null;
   const drafts = scoped.filter((e) => !e.enabled).length;
+  const listedDraftIds = useMemo(() => listed.filter((e) => !e.enabled).map((e) => e.id), [listed]);
+  const allVisibleSelected = visible.length > 0 && visible.every((e) => selectedIds.has(e.id));
+  const someVisibleSelected = visible.some((e) => selectedIds.has(e.id));
+  const selectedInListedCount = useMemo(() => listed.filter((e) => selectedIds.has(e.id)).length, [listed, selectedIds]);
+
+  function toggleSelectOne(id: string, checked: boolean) {
+    setSelectedIds((prev) => {
+      const next = new Set(prev);
+      if (checked) next.add(id);
+      else next.delete(id);
+      return next;
+    });
+  }
+
+  function toggleSelectVisible() {
+    setSelectedIds((prev) => {
+      const next = new Set(prev);
+      if (allVisibleSelected) {
+        for (const e of visible) next.delete(e.id);
+      } else {
+        for (const e of visible) next.add(e.id);
+      }
+      return next;
+    });
+  }
+
+  function selectAllListed() {
+    setSelectedIds(new Set(listed.map((e) => e.id)));
+  }
+
+  async function toggleEndpointEnabled(ep: RestEndpointSummary) {
+    const nextEnabled = !ep.enabled;
+    setTogglingIds((prev) => new Set(prev).add(ep.id));
+    try {
+      await api.patch(`/rest-endpoints/${ep.id}`, { enabled: nextEnabled });
+      toast.success(nextEnabled ? `"${ep.name}" ativado.` : `"${ep.name}" desativado.`);
+      await Promise.all([endpointsApi.reload(), servicesApi.reload()]);
+    } catch (err) {
+      toast.error(errorMessage(err));
+    } finally {
+      setTogglingIds((prev) => {
+        const next = new Set(prev);
+        next.delete(ep.id);
+        return next;
+      });
+    }
+  }
+
+  async function runBulkEnabled(ids: string[], enabled: boolean) {
+    if (ids.length === 0) return;
+    setBulkLoading(true);
+    try {
+      const res = await api.post<{ count: number; enabled: boolean }>('/rest-endpoints/bulk-enabled', { ids, enabled });
+      const count = res.count ?? ids.length;
+      toast.success(
+        enabled
+          ? `${count} ${count === 1 ? 'endpoint ativado' : 'endpoints ativados'}.`
+          : `${count} ${count === 1 ? 'endpoint desativado' : 'endpoints desativados'}.`,
+      );
+      setSelectedIds(new Set());
+      await Promise.all([endpointsApi.reload(), servicesApi.reload()]);
+    } catch (err) {
+      toast.error(errorMessage(err));
+    } finally {
+      setBulkLoading(false);
+    }
+  }
+
   const chip = (on: boolean) => cn('shrink-0 rounded-full border px-2.5 py-0.5 text-[12px] font-medium', on ? 'border-[var(--accent)] bg-[var(--accent)] text-[var(--on-accent)]' : 'border-[var(--border)] bg-[var(--surface)] text-[var(--text)] hover:border-[var(--accent)]');
 
   return (
@@ -246,7 +338,17 @@ export default function ApisPage() {
                 className={cn('flex w-full items-center justify-between gap-2 rounded-md px-2.5 py-2 text-left text-[13px]', apiFilter === row.id ? 'bg-[var(--surface-warm)] font-semibold text-[var(--title)]' : 'text-[var(--text)] hover:bg-[var(--surface-muted)]')}>
                 <span className="min-w-0">
                   <span className="block truncate">{row.name}</span>
-                  {row.svc && <span className="block truncate text-[11.5px] font-normal text-[var(--muted)]">{row.svc.auth && row.svc.auth.type !== 'none' ? (row.svc.auth.status === 'active' ? 'Autenticação ativa' : 'Autenticação pendente') : 'Sem autenticação'}</span>}
+                  {row.svc && (
+                    <span className="block truncate text-[11.5px] font-normal text-[var(--muted)]">
+                      {row.svc.auth && row.svc.auth.type !== 'none'
+                        ? row.svc.auth.type === 'bearer_token'
+                          ? 'Bearer Token'
+                          : row.svc.auth.status === 'active'
+                            ? 'Autenticação ativa'
+                            : 'Autenticação pendente'
+                        : 'Sem autenticação'}
+                    </span>
+                  )}
                 </span>
                 <span className="shrink-0 tabular-nums text-[11.5px] text-[var(--muted)]">{row.count}</span>
               </button>
@@ -298,6 +400,80 @@ export default function ApisPage() {
               </div>
 
               <div ref={listRef} className="flex min-h-0 flex-col rounded-[var(--radius-control)] border border-[var(--border)] bg-[var(--surface)]">
+                {listed.length > 0 && (
+                  <div className="flex min-h-10 shrink-0 flex-wrap items-center justify-between gap-2 border-b border-[var(--border)] bg-[var(--surface-footer)]/60 px-3 py-1.5 text-[12px]">
+                    <div className="flex flex-wrap items-center gap-2.5">
+                      <Checkbox
+                        aria-label={allVisibleSelected ? 'Desmarcar endpoints visíveis' : 'Selecionar endpoints visíveis'}
+                        checked={allVisibleSelected ? true : someVisibleSelected ? 'indeterminate' : false}
+                        onCheckedChange={() => toggleSelectVisible()}
+                      />
+                      {selectedIds.size > 0 ? (
+                        <>
+                          <span className="font-medium text-[var(--title)] tabular-nums">
+                            {selectedIds.size} {selectedIds.size === 1 ? 'selecionado' : 'selecionados'}
+                          </span>
+                          {allVisibleSelected && listed.length > visible.length && selectedInListedCount < listed.length && (
+                            <button
+                              type="button"
+                              onClick={selectAllListed}
+                              className="cursor-pointer font-medium text-[var(--accent-strong)] underline-offset-2 hover:underline"
+                            >
+                              Selecionar todos os {listed.length} filtrados
+                            </button>
+                          )}
+                          <button
+                            type="button"
+                            onClick={() => setSelectedIds(new Set())}
+                            className="cursor-pointer text-[var(--muted)] hover:text-[var(--title)]"
+                          >
+                            Limpar
+                          </button>
+                        </>
+                      ) : (
+                        <span className="text-[var(--muted)] tabular-nums">
+                          {listed.length} {listed.length === 1 ? 'endpoint' : 'endpoints'}
+                        </span>
+                      )}
+                    </div>
+
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      {selectedIds.size > 0 ? (
+                        <>
+                          <Button
+                            type="button"
+                            size="sm"
+                            variant="outline"
+                            loading={bulkLoading}
+                            onClick={() => runBulkEnabled([...selectedIds], true)}
+                          >
+                            <CheckCircle2 className="size-3.5" /> Ativar ({selectedIds.size})
+                          </Button>
+                          <Button
+                            type="button"
+                            size="sm"
+                            variant="ghost"
+                            loading={bulkLoading}
+                            onClick={() => runBulkEnabled([...selectedIds], false)}
+                          >
+                            <Power className="size-3.5" /> Desativar
+                          </Button>
+                        </>
+                      ) : listedDraftIds.length > 0 ? (
+                        <Button
+                          type="button"
+                          size="sm"
+                          variant="outline"
+                          loading={bulkLoading}
+                          onClick={() => runBulkEnabled(listedDraftIds, true)}
+                        >
+                          <CheckCircle2 className="size-3.5" /> Ativar {listedDraftIds.length} {listedDraftIds.length === 1 ? 'rascunho' : 'rascunhos'}
+                        </Button>
+                      ) : null}
+                    </div>
+                  </div>
+                )}
+
                 {listed.length === 0 ? (
                   <div className="grid flex-1 place-items-center p-6 text-center text-[13px] text-[var(--muted)]">
                     <div>
@@ -307,19 +483,52 @@ export default function ApisPage() {
                   </div>
                 ) : (
                   <ul className="relative min-h-0 flex-1 divide-y divide-[var(--border)] overflow-y-auto">
-                    {visible.map((e) => (
-                      <li key={e.id} className="h-12">
-                        <Link href={`/endpoints/${e.id}`} className="flex h-full items-center gap-3 px-3 hover:bg-[var(--surface-muted)]">
-                          <span className="w-14 shrink-0"><HttpMethodBadge method={e.method} /></span>
-                          <span className="min-w-0 flex-1">
-                            <span className="flex items-center gap-2 truncate text-[13px] font-medium text-[var(--title)]">{e.name}{!e.enabled && <Badge variant="neutral">Rascunho</Badge>}</span>
-                            <span className="code-block block truncate text-[11.5px] text-[var(--muted)]">{pathOf(e.url)}</span>
-                          </span>
-                          {apiFilter === 'all' && e.service && <span className="hidden shrink-0 text-[11.5px] text-[var(--muted)] xl:inline">{e.service.name}</span>}
-                          <ArrowRight className="size-3.5 shrink-0 text-[var(--muted)]" aria-hidden="true" />
-                        </Link>
-                      </li>
-                    ))}
+                    {visible.map((e) => {
+                      const isToggling = togglingIds.has(e.id);
+                      const isSelected = selectedIds.has(e.id);
+                      return (
+                        <li key={e.id} className={cn('flex h-12 items-center gap-2.5 px-3 hover:bg-[var(--surface-muted)]', isSelected && 'bg-[var(--accent-soft)]/35')}>
+                          <Checkbox
+                            aria-label={`Selecionar ${e.name}`}
+                            checked={isSelected}
+                            onCheckedChange={(v) => toggleSelectOne(e.id, Boolean(v))}
+                          />
+                          <Link href={`/endpoints/${e.id}`} className="flex h-full min-w-0 flex-1 items-center gap-3">
+                            <span className="w-14 shrink-0"><HttpMethodBadge method={e.method} /></span>
+                            <span className="min-w-0 flex-1">
+                              <span className="flex items-center gap-2 truncate text-[13px] font-medium text-[var(--title)]">{e.name}{!e.enabled && <Badge variant="neutral">Rascunho</Badge>}</span>
+                              <span className="code-block block truncate text-[11.5px] text-[var(--muted)]">{pathOf(e.url)}</span>
+                            </span>
+                            {apiFilter === 'all' && e.service && <span className="hidden shrink-0 text-[11.5px] text-[var(--muted)] xl:inline">{e.service.name}</span>}
+                          </Link>
+                          <button
+                            type="button"
+                            role="switch"
+                            aria-checked={e.enabled}
+                            aria-label={e.enabled ? `Desativar ${e.name}` : `Ativar ${e.name}`}
+                            title={e.enabled ? 'Endpoint ativo (clique para desativar)' : 'Rascunho inativo (clique para ativar)'}
+                            disabled={isToggling || bulkLoading}
+                            onClick={() => toggleEndpointEnabled(e)}
+                            className={cn(
+                              'relative inline-flex h-5 w-9 shrink-0 cursor-pointer items-center rounded-full border transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--focus-ring)] disabled:cursor-not-allowed disabled:opacity-50',
+                              e.enabled
+                                ? 'border-[var(--success)] bg-[var(--success)]'
+                                : 'border-[var(--border-strong)] bg-[var(--surface-muted)]',
+                            )}
+                          >
+                            <span
+                              className={cn(
+                                'pointer-events-none block size-3.5 rounded-full bg-white shadow-sm transition-transform',
+                                e.enabled ? 'translate-x-4' : 'translate-x-0.5',
+                              )}
+                            />
+                          </button>
+                          <Link href={`/endpoints/${e.id}`} aria-label={`Abrir ${e.name}`} className="shrink-0 text-[var(--muted)] hover:text-[var(--title)]">
+                            <ArrowRight className="size-3.5" aria-hidden="true" />
+                          </Link>
+                        </li>
+                      );
+                    })}
                   </ul>
                 )}
                 {pages > 1 && (

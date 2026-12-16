@@ -12,6 +12,7 @@ import {
   refreshUserBuiltinInstallations,
   startServiceOAuthAuthorization,
   type AuthorizationCodeAuthConfig,
+  type BearerTokenAuthConfig,
   type ClientCredentialsAuthConfig,
   type CustomTokenAuthConfig,
   type HttpMethod,
@@ -40,6 +41,12 @@ export interface UpdateRestServiceInput {
 
 export type UpdateRestServiceAuthInput =
   | { type: 'none' }
+  | {
+      type: 'bearer_token';
+      token?: string;
+      headerName?: string;
+      tokenPrefix?: string;
+    }
   | {
       type: 'oauth2_client_credentials';
       tokenUrl: string;
@@ -310,6 +317,39 @@ export class RestServicesService {
 
     let nextCfg: RestServiceAuthConfig;
     let invalidateToken = svc.authType !== input.type;
+
+    if (input.type === 'bearer_token') {
+      const prev = prevCfg.type === 'bearer_token' ? prevCfg : null;
+      const incomingToken = input.token?.trim() ?? '';
+      const token = incomingToken.length > 0 ? incomingToken : prev?.token ?? '';
+      if (!token) {
+        throw new BadRequestException({
+          message: 'Informe o Bearer token',
+          fields: { token: 'Obrigatório' },
+        });
+      }
+      const built: BearerTokenAuthConfig = {
+        type: 'bearer_token',
+        token,
+        headerName: this.sanitizeHeaderName(input.headerName),
+        tokenPrefix: input.tokenPrefix ?? 'Bearer ',
+      };
+      const updated = await prisma.restService.update({
+        where: { id: svc.id },
+        data: {
+          authType: 'bearer_token',
+          authConfig: encryptServiceAuthConfig(built),
+          authToken: null,
+          authTokenExpiresAt: null,
+          authCodeVerifier: null,
+          authStatus: 'active',
+          authLastError: null,
+          authUpdatedAt: new Date(),
+        },
+        include: { endpoints: { select: { enabled: true } } },
+      });
+      return this.serialize(updated);
+    }
 
     if (input.type === 'oauth2_client_credentials') {
       const prev = prevCfg.type === 'oauth2_client_credentials' ? prevCfg : null;
