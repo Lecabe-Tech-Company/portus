@@ -6,8 +6,8 @@ import { CurrentUser, Public } from '../common/session';
 import { ZodPipe } from '../common/zod';
 import { SkillsService } from './skills.service';
 
-const startImport = z.object({ source: z.string().trim().min(1).max(2048) }).strict();
-const updateSource = startImport.partial();
+const startImport = z.object({ source: z.string().trim().min(1).max(2048), plugin: z.boolean().optional() }).strict();
+const updateSource = startImport.pick({ source: true }).partial();
 const publish = z.object({
   revisionId: z.string().uuid(),
   expectedRevisionId: z.string().uuid().nullable(),
@@ -33,7 +33,7 @@ export class SkillsController {
   @Post('imports')
   @HttpCode(202)
   start(@CurrentUser() user: User, @Body(new ZodPipe(startImport)) input: z.infer<typeof startImport>) {
-    return this.skills.enqueue(user.id, input.source);
+    return this.skills.enqueue(user.id, input.source, input.plugin);
   }
 
   @Get('imports/:id')

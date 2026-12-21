@@ -545,6 +545,7 @@ model SkillImportJob {
   userId     String
   user       User @relation(fields: [userId], references: [id], onDelete: Cascade)
   source     String
+  plugin     Boolean  @default(false)
   status     String
   leaseUntil DateTime?
   attemptId  String?

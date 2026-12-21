@@ -20,7 +20,7 @@ import type { PublishSkills, RecordSkillCheck } from './skills.controller';
 type BuiltPackage = Awaited<ReturnType<typeof buildSkillImport>>;
 type Manifest = Pick<BuiltPackage, 'skills' | 'artifacts'>;
 const packageFields = { id: true, sourceKey: true, source: true, name: true, publishedRevisionId: true, publicationVersion: true } as const;
-const jobFields = { id: true, status: true, packageId: true, revisionId: true, error: true } as const;
+const jobFields = { id: true, status: true, packageId: true, revisionId: true, error: true, plugin: true } as const;
 const ticketPayload = z.object({
   grantId: z.string().uuid(), userId: z.string().uuid(), skillId: z.string().uuid(),
   revisionId: z.string().uuid(), sha256: z.string().regex(/^[0-9a-f]{64}$/),
@@ -55,15 +55,16 @@ export class SkillsService {
   private working = false;
   constructor(private readonly redis: RedisService) {}
 
-  enqueue(userId: string, source: string) {
-    return this.queueImport(userId, source);
+  enqueue(userId: string, source: string, plugin = false) {
+    return this.queueImport(userId, { source, plugin });
   }
 
   update(userId: string, packageId: string, source?: string) {
-    return this.queueImport(userId, source, packageId);
+    return this.queueImport(userId, { source, packageId });
   }
 
-  private async queueImport(userId: string, suppliedSource?: string, packageId?: string) {
+  private async queueImport(userId: string, input: { source?: string; packageId?: string; plugin?: boolean }) {
+    const { packageId } = input;
     const job = await prisma.$transaction(async tx => {
       // Serializa submissões simultâneas da mesma conta.
       await tx.$queryRaw`SELECT id FROM "User" WHERE id = ${userId} FOR UPDATE`;
@@ -71,10 +72,11 @@ export class SkillsService {
         where: { id: packageId, userId }, select: { source: true, sourceKey: true },
       }) : null;
       if (packageId && !pkg) throw notFound();
-      const source = suppliedSource ?? pkg?.source;
+      const source = input.source ?? pkg?.source;
+      const plugin = pkg ? pkg.sourceKey.startsWith('plugin:') : input.plugin ?? false;
       if (!source) throw new BadRequestException('Informe a origem deste pacote para atualizá-lo.');
       try {
-        const sourceKey = sourceKeyOf(parseSource(source));
+        const sourceKey = sourceKeyOf(parseSource(source, plugin), plugin);
         if (pkg && sourceKey !== pkg.sourceKey) {
           throw new BadRequestException('A origem precisa apontar para o mesmo repositório e pasta deste pacote.');
         }
@@ -86,10 +88,10 @@ export class SkillsService {
         where: { userId, status: { in: ['queued', 'running'] } }, select: { ...jobFields, source: true },
       });
       if (active) {
-        if (active.source !== source) throw new ConflictException('Aguarde a importação em andamento');
+        if (active.source !== source || active.plugin !== plugin) throw new ConflictException('Aguarde a importação em andamento');
         return { id: active.id, status: active.status };
       }
-      return tx.skillImportJob.create({ data: { userId, source, status: 'queued' }, select: { id: true, status: true } });
+      return tx.skillImportJob.create({ data: { userId, source, plugin, status: 'queued' }, select: { id: true, status: true } });
     });
     void this.runNext();
     return job;
@@ -125,14 +127,14 @@ export class SkillsService {
         staging = join(this.directory, 'import-' + attemptId);
         await mkdir(staging, { mode: 0o700 });
         // Keep grants tied to their original path across moves, splits and rollbacks.
-        const sourceKey = sourceKeyOf(parseSource(job.source));
-        const previousSkills = await prisma.$queryRaw<{ key: string; sourcePath: string | null; commit: string | null }[]>`
+        const sourceKey = sourceKeyOf(parseSource(job.source, job.plugin), job.plugin);
+        const previousSkills = job.plugin ? [] : await prisma.$queryRaw<{ key: string; sourcePath: string | null; commit: string | null }[]>`
           SELECT DISTINCT meta.key, meta."sourcePath",
             CASE WHEN meta."sourcePath" IS NULL THEN r.provenance ->> 'commit' END AS commit
           FROM "SkillPackage" p JOIN "SkillRevision" r ON r."packageId" = p.id
           CROSS JOIN LATERAL jsonb_to_recordset(r.manifest -> 'skills') AS meta(key text, "sourcePath" text)
           WHERE p."userId" = ${job.userId} AND p."sourceKey" = ${sourceKey}`;
-        const result = await buildSkillImport(job.source, staging, previousSkills);
+        const result = await buildSkillImport(job.source, staging, previousSkills, job.plugin);
         const useR2 = isSkillR2Enabled();
         for (const artifact of result.artifacts) {
           if (artifact.filename !== artifact.sha256 + '.zip' || !/^[a-f0-9]{64}$/.test(artifact.sha256)) {
@@ -205,8 +207,8 @@ export class SkillsService {
       return {
         id: row.id, revision: row.revision, createdAt: row.createdAt, provenance: row.provenance,
         selectedSkillIds: row.selectedSkillIds, publishedAt: row.publishedAt, checks: row.checks,
-        skills: skills.map(({ key, name, description, dependencies, explicitOnly, sourcePath }) => ({
-          id: ids.get(key), key, name, description, dependencies, explicitOnly, sourcePath,
+        skills: skills.map(({ key, name, description, dependencies, explicitOnly, sourcePath, plugin }) => ({
+          id: ids.get(key), key, name, description, dependencies, explicitOnly, sourcePath, plugin,
         })),
         artifacts: artifacts.map(({ client, platform, skillKeys, requiresInstaller, instructions, size, sha256 }) => ({ client, platform, skillKeys, requiresInstaller, instructions, size, sha256 })),
       };

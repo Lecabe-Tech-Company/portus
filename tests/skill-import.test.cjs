@@ -96,6 +96,66 @@ test('GitHub import isolates skill bytes, preserves references and alias, produc
   assert.deepEqual((await buildSkillImport('https://github.com/owner/demo',dir)).artifacts,r.artifacts);
 });
 
+test('native plugin import works without SKILL.md and preserves complete, separately scoped plugin directories', async t => {
+  const dir = await mkdtemp(join(tmpdir(), 'plugway-native-plugins-'));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  const sha = 'd'.repeat(40);
+  const codex = JSON.stringify({ name: 'planner', description: 'Project planner', version: '1.0.0' });
+  const claude = JSON.stringify({ name: 'planner-claude' });
+  const entries = [
+    ['LICENSE', 'license'],
+    ['plugins/planner/.codex-plugin/plugin.json', codex],
+    ['plugins/planner/.claude-plugin/plugin.json', claude],
+    ['plugins/planner/.mcp.json', '{}'],
+    ['plugins/planner/agents/writer.md', 'Writer'],
+    ['plugins/planner/commands/plan.md', 'Build a plan'],
+    ['plugins/planner/hooks/hooks.json', '{}'],
+    ['plugins/planner/scripts/notify.sh', '#!/bin/sh\n', { mode: 0o755 }],
+    ['plugins/planner/assets/data.bin', Buffer.from([0, 255, 128])],
+    ['plugins/other/.claude-plugin/plugin.json', '{"name":"other"}'],
+    ['plugins/other/scripts/private.sh', '#!/bin/sh\n'],
+    ['unrelated.txt', 'Outside every plugin'],
+  ];
+  let archive = await tgz(entries);
+  const requests = [];
+  t.mock.method(http, 'pinnedHttpRequest', async url => {
+    requests.push(url.href);
+    return url.hostname === 'api.github.com' ? Response.json({ sha }) : new Response(archive);
+  });
+
+  const url = 'https://github.com/owner/demo';
+  await assert.rejects(buildSkillImport(url, dir), /Nenhuma skill/);
+  const pkg = await buildSkillImport(url, dir, [], true);
+  assert.equal(pkg.sourceKey, 'plugin:github:owner/demo');
+  assert.equal(pkg.skills.length, 2);
+  const planner = pkg.skills.find(s => s.name === 'planner');
+  assert.deepEqual(planner.plugin, [
+    { client: 'codex', name: 'planner', manifestPath: '.codex-plugin/plugin.json' },
+    { client: 'claude-code', name: 'planner-claude', manifestPath: '.claude-plugin/plugin.json' },
+  ]);
+  const artifact = pkg.artifacts.find(a => a.skillKeys.includes(planner.key));
+  const zip = new AdmZip(await readFile(join(dir, artifact.filename)));
+  for (const [file, content] of entries.filter(([file]) => file.startsWith('plugins/planner/'))) {
+    assert.deepEqual(zip.readFile(file.slice('plugins/planner/'.length)), Buffer.from(content));
+  }
+  assert.equal((zip.getEntry('scripts/notify.sh').attr >>> 16) & 0o777, 0o755);
+  assert.equal(zip.readAsText('LICENSE'), 'license');
+  assert.equal(zip.getEntry('scripts/private.sh'), null);
+  assert.equal(zip.getEntry('unrelated.txt'), null);
+
+  const folder = await buildSkillImport(url + '/tree/stable/plugins/planner', dir, [], true);
+  assert.equal(folder.sourceKey, 'plugin:github:owner/demo#plugins/planner');
+  assert.equal(folder.skills[0].key, planner.key);
+  assert.deepEqual(folder.artifacts, [artifact]);
+  assert.ok(requests.some(url => url.endsWith('/commits/stable')));
+
+  archive = await tgz(entries.map(([path, body, extra]) => [path, path.endsWith('/plan.md') ? 'Plan revision two' : body, extra]));
+  const updated = await buildSkillImport(url, dir, [], true);
+  assert.notEqual(updated.revision, pkg.revision);
+  assert.equal(updated.skills.find(s => s.name === 'planner').key, planner.key);
+  await assert.rejects(buildSkillImport('npx skills add owner/demo', dir, [], true), /URL pública/);
+});
+
 test('package metadata budget also applies across small individually valid skills',async t => {
   const dir = await mkdtemp(join(tmpdir(),'plugway-budget-'));
   t.after(() => rm(dir,{recursive:true,force:true}));

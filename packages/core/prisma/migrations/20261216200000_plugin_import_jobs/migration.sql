@@ -1,0 +1,1 @@
+ALTER TABLE "SkillImportJob" ADD COLUMN "plugin" BOOLEAN NOT NULL DEFAULT false;

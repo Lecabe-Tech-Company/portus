@@ -15,9 +15,9 @@ const impeccable = new RegExp('^npx impeccable(?:@(' + selector + '))? install$'
 export type SkillSource = {repo: string; npmVersion?: string; installer?: string; ref?: string; path?: string};
 
 /** Identidade do pacote: o repositório, ou o repositório + pasta quando a importação é parcial. */
-export const sourceKeyOf = (s: SkillSource) => 'github:' + s.repo + (s.path ? '#' + s.path : '');
+export const sourceKeyOf = (s: SkillSource, plugin = false) => (plugin ? 'plugin:' : '') + 'github:' + s.repo + (s.path ? '#' + s.path : '');
 
-export function parseSource(source: string): SkillSource {
+export function parseSource(source: string, plugin = false): SkillSource {
   const input = source.trim();
   const tree = treeURL.exec(input);
   if (tree) {
@@ -28,11 +28,12 @@ export function parseSource(source: string): SkillSource {
       return { repo: value, ref: tree[2], path };
     }
   }
-  const git = repoURL.exec(input), skills = wrapper.exec(input);
+  const git = repoURL.exec(input), skills = plugin ? null : wrapper.exec(input);
   if (git || skills) {
     const value = (git?.[1] ?? skills![2]).toLowerCase().replace(/\.git$/, '');
     if (value.split('/').every(s => s && s !== '.' && s !== '..')) return { repo: value, ...(skills && {installer: skills[1] ?? 'latest'}) };
   }
+  if (plugin) throw new SkillImportError('Informe a URL pública de um repositório ou de uma pasta de plugin no GitHub.');
   const g = gsd.exec(input), i = impeccable.exec(input);
   if (g) return { repo: 'open-gsd/gsd-core', npmVersion: g[1] ?? 'latest' };
   if (i) return { repo: 'pbakaus/impeccable', npmVersion: i[1] ?? 'latest' };

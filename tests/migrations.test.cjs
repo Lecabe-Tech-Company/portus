@@ -93,16 +93,18 @@ test('B17/T59 migration of populated legacy schema and repeat deploy', { timeout
     const oldPackageId = randomUUID();
     await db.$executeRaw`INSERT INTO "SkillPackage" ("id","userId","sourceKey","name","updatedAt") VALUES (${oldPackageId},${user.id},'github:fixture/old','Legacy package',now())`;
     const skillSource = 'https://github.com/fixture/old';
-    await db.skillImportJob.createMany({ data: [
-      { userId: user.id, packageId: oldPackageId, status: 'ready', source: skillSource, updatedAt: new Date(0) },
-      { userId: user.id, packageId: oldPackageId, status: 'failed', source: skillSource + '/tree/main/missing', updatedAt: new Date(1) },
-    ] });
+    const oldJob = randomUUID();
+    await db.$executeRaw`INSERT INTO "SkillImportJob" (id, "userId", "packageId", status, source, "updatedAt") VALUES
+      (${oldJob}, ${user.id}, ${oldPackageId}, 'ready', ${skillSource}, ${new Date(0)}),
+      (${randomUUID()}, ${user.id}, ${oldPackageId}, 'failed', ${skillSource + '/tree/main/missing'}, ${new Date(1)})`;
     copy('20261202010000_skill_publication_version');
     copy('20261216190000_skill_package_source');
+    copy('20261216200000_plugin_import_jobs');
     deploy();
     const oldPackage = await db.skillPackage.findUniqueOrThrow({where: {id: oldPackageId}});
     assert.equal(oldPackage.publicationVersion, 0);
     assert.equal(oldPackage.source, skillSource);
+    assert.equal((await db.skillImportJob.findUniqueOrThrow({ where: { id: oldJob } })).plugin, false);
     deploy();
     const migratedGrant = await db.accessGrant.findUniqueOrThrow({where: {id: previousGrant.id}, include: {skills: true}});
     assert.deepEqual(migratedGrant.skills, []);

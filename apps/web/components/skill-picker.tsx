@@ -15,6 +15,7 @@ export type SkillOption = {
   key?: string;
   slug?: string;
   sourcePath?: string | null;
+  plugin?: { client: 'codex' | 'claude-code'; name: string; manifestPath: string }[] | null;
   dependencies: string[];
 };
 
@@ -41,7 +42,7 @@ export function SkillPicker({ items, selected, onChange, legend = 'Skills libera
       [...categorize(list, (s) => s.key ?? s.slug ?? s.name, skillCategory)].flatMap(([category, group]) =>
         group.map((s) => ({
           id: s.id,
-          label: s.name,
+          label: s.plugin?.length ? `${s.name} (plugin)` : s.name,
           description: [s.description, s.dependencies.length ? `Também requer: ${s.dependencies.join(', ')}` : '', s.sourcePath ?? ''].filter(Boolean).join('\n'),
           group: category,
           ...(multiPackage ? { section: pkg } : {}),
