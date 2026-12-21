@@ -126,7 +126,10 @@ export function previewOfficialRestPreset(slug: string) {
     servers: preset.baseUrl ? [{ url: preset.baseUrl }] : [], paths,
     components: { securitySchemes: { vendor: scheme } }, security: [{ vendor: [] }],
   }));
-  return { ...preview, detectedFramework: 'Catálogo de APIs oficiais', serviceSuggestion: {
-    ...preview.serviceSuggestion, slug: preset.slug, docsUrl: preset.docsUrl, sourceFormat: 'official-rest',
-  } };
+  return {
+    ...preview,
+    detectedFramework: 'Catálogo de APIs oficiais',
+    serviceSuggestion: { ...preview.serviceSuggestion, slug: preset.slug, docsUrl: preset.docsUrl, sourceFormat: 'official-rest' },
+    operations: preview.operations.map((operation) => ({ ...operation, description: operation.description === operation.name ? '' : operation.description })),
+  };
 }
