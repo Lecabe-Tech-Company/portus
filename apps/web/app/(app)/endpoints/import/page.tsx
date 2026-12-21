@@ -2,11 +2,13 @@
 
 import { SearchSelect } from '@/components/ui/search-select';
 
-import { useEffect, useMemo, useRef, useState } from 'react';
-import { useRouter } from 'next/navigation';
+import { Suspense, useEffect, useMemo, useRef, useState } from 'react';
+import Link from 'next/link';
+import { useRouter, useSearchParams } from 'next/navigation';
 import {
   AlertTriangle,
   ArrowLeft,
+  BookOpen,
   CheckCircle2,
   FileUp,
   Globe,
@@ -39,13 +41,12 @@ import type {
   ApiImportPreviewResponse,
   HttpMethod,
   ImportedOperationPreview,
+  OfficialRestApi,
   RestServiceSummary,
 } from '@/lib/types';
 
 type SourceMode = 'url' | 'document' | 'official';
 type ServiceMode = 'create' | 'existing' | 'none';
-
-type OfficialApi = { slug: string; name: string; docsUrl: string; baseUrl?: string; setup: string };
 
 interface HeaderRow {
   name: string;
@@ -73,13 +74,22 @@ const SELECT_CLS =
   'h-9 w-full rounded-[var(--radius-control)] border border-[var(--border)] bg-[var(--surface)] px-2.5 text-[13px] text-[var(--title)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--focus-ring)] focus-visible:ring-offset-1 focus-visible:ring-offset-[var(--surface)]';
 
 export default function ImportApiPage() {
+  return <Suspense fallback={<PageHeader title="Importar API" />}><ImportApiRoute /></Suspense>;
+}
+
+function ImportApiRoute() {
+  const preset = useSearchParams().get('preset') ?? '';
+  return <ImportApiFlow key={preset} preset={preset} />;
+}
+
+function ImportApiFlow({ preset }: { preset: string }) {
   const router = useRouter();
   const servicesApi = useApi<RestServiceSummary[]>('/rest-services');
 
   // Passo 1: origem
-  const [sourceMode, setSourceMode] = useState<SourceMode>('url');
-  const [officialSlug, setOfficialSlug] = useState('');
-  const officialApis = useApi<OfficialApi[]>(sourceMode === 'official' ? '/rest-endpoints/import/official' : null);
+  const [sourceMode, setSourceMode] = useState<SourceMode>(preset ? 'official' : 'url');
+  const [officialSlug, setOfficialSlug] = useState(preset);
+  const officialApis = useApi<OfficialRestApi[]>(sourceMode === 'official' ? '/rest-endpoints/import/official' : null);
   const officialApi = officialApis.data?.find((item) => item.slug === officialSlug);
   const [url, setUrl] = useState('');
   const [showDiscoveryHeaders, setShowDiscoveryHeaders] = useState(false);
@@ -514,12 +524,14 @@ export default function ImportApiPage() {
     <>
       <PageHeader
         title="Importar API"
-        description="Cole o link da documentação (OpenAPI, Swagger, Scribe, ReadMe, Mintlify, Stripe, etc.) ou envie JSON/YAML para importar os endpoints."
+        description="Use um modelo do catálogo, cole o link da documentação ou envie uma especificação JSON/YAML."
         breadcrumbs={[
           { label: 'APIs', href: '/endpoints' },
           { label: 'Importar API' },
         ]}
-      />
+      >
+        <Button variant="outline" asChild><Link href="/catalog/apis"><BookOpen /> Catálogo de APIs</Link></Button>
+      </PageHeader>
 
       {/* Stepper guiado em 3 etapas */}
       <ol
@@ -528,7 +540,7 @@ export default function ImportApiPage() {
       >
         {(
           [
-            { n: 1, label: 'Fonte da API', sub: 'URL ou arquivo (até 10 MiB)' },
+            { n: 1, label: 'Fonte da API', sub: 'Catálogo, URL ou arquivo' },
             { n: 2, label: 'Revisar endpoints', sub: 'API de destino e endpoints' },
             { n: 3, label: 'Acompanhar importação', sub: 'Progresso e resultados' },
           ] as const
@@ -640,6 +652,7 @@ export default function ImportApiPage() {
                     </SearchSelect>
                   </FormField>
                   {officialApis.error && <ErrorState message={officialApis.error} onRetry={officialApis.reload} />}
+                  {officialSlug && officialApis.data && !officialApi && <ErrorState message="Esta API não foi encontrada no catálogo. Escolha outra API." />}
                   {officialApi && <div className="grid gap-2 text-sm text-[var(--muted)]">
                     <p>{officialApi.setup}</p>
                     <a href={officialApi.docsUrl} target="_blank" rel="noreferrer" className="w-fit text-[var(--accent)] underline">Documentação do fornecedor</a>

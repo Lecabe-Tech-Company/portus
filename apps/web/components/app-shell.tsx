@@ -5,6 +5,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { usePathname, useRouter } from 'next/navigation';
 import {
   Activity,
+  BookOpen,
   ChevronsUpDown,
   Coins,
   KeyRound,
@@ -52,7 +53,8 @@ function navGroups(user: Me): NavGroup[] {
     {
       label: 'Conectar',
       items: [
-        { href: '/installations', label: 'Conectores', icon: Plug, match: ['/installations', '/catalog'] },
+        { href: '/installations', label: 'Conectores', icon: Plug },
+        { href: '/catalog/apis', label: 'Catálogo de APIs', icon: BookOpen },
         { href: '/endpoints', label: 'APIs', icon: Webhook },
         { href: '/skills', label: 'Skills', icon: Library },
       ],

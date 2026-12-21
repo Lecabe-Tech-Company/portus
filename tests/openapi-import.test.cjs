@@ -28,12 +28,16 @@ test('official REST presets supply compatible read-only models without storing c
     assert.ok(catalog.some(item => item.slug === slug), slug);
   }
   const slugs = new Set();
-  for (const { slug, docsUrl, baseUrl } of catalog) {
+  for (const { slug, docsUrl, baseUrl, category, summary, authentication, operations } of catalog) {
     const preview = previewOfficialRestPreset(slug);
     assert.equal(preview.serviceSuggestion.slug, slug);
     assert.equal(preview.serviceSuggestion.docsUrl, docsUrl);
     assert.equal(preview.serviceSuggestion.sourceFormat, 'official-rest');
     assert.deepEqual(preview.servers, baseUrl ? [baseUrl] : []);
+    assert.ok(category && summary);
+    assert.ok(['oauth2', 'api-key', 'bearer-token'].includes(authentication));
+    assert.deepEqual(operations.map(({ id, ...operation }) => operation),
+      preview.operations.map(({ name, path, method }) => ({ name, path, method })));
     assert.ok(preview.operations.length > 0);
     for (const operation of preview.operations) {
       assert.equal(operation.method, 'GET');
