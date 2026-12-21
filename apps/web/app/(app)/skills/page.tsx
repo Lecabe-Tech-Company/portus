@@ -8,6 +8,7 @@ import { EmptyState, ErrorState } from '@/components/empty-state';
 import { PageHeader } from '@/components/page-header';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
+import { SearchSelect } from '@/components/ui/search-select';
 import { Pending, SkeletonRows } from '@/components/ui/skeleton';
 import { Badge } from '@/components/ui/badge';
 import type { SkillOption } from '@/components/skill-picker';
@@ -15,12 +16,13 @@ import { api, errorMessage } from '@/lib/api';
 import { useApi } from '@/lib/hooks';
 import type { SkillPackage } from '@/lib/skill-packages';
 
-type Job = {id: string; source: string; status: 'queued' | 'running' | 'ready' | 'failed'; error: string | null; packageId: string | null; revisionId: string | null};
+type Job = {id: string; source: string; plugin: boolean; status: 'queued' | 'running' | 'ready' | 'failed'; error: string | null; packageId: string | null; revisionId: string | null};
 
 export default function SkillsPage() {
   const router = useRouter();
   const packages = useApi<SkillPackage[]>('/skills/packages');
   const [editedSource, setSource] = useState<string | null>(null);
+  const [editedType, setType] = useState<string | null>(null);
   const [jobId, setJobId] = useState('');
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState('');
@@ -35,7 +37,8 @@ export default function SkillsPage() {
   const job = useApi<Job>(jobId ? '/skills/imports/' + encodeURIComponent(jobId) : null, {pollMs: poll ? 1800 : undefined});
   const currentJob = job.data?.id === jobId ? job.data : undefined;
   const source = editedSource ?? currentJob?.source ?? '';
-  const retryingSource = currentJob?.status === 'failed' && source.trim() === currentJob.source;
+  const type = editedType ?? (currentJob?.plugin ? 'plugin' : 'skills');
+  const retryingSource = currentJob?.status === 'failed' && source.trim() === currentJob.source && Boolean(currentJob.plugin) === (type === 'plugin');
   const previousError = retryingSource && !submitting ? currentJob.error : null;
   const importError = previousError?.startsWith('Skills têm o mesmo nome.')
     ? 'A importação anterior encontrou skills com o mesmo nome. Tente novamente para revisar as pastas deste pacote.'
@@ -52,7 +55,7 @@ export default function SkillsPage() {
     setError('');
     setSubmitting(true);
     try {
-      const imported = await api.post<{id: string}>('/skills/imports', {source: source.trim()});
+      const imported = await api.post<{id: string}>('/skills/imports', {source: source.trim(), ...(type === 'plugin' ? {plugin: true} : {})});
       if (!mounted.current || window.location.pathname !== '/skills') return;
       window.history.replaceState(null, '', '/skills?import=' + encodeURIComponent(imported.id));
       setJobId(imported.id);
@@ -72,20 +75,24 @@ export default function SkillsPage() {
 
   return (
     <div className="flex min-h-0 flex-1 flex-col">
-      <PageHeader title="Skills" description="Instruções e arquivos que seus agentes usam pelo MCP do Plugway. Importe um pacote, publique as skills e libere por credencial." />
+      <PageHeader title="Skills e plugins" description="Importe um pacote, publique a revisão e libere as skills ou plugins por credencial." />
       <form onSubmit={importSource} className="mb-3 flex shrink-0 flex-wrap items-start gap-2">
+        <SearchSelect aria-label="Tipo de pacote" value={type} onValueChange={setType} disabled={submitting || poll}>
+          <option value="skills">Skills</option>
+          <option value="plugin">Plugins completos</option>
+        </SearchSelect>
         <div className="min-w-[240px] flex-1">
           <label htmlFor="skill-source" className="sr-only">Repositório ou comando de instalação</label>
-          <Input id="skill-source" value={source} onChange={e => setSource(e.target.value)} placeholder="https://github.com/dono/repo  ·  …/tree/main/pasta  ·  npx skills add dono/repo" required maxLength={2048} />
+          <Input id="skill-source" value={source} onChange={e => setSource(e.target.value)} placeholder={type === 'plugin' ? 'URL pública do repositório ou da pasta do plugin no GitHub' : 'https://github.com/dono/repo  ·  …/tree/main/pasta  ·  npx skills add dono/repo'} required maxLength={2048} />
         </div>
-        <Button type="submit" loading={submitting || poll} disabled={!source.trim()}>{retryingSource ? 'Tentar novamente' : 'Importar pacote'}</Button>
+        <Button type="submit" loading={submitting || poll} disabled={!source.trim()}>{retryingSource ? 'Tentar novamente' : type === 'plugin' ? 'Importar plugins' : 'Importar pacote'}</Button>
       </form>
       {poll && <Pending className="mb-3" label="Importando: baixando o pacote e verificando os arquivos" />}
       {(error || job.error || importError) && <div className="mb-3"><ErrorState message={error || job.error || importError || ''} onRetry={job.error ? () => { setPoll(true); void job.reload(); } : undefined} /></div>}
 
       {packages.loading && <SkeletonRows count={6} />}
       {packages.error && <ErrorState message={packages.error} onRetry={() => void packages.reload()} />}
-      {packages.data?.length === 0 && <EmptyState icon={Library} title="Nenhum pacote importado" description="Cole acima o link de um repositório com arquivos SKILL.md (por exemplo https://github.com/anthropics/skills)." />}
+      {packages.data?.length === 0 && <EmptyState icon={Library} title="Nenhum pacote importado" description="Cole o link de um repositório com skills ou com um manifesto de plugin do Codex ou Claude Code." />}
       {packages.data && packages.data.length > 0 && (
         <section aria-label="Pacotes importados" className="flex min-h-0 flex-1 flex-col gap-2">
           <div className="flex shrink-0 items-center gap-2">
@@ -95,6 +102,7 @@ export default function SkillsPage() {
           <ul className="relative grid min-h-0 flex-1 auto-rows-min grid-cols-[repeat(auto-fill,minmax(280px,1fr))] gap-3 overflow-y-auto">
             {list.map(pkg => {
               const n = counts.get(pkg.id) ?? 0;
+              const plugin = pkg.sourceKey.startsWith('plugin:');
               return (
                 <li key={pkg.id}>
                   <Link href={'/skills/' + pkg.id} className="flex h-full flex-col gap-2 rounded-xl border border-[var(--border)] bg-[var(--surface)] p-4 hover:border-[var(--border-strong)]">
@@ -109,7 +117,7 @@ export default function SkillsPage() {
                       <Badge variant={pkg.publishedRevisionId ? 'positive' : 'warning'}>{pkg.publishedRevisionId ? 'Publicado' : 'Em revisão'}</Badge>
                     </span>
                     <span className="flex items-center justify-between text-[12.5px] text-[var(--muted)]">
-                      <span>{pkg.publishedRevisionId ? `${n} skill(s) publicada(s)` : 'Escolha as skills e publique'}</span>
+                      <span>{pkg.publishedRevisionId ? `${n} ${plugin ? 'plugin(s) publicado(s)' : 'skill(s) publicada(s)'}` : plugin ? 'Escolha os plugins e publique' : 'Escolha as skills e publique'}</span>
                       <ArrowRight className="size-3.5" aria-hidden />
                     </span>
                   </Link>

@@ -11,6 +11,13 @@ export interface SkillEntry {
   dependencies: string[];
   explicitOnly: boolean;
   aliases?: string[];
+  plugin?: PluginTarget[];
+}
+
+export interface PluginTarget {
+  client: 'codex' | 'claude-code';
+  name: string;
+  manifestPath: string;
 }
 
 export interface SkillArtifact {
@@ -58,6 +65,7 @@ interface SkillSummary {
   dependencies: string[];
   explicitOnly: boolean;
   aliases: string[];
+  plugin: PluginTarget[] | null;
 }
 
 export async function publishedSkills(userId: string, ctx?: SkillAccess) {
@@ -71,11 +79,11 @@ export async function publishedSkills(userId: string, ctx?: SkillAccess) {
   return prisma.$queryRaw<SkillSummary[]>`
     SELECT s.id, s.key AS slug, meta.name, meta.description, meta."sourcePath", p.name AS "packageName",
            p.id AS "packageId", r.id AS "revisionId", COALESCE(meta.dependencies, '[]'::jsonb) AS dependencies,
-           COALESCE(meta."explicitOnly", false) AS "explicitOnly", COALESCE(meta.aliases, '[]'::jsonb) AS aliases
+           COALESCE(meta."explicitOnly", false) AS "explicitOnly", COALESCE(meta.aliases, '[]'::jsonb) AS aliases, meta.plugin
     FROM "SkillPackage" p
     JOIN "SkillRevision" r ON r.id = p."publishedRevisionId" AND r."packageId" = p.id
     CROSS JOIN LATERAL jsonb_to_recordset(r.manifest -> 'skills') AS meta(
-      key text, name text, description text, "sourcePath" text, dependencies jsonb, "explicitOnly" boolean, aliases jsonb)
+      key text, name text, description text, "sourcePath" text, dependencies jsonb, "explicitOnly" boolean, aliases jsonb, plugin jsonb)
     JOIN "Skill" s ON s."packageId" = p.id AND s.key = meta.key AND s.id = ANY(r."selectedSkillIds")
     ${permission}
     WHERE p."userId" = ${userId}

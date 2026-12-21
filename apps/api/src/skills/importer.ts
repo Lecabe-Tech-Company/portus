@@ -1,7 +1,7 @@
 import { mkdir, mkdtemp, rm } from 'node:fs/promises';
 import { join, posix } from 'node:path';
 import { parse } from 'yaml';
-import type { SkillArtifact, SkillEntry } from '@plugway/core';
+import type { PluginTarget, SkillArtifact, SkillEntry } from '@plugway/core';
 import {
   checkPath, digest, fileSize, MAX_BUNDLE_BYTES, MAX_REPO_DOWNLOAD_MIB, readSourceFile, readTar, saveBundle,
   SkillImportError, type Files, type SourceFile,
@@ -172,6 +172,72 @@ async function skillsArchive(files: Files, directory: string, deadline: AbortSig
 const getRepo = async (repo: string, sha: string, deadline: AbortSignal, select?: (p: string) => boolean, stageDir?: string) =>
   readTar(await fetchStream('https://codeload.github.com/' + repo + '/tar.gz/' + sha, MAX_REPO_DOWNLOAD_MIB, deadline), select, stageDir);
 
+const pluginManifests = [
+  { client: 'codex', manifestPath: '.codex-plugin/plugin.json' },
+  { client: 'claude-code', manifestPath: '.claude-plugin/plugin.json' },
+] as const;
+
+async function pluginsArchive(files: Files, path: string | undefined, directory: string, deadline: AbortSignal) {
+  const prefix = path ? path + '/' : '';
+  const roots = new Set<string>();
+  for (const name of files.keys()) {
+    if (!name.startsWith(prefix)) continue;
+    for (const { manifestPath } of pluginManifests) {
+      if (name === manifestPath || name.endsWith('/' + manifestPath)) roots.add(name.slice(0, -manifestPath.length));
+    }
+  }
+  if (roots.has(prefix)) {
+    roots.clear();
+    roots.add(prefix);
+  }
+  if (!roots.size) throw new SkillImportError('Nenhum manifesto .codex-plugin/plugin.json ou .claude-plugin/plugin.json encontrado.');
+  if (roots.size > 256) throw new SkillImportError('A origem tem mais de 256 plugins. Importe uma pasta por vez.');
+  const bundles = new Map([...roots].sort().map(root => [root, new Map<string, SourceFile>()]));
+  const licenses: Files = new Map();
+  for (const [name, value] of files) {
+    if (sameLicense.test(name)) licenses.set(name, value);
+    let parent = name.lastIndexOf('/');
+    while (parent >= 0 && !bundles.has(name.slice(0, parent + 1))) parent = parent ? name.lastIndexOf('/', parent - 1) : -1;
+    bundles.get(name.slice(0, parent + 1))?.set(name.slice(parent + 1), value);
+  }
+  const skills: SkillEntry[] = [];
+  const artifacts: SkillArtifact[] = [];
+  let total = 0;
+  for (const [root, bundle] of bundles) {
+    if (deadline.aborted) throw new SkillImportError('Importação excedeu 15 minutos.');
+    const plugin: PluginTarget[] = [];
+    const descriptions: string[] = [];
+    for (const manifest of pluginManifests) {
+      const source = bundle.get(manifest.manifestPath);
+      if (!source) continue;
+      const location = root + manifest.manifestPath;
+      if (fileSize(source) > 1024 * 1024) throw new SkillImportError('Manifesto de plugin excede 1 MiB: ' + location);
+      let data;
+      try { data = JSON.parse((await readSourceFile(source)).toString('utf8').replace(/^\uFEFF/, '')); }
+      catch { throw new SkillImportError('JSON de plugin inválido: ' + location); }
+      if (typeof data?.name !== 'string' || !/^[a-zA-Z0-9][a-zA-Z0-9._-]{0,119}$/.test(data.name)) {
+        throw new SkillImportError('Nome de plugin inválido: ' + location);
+      }
+      plugin.push({ ...manifest, name: data.name });
+      if (typeof data.description === 'string' && data.description.trim()) descriptions.push(data.description.trim().slice(0, 4000));
+    }
+    const primary = plugin[0];
+    const aliases = [...new Set(plugin.map(target => target.name))];
+    const key = 'plugin@' + digest(Buffer.from(JSON.stringify([root, [...aliases].sort()])));
+    skills.push({ key, name: primary.name, description: descriptions[0] ?? 'Plugin para ' + plugin.map(p => p.client).join(' e '),
+      sourcePath: root + primary.manifestPath, aliases, body: 'Use import_plugin para importar esta distribuição no cliente.',
+      references: {}, dependencies: [], explicitOnly: true, plugin });
+    withLicense(bundle, licenses);
+    for (const member of bundle.values()) total += fileSize(member);
+    if (total > MAX_BUNDLE_BYTES) throw new SkillImportError('Conjunto de plugins excede 1,5 GiB.');
+    const artifact = await saveBundle(bundle, directory, root + primary.manifestPath);
+    artifacts.push({ ...artifact, skillKeys: [key], client: plugin.length === 1 ? primary.client : 'any', platform: 'any',
+      requiresInstaller: true, instructions: 'Importe a pasta extraída como plugin nativo pelo MCP com import_plugin.' });
+  }
+  const fingerprint = digest(Buffer.from(JSON.stringify(artifacts.map(({ skillKeys, sha256 }) => [skillKeys, sha256]))));
+  return { skills, artifacts, fingerprint };
+}
+
 // Stage the official installer in a separate work directory: it writes client config and a per-user defaults file.
 const prepareGsd = `const fs = require('node:fs');
 const path = require('node:path');
@@ -251,14 +317,14 @@ async function impeccablePackage(repo: string, version: string, directory: strin
     commit:sha,engine:engineVersion, engineIntegrity:engine.dist.integrity}, skills:[canonical], artifacts};
 }
 
-export async function buildSkillImport(source: string, artifactDirectory: string, previousSkills: PreviousSkill[] = []): Promise<ImportedSkillPackage> {
-  const input = parseSource(source);
-  const sourceKey = sourceKeyOf(input);
+export async function buildSkillImport(source: string, artifactDirectory: string, previousSkills: PreviousSkill[] = [], plugin = false): Promise<ImportedSkillPackage> {
+  const input = parseSource(source, plugin);
+  const sourceKey = sourceKeyOf(input, plugin);
   const deadline = AbortSignal.timeout(15 * 60 * 1000);
   const installer = input.installer ? await npmPackage('skills',input.installer,deadline) : undefined;
   let pkg: Omit<ImportedSkillPackage,'sourceKey'>;
-  if (input.repo === 'open-gsd/gsd-core') pkg = await gsdPackage(input.npmVersion ?? 'latest',artifactDirectory,deadline);
-  else if (input.repo === 'pbakaus/impeccable') pkg = await impeccablePackage(input.repo,input.npmVersion ?? 'latest',artifactDirectory,deadline);
+  if (!plugin && input.repo === 'open-gsd/gsd-core') pkg = await gsdPackage(input.npmVersion ?? 'latest',artifactDirectory,deadline);
+  else if (!plugin && input.repo === 'pbakaus/impeccable') pkg = await impeccablePackage(input.repo,input.npmVersion ?? 'latest',artifactDirectory,deadline);
   else {
     await mkdir(artifactDirectory, { recursive: true });
     const rawStage = await mkdtemp(join(artifactDirectory, '.raw-'));
@@ -267,11 +333,14 @@ export async function buildSkillImport(source: string, artifactDirectory: string
       // Pasta: só ela e a licença da raiz; o manifesto do plugin vale para o repositório inteiro e fica de fora.
       const files = await getRepo(input.repo,commit,deadline,input.path
         ? p => p.startsWith(input.path + '/') || sameLicense.test(p)
-        : input.repo === 'mattpocock/skills'
+        : !plugin && input.repo === 'mattpocock/skills'
           ? p => p.startsWith('skills/') || sameLicense.test(p) || p === '.claude-plugin/plugin.json'
           : undefined, rawStage);
-      const {skills, artifacts, fingerprint} = await skillsArchive(files,artifactDirectory,deadline,previousSkills,commit);
-      pkg = {name:input.path ? input.repo + '/' + input.path : input.repo,revision:commit+'-'+fingerprint,
+      const {skills, artifacts, fingerprint} = plugin
+        ? await pluginsArchive(files, input.path, artifactDirectory, deadline)
+        : await skillsArchive(files,artifactDirectory,deadline,previousSkills,commit);
+      const name = plugin && skills.length === 1 ? skills[0].name : input.path ? input.repo + '/' + input.path : input.repo;
+      pkg = {name,revision:commit+'-'+fingerprint,
         provenance:{commit,...(input.path && {path:input.path})},skills,artifacts};
     } finally {
       await rm(rawStage, { recursive: true, force: true });

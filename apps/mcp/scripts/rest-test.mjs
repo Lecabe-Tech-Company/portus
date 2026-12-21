@@ -217,7 +217,7 @@ try {
   server.close();
 }
 
-// 7. Invariante do hub: cinco ferramentas estáveis no MCP (/mcp)
+// 7. Invariante do hub: seis ferramentas estáveis no MCP (/mcp)
 const { Client } = await import('@modelcontextprotocol/sdk/client/index.js');
 const { InMemoryTransport } = await import('@modelcontextprotocol/sdk/inMemory.js');
 const { buildHubServer } = require('../dist/hub.js');
@@ -229,11 +229,11 @@ await client.connect(clientTransport);
 const listed = await client.listTools();
 assert.deepEqual(
   listed.tools.map((t) => t.name).sort(),
-  ['call_mcp_tool', 'list_mcp_tools', 'prepare_skill_download', 'read_skill', 'search_skills'],
-  'Plugway deve expor as cinco tools fixas no hub MCP',
+  ['call_mcp_tool', 'import_plugin', 'list_mcp_tools', 'prepare_skill_download', 'read_skill', 'search_skills'],
+  'Plugway deve expor as seis tools fixas no hub MCP',
 );
 await client.close();
 await hub.close();
-console.log('OK invariante de cinco tools no hub MCP');
+console.log('OK invariante de seis tools no hub MCP');
 
 console.log('\nTODOS OS TESTES REST PASSARAM');

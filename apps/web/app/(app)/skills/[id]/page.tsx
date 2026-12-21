@@ -74,6 +74,7 @@ function Evidence({revision, reload}: { revision: SkillRevision; reload: () => P
 }
 
 function RevisionView({pkg, revision, reload}: {pkg: PackageDetail; revision: SkillRevision; reload: () => Promise<void>}) {
+  const plugins = pkg.sourceKey.startsWith('plugin:');
   const [ids, setIds] = useState<string[]>(() => {
     if (revision.publishedAt) return revision.selectedSkillIds;
     const published = pkg.revisions.find(r => r.id === pkg.publishedRevisionId);
@@ -112,13 +113,13 @@ function RevisionView({pkg, revision, reload}: {pkg: PackageDetail; revision: Sk
   // UX-01: seletor ocupa a altura; publicar, avisos, compatibilidade e origem ficam na coluna lateral.
   // No celular, seletor e publicação ficam em abas: cada um usa a tela toda.
   return <div className="flex min-h-0 flex-1 flex-col">
-    <MobileSectionTabs {...sections} labels={{ skills: `Skills (${ids.length}/${revision.skills.length})`, publicar: 'Publicação' }} />
+    <MobileSectionTabs {...sections} labels={{ skills: `${plugins ? 'Plugins' : 'Skills'} (${ids.length}/${revision.skills.length})`, publicar: 'Publicação' }} />
     <div className="grid min-h-0 flex-1 grid-cols-[minmax(0,1fr)] gap-3 lg:grid-cols-[minmax(0,1fr)_minmax(280px,340px)]">
-    <SkillPicker items={revision.skills} selected={ids} onChange={setIds} legend="Skills para publicar" selectAllRevision className={sections.hiddenUnless('skills')} />
+    <SkillPicker items={revision.skills} selected={ids} onChange={setIds} legend={plugins ? 'Plugins para publicar' : 'Skills para publicar'} selectAllRevision className={sections.hiddenUnless('skills')} />
     <aside className={`relative grid min-h-0 content-start gap-4 overflow-y-auto ${sections.hiddenUnless('publicar')} rounded-[var(--radius-control)] border border-[var(--border)] bg-[var(--surface)] p-4 text-[13px]`}>
     <div className="grid gap-2">
-      <p className="text-[14px] font-semibold text-[var(--title)]">{ids.length} de {revision.skills.length} skills selecionadas</p>
-      <p className="text-[12.5px] text-[var(--muted)]">{revision.artifacts.some(a => a.requiresInstaller) ? 'Este pacote requer preparação com instalador no projeto.' : 'Pode ser usada sem instalador.'}</p>
+      <p className="text-[14px] font-semibold text-[var(--title)]">{ids.length} de {revision.skills.length} {plugins ? 'plugins selecionados' : 'skills selecionadas'}</p>
+      <p className="text-[12.5px] text-[var(--muted)]">{plugins ? 'O MCP usa import_plugin para preparar a instalação no cliente.' : revision.artifacts.some(a => a.requiresInstaller) ? 'Este pacote requer preparação com instalador no projeto.' : 'Pode ser usada sem instalador.'}</p>
       {repeatedNames && <p className="text-[12.5px] text-[var(--warning)]">Há skills com o mesmo nome em pastas diferentes. Confira o caminho (passe o mouse sobre a skill) antes de publicar.</p>}
     </div>
     {revision.artifacts.some(a => a.skillKeys.length > 1) && <p className="text-sm">Para baixar esta distribuição compartilhada pelo MCP, publique e libere na credencial todas as skills que constam nela.</p>}
@@ -144,7 +145,7 @@ function RevisionView({pkg, revision, reload}: {pkg: PackageDetail; revision: Sk
       <dl className="mt-3 grid gap-2 break-words text-sm">{Object.entries(revision.provenance).map(([key, value]) => <div key={key}><dt className="font-medium">{key}</dt><dd className="break-all">{typeof value === 'string' ? value : JSON.stringify(value)}</dd></div>)}</dl>
       <ul className="mt-4 divide-y divide-[var(--border)] text-sm">{revision.artifacts.map((a,i) => <li key={i} className="py-2">
         <p>{a.client === 'any' ? 'Ambos os clientes' : clients[a.client as keyof typeof clients] ?? a.client} · {a.platform === 'any' ? 'Independente do sistema' : a.platform === 'win32-x64' ? 'Windows x64' : a.platform} · {(a.size / 1048576).toLocaleString('pt-BR', {maximumFractionDigits: 2})} MiB</p>
-        <p>{a.requiresInstaller ? 'Executa instalador no projeto' : 'Pronto para uso após extração'} · {a.skillKeys.map(key => byKey.get(key)?.sourcePath ?? byKey.get(key)?.name ?? key).join(', ')}</p>
+        <p>{plugins ? 'Plugin nativo' : a.requiresInstaller ? 'Executa instalador no projeto' : 'Pronto para uso após extração'} · {a.skillKeys.map(key => byKey.get(key)?.sourcePath ?? byKey.get(key)?.name ?? key).join(', ')}</p>
         <p className="whitespace-pre-wrap break-words text-[var(--muted)]">{a.instructions}</p>
         <a href={`/api/skills/revisions/${revision.id}/artifacts/${a.sha256}`} download className="mt-1 inline-block font-medium text-[var(--accent)] underline underline-offset-4">Baixar ZIP completo</a>
       </li>)}</ul>
@@ -193,7 +194,7 @@ export default function SkillPackagePage({params}: {params: Promise<{id: string}
   const [selected, setSelected] = useState('');
   const revision = pkg.data?.revisions.find(r => r.id === (selected || query.get('revision') || pkg.data?.publishedRevisionId)) ?? pkg.data?.revisions[0];
   return <div className="flex min-h-0 flex-1 flex-col">
-    <PageHeader title={pkg.data?.name ?? 'Pacote de skills'} description={pkg.data?.source ? undefined : pkg.data?.sourceKey} breadcrumbs={[{label: 'Skills', href: '/skills'}, {label: pkg.data?.name ?? 'Pacote'}]}>
+    <PageHeader title={pkg.data?.name ?? 'Pacote'} description={pkg.data?.source ? undefined : pkg.data?.sourceKey} breadcrumbs={[{label: 'Skills e plugins', href: '/skills'}, {label: pkg.data?.name ?? 'Pacote'}]}>
       {pkg.data && revision && <div className="w-full min-w-[260px] sm:w-80"><label className="sr-only" htmlFor="revision">Revisão</label>
         <SearchSelect value={revision.id} onValueChange={setSelected}>{pkg.data.revisions.map(r => <option key={r.id} value={r.id}>Revisão {revisionLabel(r.revision)}{r.id === pkg.data?.publishedRevisionId ? ' · publicada' : ''}</option>)}</SearchSelect></div>}
     </PageHeader>

@@ -40,6 +40,7 @@ export const INSTRUCTIONS = `Plugway é um hub de MCPs e APIs REST. Para encontr
 Fluxo recomendado (2 chamadas): list_mcp_tools({ query }) -> call_mcp_tool.
 Cada tool vem com read_only (true = só lê). Erros de call_mcp_tool trazem trace_id para suporte.
 MCPs que são gateways (têm o próprio catálogo) já aparecem com as tools finais: chame-as direto pelo nome.
+Para importar um plugin nativo completo no projeto ou cliente, use import_plugin para descobrir a revisão publicada, baixar o ZIP integral e seguir o plano do cliente escolhido no terminal local.
 Para endpoints REST salvos no Plugway (MCP "plugway-rest"), use get_api_endpoint({ slug }) para conferir urlParams, inputSchema e outputSchema, e call_api_endpoint({ slug, params, pathParams, query, body, headers }) para executar.`;
 
 export interface ScopeEntry {
@@ -229,7 +230,7 @@ export async function rankTools(pool: ScopeEntry[], query: string, limit: number
     .slice(0, limit);
 }
 
-type HubOperation = 'list_mcp_tools' | 'search_skills' | 'read_skill' | 'prepare_skill_download';
+type HubOperation = 'list_mcp_tools' | 'search_skills' | 'read_skill' | 'prepare_skill_download' | 'import_plugin';
 
 function withHubLog<T extends object>(
   ctx: { grantId: string; userId: string }, tool: HubOperation, fn: (input: T) => Promise<CallToolResult>,
@@ -263,7 +264,7 @@ function withHubLog<T extends object>(
       data: {
         id: traceId, grantId: ctx.grantId, userId: ctx.userId,
         mcp: tool === 'list_mcp_tools' ? (input as { mcp?: string }).mcp ?? '*' : 'plugway-skills',
-        tool, discovery: tool === 'list_mcp_tools' || tool === 'search_skills', status,
+        tool, discovery: tool === 'list_mcp_tools' || tool === 'search_skills' || (tool === 'import_plugin' && !('pluginId' in input)), status,
         durationMs: Date.now() - started, requestBytes: Buffer.byteLength(inText), responseBytes: Buffer.byteLength(outText),
         inputTokens: countTokens(inText), outputTokens: countTokens(outText),
       },
@@ -295,6 +296,35 @@ async function resolveDistribution(ctx: SkillAccess, skillId: string, revisionId
   if (found.missing.length) return { error: fail('A distribuição compartilhada exige acesso às skills: ' + found.missing.join(', '), 'denied') };
   return { found };
 }
+
+async function distributionLink(redis: Pick<Redis, 'set'> | undefined, ctx: SkillAccess, ids: { skillId: string; revisionId: string },
+  artifact: SkillArtifact, file?: string, downloadName = 'skill.zip') {
+  const validity = 300;
+  const expiresAt = new Date(Date.now() + validity * 1000).toISOString();
+  if (!file && isSkillR2Enabled()) {
+    const head = await headSkillObject(artifact.filename).catch(() => null);
+    if (head && head.size === artifact.size) {
+      return { expiresAt, url: presignSkillDownload(artifact.filename, { expiresSec: validity, downloadName, contentType: 'application/zip' }) };
+    }
+  }
+  if (!redis) return null;
+  const ticket = (file ? 'f_' : '') + randomToken(32);
+  await redis.set('skill:download:' + sha256(ticket), JSON.stringify({
+    grantId: ctx.grantId, userId: ctx.userId, ...ids, sha256: artifact.sha256, ...(file && { file }),
+  }), 'EX', validity);
+  return { expiresAt, url: new URL('/api/skills/download/' + ticket, env.appUrl).href };
+}
+
+function windowsPreparation(url: string, digest: string, packageId: string, revisionId: string, variant: string) {
+  return {
+    url: new URL('/skills/prepare-windows.ps1', env.appUrl).href,
+    sha256: 'f2c67bbe044d489bac44a835e0070355f089662b4431ae23ca3dd6e2ad5763f2',
+    arguments: { Url: url, Sha256: digest, SkillFolder: packageId, Revision: revisionId, Variant: variant },
+    usage: 'Salve o script em arquivo temporário, confira o SHA-256 com Get-FileHash e execute o arquivo com os argumentos fornecidos a partir da raiz do projeto. A saída contém o caminho da cópia verificada para os passos de instalação.',
+  };
+}
+
+const archivePreparation = 'Baixe no terminal do projeto e verifique tamanho e SHA-256 antes de extrair. Rejeite caminhos absolutos, travessia e links. Extraia em diretório temporário dentro do workspace, preservando caminhos e permissões. Valide os arquivos contra .plugway-manifest.json do ZIP verificado, inclusive arquivos extras, antes de publicar ou reutilizar a cópia. Identifique a cópia por revisão e hash. Mantenha planos e configurações fora dela. Execute o instalador somente a pedido do usuário e informe limitações locais.';
 
 const MAX_FILE_CHUNK = 32 * 1024;
 
@@ -520,7 +550,7 @@ export function buildHubServer(ctx: { grantId: string; userId: string; role?: 'u
     },
     annotations: { readOnlyHint: true },
   }, withHubLog(ctx, 'search_skills', async ({ query, limit }) => {
-    const skills = await publishedSkills(ctx.userId, ctx);
+    const skills = (await publishedSkills(ctx.userId, ctx)).filter(s => !s.plugin);
     const exact = (s: typeof skills[number]) => [s.slug, s.name, ...s.aliases, ...(s.sourcePath ? [s.sourcePath] : [])].some((v) => norm(v) === norm(query));
     const matching = skills.filter((s) => exact(s) || !s.explicitOnly);
     const exactMatches = matching.filter(exact);
@@ -542,6 +572,50 @@ export function buildHubServer(ctx: { grantId: string; userId: string; role?: 'u
   }));
 
   const selection = { skillId: z.string().uuid(), revisionId: z.string().uuid() };
+  server.registerTool('import_plugin', {
+    description: 'Encontra plugins nativos liberados e prepara a importação local do ZIP inteiro no Codex ou Claude Code. Use query para descobrir; envie pluginId, revisionId e client para receber o ZIP e os passos de instalação local. O link vale cinco minutos para iniciar o download.',
+    inputSchema: {
+      query: z.string().trim().max(500).optional(),
+      pluginId: z.string().uuid().optional(),
+      revisionId: z.string().uuid().optional(),
+      client: z.enum(['codex', 'claude-code']).optional(),
+    },
+    annotations: { readOnlyHint: true, destructiveHint: false, openWorldHint: false },
+  }, withHubLog(ctx, 'import_plugin', async ({ query, pluginId, revisionId, client }) => {
+    if (!pluginId && !revisionId) {
+      const term = norm(query ?? '');
+      const plugins = (await publishedSkills(ctx.userId, ctx)).filter(p => p.plugin?.length &&
+        (!client || p.plugin.some(target => target.client === client)) &&
+        (!term || [p.name, p.packageName, p.description, p.sourcePath ?? '', ...p.aliases].some(value => norm(value).includes(term))));
+      return json({ available: plugins.length, results: plugins.slice(0, 20).map(p => ({
+        pluginId: p.id, revisionId: p.revisionId, name: p.name, description: p.description, packageName: p.packageName,
+        sourcePath: p.sourcePath, targets: p.plugin,
+      })) });
+    }
+    if (!pluginId || !revisionId || !client || query !== undefined) return fail('Para preparar a importação, informe pluginId, revisionId e client. Use query separadamente para descobrir.');
+    const access = await authorizedSkillArtifact(ctx, pluginId, revisionId, { client });
+    const target = access?.skill.plugin?.find(item => item.client === client);
+    if (!access || access.missing.length || !target) return fail('Plugin, revisão ou cliente indisponível para esta credencial.', 'denied');
+    const { artifact, packageId } = access;
+    const link = await distributionLink(redis, ctx, { skillId: pluginId, revisionId }, artifact, undefined, 'plugin.zip');
+    if (!link) return fail('Serviço de download indisponível.');
+    const marketplace = `plugway-${pluginId.slice(0, 8)}-${revisionId.slice(0, 8)}`;
+    const installation = client === 'codex' ? {
+      instructions: 'Em uma pasta dedicada, copie a raiz integral do plugin para plugin/ e grave marketplaceFile dentro dessa pasta dedicada. Nas duas chamadas, substitua <marketplace-dir> pela pasta dedicada. Use os argumentos separados no terminal do cliente. Depois, recarregue a sessão do Codex.',
+      marketplaceFile: { path: '.agents/plugins/marketplace.json', json: { name: marketplace, plugins: [{
+        name: target.name, source: { source: 'local', path: './plugin' }, policy: { installation: 'AVAILABLE', authentication: 'ON_INSTALL' }, category: 'Productivity',
+      }] } },
+      commands: [['codex', 'plugin', 'marketplace', 'add', '<marketplace-dir>'], ['codex', 'plugin', 'add', `${target.name}@${marketplace}`]],
+    } : {
+      instructions: 'Abra uma sessão do Claude Code na raiz do projeto, com <plugin-dir> apontando para a pasta extraída que contém o manifesto indicado. Esta sessão carrega o plugin completo.',
+      commands: [['claude', '--plugin-dir', '<plugin-dir>']],
+    };
+    return json({ pluginId, revisionId, ...target, ...link, format: 'zip', sha256: artifact.sha256, size: artifact.size,
+      preparation: archivePreparation, installation,
+      windowsPreparation: windowsPreparation(link.url, artifact.sha256, packageId, revisionId, client + '-win32-x64'),
+    });
+  }));
+
   server.registerTool('read_skill', {
     description: 'Ler instruções da revisão, uma referência de texto, a lista paginada de arquivos (listFiles: true) ou um bloco de qualquer arquivo (file). Use nextOffset até null. Para reconstruir bytes, decodifique cada bloco conforme encoding. Mesmo com encoding utf8, um bloco binário ou que corta um caractere retorna em base64. Junte os bytes dos blocos antes de decodificar o arquivo.',
     inputSchema: {
@@ -631,39 +705,18 @@ export function buildHubServer(ctx: { grantId: string; userId: string; role?: 'u
     if (access.error) return access.error;
     const { artifact, packageId } = access.found;
     const entry = file === undefined ? undefined : await getSkillFileMetadata(artifact, file);
+    const link = await distributionLink(redis, ctx, { skillId, revisionId }, artifact, entry?.path);
+    if (!link) return fail('Serviço de download indisponível.');
+    const { url, expiresAt } = link;
     const digest = artifact.sha256;
-    const validity = 300;
-    const expiresAt = new Date(Date.now() + validity * 1000).toISOString();
-    let url: string | undefined;
-    if (!entry && isSkillR2Enabled()) {
-      const head = await headSkillObject(artifact.filename).catch(() => null);
-      if (head && head.size === artifact.size) {
-        url = presignSkillDownload(artifact.filename, {
-          expiresSec: validity, downloadName: 'skill.zip', contentType: 'application/zip',
-        });
-      }
-    }
-    if (!url) {
-      if (!redis) return fail('Serviço de download indisponível.');
-      const ticket = (entry ? 'f_' : '') + randomToken(32);
-      await redis.set('skill:download:' + sha256(ticket), JSON.stringify({
-        grantId: ctx.grantId, userId: ctx.userId, skillId, revisionId, sha256: digest, ...(entry && { file: entry.path }),
-      }), 'EX', validity);
-      url = new URL('/api/skills/download/' + ticket, env.appUrl).href;
-    }
     if (entry) return json({ skillId, revisionId, url, expiresAt, path: entry.path, filename: entry.path.split('/').pop(),
       size: entry.size, sha256: entry.sha256, artifactSha256: digest });
     return json({
-      windowsPreparation: {
-        url: new URL('/skills/prepare-windows.ps1', env.appUrl).href,
-        sha256: 'f2c67bbe044d489bac44a835e0070355f089662b4431ae23ca3dd6e2ad5763f2',
-        arguments: { Url: url, Sha256: digest, SkillFolder: packageId, Revision: revisionId,
-          Variant: (variant.client ?? artifact.client) + '-' + (artifact.platform === 'any' ? 'win32-x64' : artifact.platform) },
-        usage: 'Salve o script em arquivo temporário, confira o SHA-256 com Get-FileHash e execute o arquivo com os argumentos fornecidos a partir da raiz do projeto. A saída contém o caminho da cópia verificada para os passos de instalação.',
-      },
+      windowsPreparation: windowsPreparation(url, digest, packageId, revisionId,
+        (variant.client ?? artifact.client) + '-' + (artifact.platform === 'any' ? 'win32-x64' : artifact.platform)),
       url, expiresAt, size: artifact.size,
       format: 'zip', filename: artifact.filename, sha256: digest, requiresInstaller: artifact.requiresInstaller,
-      preparation: 'Baixe no terminal do projeto e verifique tamanho e SHA-256 antes de extrair. Rejeite caminhos absolutos, travessia e links. Extraia em diretório temporário dentro do workspace, preservando caminhos e permissões. Valide os arquivos contra .plugway-manifest.json do ZIP verificado, inclusive arquivos extras, antes de publicar ou reutilizar a cópia. Identifique a cópia por revisão e hash. Mantenha planos e configurações fora dela. Execute o instalador somente a pedido do usuário e informe limitações locais.',
+      preparation: archivePreparation,
       instructions: artifact.instructions,
     });
   }));

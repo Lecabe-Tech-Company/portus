@@ -1,6 +1,6 @@
 # SPEC — Plugway
 
-> **Produto:** Plugway (`https://plugway.lecabe.com.br`) — SaaS público que agrega servidores MCP de cada usuário e os expõe a agentes por um único endpoint MCP com cinco tools fixas para integrações e skills.
+> **Produto:** Plugway (`https://plugway.lecabe.com.br`) — SaaS público que agrega servidores MCP de cada usuário e os expõe a agentes por um único endpoint MCP com seis ferramentas fixas para integrações, skills e plugins.
 > **Versão:** 0.1.0 · **Data:** 2026-11-27 · **Estado:** rascunho para revisão do dono
 > **Modelo de desenvolvimento:** Spec Driven Development — este documento é a fonte da verdade.
 > Divergência entre código e SPEC: **o código está errado**, ou a SPEC é atualizada primeiro (com registro em §14).
@@ -33,17 +33,18 @@
 
 Agentes (Claude, Cursor, etc.) sofrem com contexto inflado quando dezenas de MCPs são conectados direto: cada tool de cada servidor entra no prompt.
 
-O Plugway resolve isso. O usuário instala seus MCPs **uma vez** no hub e conecta o agente a **um único endpoint** (`https://plugway.lecabe.com.br/mcp`) que oferece cinco operações estáveis.
+O Plugway resolve isso. O usuário instala seus MCPs **uma vez** no hub e conecta o agente a **um único endpoint** (`https://plugway.lecabe.com.br/mcp`) que oferece seis operações estáveis.
 
 - `list_mcp_tools` — descoberta progressiva dos MCPs e tools liberados;
 - `call_mcp_tool` — executa uma tool de um MCP liberado.
 - `search_skills` — busca por nome ou intenção no catálogo publicado para a credencial.
 - `read_skill` — lê as instruções da revisão. Com `listFiles: true`, lista os caminhos, os tamanhos e os hashes dos arquivos da distribuição. Com `file`, lê um arquivo por caminho em blocos de texto ou de bytes em base64.
 - `prepare_skill_download` — emite um link de cinco minutos para o ZIP autorizado ou, com `file`, para um arquivo individual.
+- `import_plugin` — descobre plugins nativos liberados e prepara o download do ZIP completo e a instalação local no Codex ou Claude Code.
 
 Objetivos:
 
-1. Manter cinco operações no contexto inicial, independentemente do tamanho dos catálogos.
+1. Manter seis operações no contexto inicial, independentemente do tamanho dos catálogos.
 2. Escopo fino: cada credencial de acesso (token ou grant OAuth) libera apenas as instalações e skills escolhidas.
 3. Suportar MCPs stdio (`npx`, `uvx`, GitHub), Streamable HTTP e SSE.
 4. Catálogo compartilhado de templates pré-configurados, moderado.
@@ -200,6 +201,12 @@ Autenticação (qualquer uma):
 O agente encontra a skill pelo nome ou intenção com `search_skills`. Usa os mesmos `skillId` e `revisionId` nas chamadas seguintes. A leitura inicial de `read_skill` identifica referências e variantes. Para explorar a distribuição, o agente envia `listFiles: true` e percorre as páginas com `nextOffset`. Para ler uma entrada, envia `file` com o caminho listado. Quando o conteúdo vem em blocos, continua a partir do `nextOffset` retornado. Um agente com acesso HTTP também pode usar `prepare_skill_download` com o mesmo caminho para baixar o arquivo inteiro e conferir seu SHA-256. Se houver variantes diferentes, use o SHA-256 da distribuição escolhida. O Plugway verifica o acesso às skills que compartilham a distribuição em cada operação. [Plano de skills v1](docs/PLANO-SKILLS-V1.md).
 
 A chamada `read_skill` com `reference` devolve o caminho canônico em `structuredContent.reference`, o texto em `structuredContent.content` e o tamanho UTF-8 em `structuredContent.byteLength`. Clientes que leem o bloco textual encontram esses mesmos campos no JSON de `content[0].text`. Um arquivo vazio tem tamanho zero. Uma referência ausente retorna `isError: true`, com a mensagem em `structuredContent.error` e no bloco textual.
+
+### `import_plugin`
+
+Na tela **Skills e plugins**, selecione **Plugins completos** e cole a URL pública de um repositório ou pasta no GitHub. A importação reconhece `.codex-plugin/plugin.json` e `.claude-plugin/plugin.json`, inclusive em pastas internas. Um manifesto na raiz da origem seleciona o plugin daquela raiz. Se houver vários plugins em pastas diferentes, cada um pode ser publicado e liberado individualmente. **Atualizar da origem** consulta o repositório e abre a revisão resultante no painel.
+
+O agente chama `import_plugin({ query, client })` para descobrir plugins liberados. Depois, envia `{ pluginId, revisionId, client }` para obter a URL temporária, o SHA-256, o tamanho do ZIP e os argumentos da instalação. O agente verifica e extrai o ZIP em seu workspace. No Codex, registra um marketplace local e instala o pacote. No Claude Code, abre uma sessão com `--plugin-dir`. O processo local preserva os arquivos do manifesto, comandos, agentes, hooks, scripts e demais recursos que fazem parte da pasta original.
 
 ### `list_mcp_tools`
 
@@ -385,7 +392,7 @@ Três resources:
 O [SDD-EVO-001](docs/SDD-EVO-001.md) registra o roadmap E0–E13, dependências, gates de release, decisões a validar e matriz inicial de regressões. É planejamento, não aprovação automática de alterações de comportamento. As regras e ADRs desta SPEC (inclusive RN-06/08/10/11/14 e ADR-07/15/19/20) permanecem vigentes até revisão explícita.
 
 - **RN-EVO-001** Cada mudança de contrato deve ser rastreável a requisito, critérios de aceite, teste, issue e PR; registrar ADR quando houver decisão arquitetural ou alteração de política. Atualizar a SPEC ou documento normativo referenciado e obter aprovação da mudança antes de alterar código. Não sobrescrever regras vigentes para acomodar a implementação.
-- **RN-EVO-002** O hub expõe cinco operações fixas (§8), inclusive para credenciais com escopo vazio. As permissões vigentes filtram os resultados de descoberta e as operações sobre cada recurso.
+- **RN-EVO-002** O hub expõe seis operações fixas (§8), inclusive para credenciais com escopo vazio. As permissões vigentes filtram os resultados de descoberta e as operações sobre cada recurso.
 - **RN-EVO-003** Testes de desenvolvimento/CI usam recursos descartáveis e credenciais sintéticas, nunca segredos ou APIs de produção. Fixtures sem saída externa por padrão; testes de rede isolados e controlados são a exceção explícita. Evidências não contêm segredos.
 
 ### Ciclo de entrega

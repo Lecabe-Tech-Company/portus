@@ -10,6 +10,13 @@ const { InMemoryTransport } = require('@modelcontextprotocol/sdk/inMemory.js');
 const { prisma, sha256, resultText } = require('../packages/core/dist');
 const { buildHubServer } = require('../apps/mcp/dist/hub');
 const { saveBundle } = require('../apps/api/dist/skills/importer-archive');
+const { SkillsService } = require('../apps/api/dist/skills/skills.service');
+const { readFile } = require('node:fs/promises');
+const { buffer } = require('node:stream/consumers');
+const { gzipSync } = require('node:zlib');
+const tar = require('tar-stream');
+const AdmZip = require('adm-zip');
+const http = require('@plugway/core/dist/pinned-http');
 
 const disposable = process.env.PLUGWAY_TEST_DISPOSABLE === '1' &&
   process.env.DATABASE_URL === 'postgresql://plugway_test:plugway_test@127.0.0.1:55432/plugway_test' &&
@@ -184,4 +191,86 @@ test('MCP lists and reads authorized ZIP entries by revision and issues file-onl
   error(await read({ listFiles: true }));
   error(await read({ file }));
   error(await full.call('prepare_skill_download', { ...pinned, file }));
+});
+
+test('MCP imports a complete published plugin only when granted and returns native client instructions', { skip: !disposable }, async t => {
+  const directory = await mkdtemp(join(tmpdir(), 'plugway-mcp-plugin-'));
+  const previousDirectory = process.env.SKILL_ARTIFACT_DIR;
+  process.env.SKILL_ARTIFACT_DIR = directory;
+  const redis = new Redis(process.env.REDIS_URL);
+  const service = new SkillsService({ client: redis });
+  const user = await prisma.user.create({ data: { email: randomUUID() + '@example.test', name: 'Plugins', passwordHash: 'fixture' } });
+  const tickets = [];
+  t.after(async () => {
+    if (tickets.length) await redis.del(...tickets);
+    await prisma.callLog.deleteMany({ where: { userId: user.id } });
+    await prisma.user.delete({ where: { id: user.id } });
+    await redis.quit();
+    await prisma.$disconnect();
+    if (previousDirectory === undefined) delete process.env.SKILL_ARTIFACT_DIR;
+    else process.env.SKILL_ARTIFACT_DIR = previousDirectory;
+    await rm(directory, { force: true, recursive: true });
+  });
+  const pack = tar.pack();
+  const contents = buffer(pack);
+  const manifest = '{"name":"writer","version":"1.0.0"}';
+  pack.entry({ name: 'repo/plugins/writer/.codex-plugin/plugin.json' }, manifest);
+  pack.entry({ name: 'repo/plugins/writer/.claude-plugin/plugin.json' }, manifest);
+  pack.entry({ name: 'repo/plugins/writer/scripts/render.sh', mode: 0o755 }, '#!/bin/sh\n');
+  pack.entry({ name: 'repo/plugins/editor/.claude-plugin/plugin.json' }, '{"name":"editor"}');
+  pack.finalize();
+  const archive = gzipSync(await contents);
+  t.mock.method(http, 'pinnedHttpRequest', async url => url.hostname === 'api.github.com' ?
+    Response.json({ sha: 'a'.repeat(40) }) : new Response(archive));
+  const job = await service.enqueue(user.id, 'https://github.com/example/plugins', true);
+  let result;
+  for (let i = 0; i < 100; i++) {
+    await service.runNext();
+    result = await service.job(user.id, job.id);
+    if (result.status === 'ready' || result.status === 'failed') break;
+    await new Promise(resolve => setTimeout(resolve, 20));
+  }
+  assert.equal(result.status, 'ready', result.error);
+  assert.equal(result.plugin, true);
+  const pkg = await service.detail(user.id, result.packageId);
+  const revision = pkg.revisions[0];
+  const writer = revision.skills.find(s => s.name === 'writer');
+  const editor = revision.skills.find(s => s.name === 'editor');
+  const grant = await prisma.accessGrant.create({ data: {
+    userId: user.id, type: 'token', name: 'fixture', tokenHash: randomUUID(), tokenPrefix: 'fixture',
+    skills: { create: [{ skillId: writer.id }] },
+  } });
+  const [ct, st] = InMemoryTransport.createLinkedPair();
+  const server = buildHubServer({ userId: user.id, grantId: grant.id }, redis);
+  const client = new Client({ name: 'test-plugin', version: '1' });
+  await server.connect(st);
+  await client.connect(ct);
+  t.after(async () => { await client.close(); await server.close(); });
+  const call = (args, name = 'import_plugin') => client.callTool({ name, arguments: args });
+  const parse = response => JSON.parse(response.content[0].text);
+  assert.deepEqual(parse(await call({})).results, []);
+  await service.publish(user.id, pkg.id, { revisionId: revision.id, expectedRevisionId: null,
+    expectedPublicationVersion: 0, skillIds: [writer.id, editor.id] });
+  const [found] = parse(await call({ query: 'writer', client: 'codex' })).results;
+  assert.equal(found.pluginId, writer.id);
+  assert.equal(found.revisionId, revision.id);
+  assert.equal(found.targets.length, 2);
+  assert.deepEqual(parse(await call({}, 'search_skills')).results, []);
+  const options = { client: 'codex', pluginId: writer.id, revisionId: revision.id };
+  assert.equal((await call({ ...options, pluginId: editor.id, client: 'claude-code' }))._meta['plugway/status'], 'denied');
+  const prepared = parse(await call(options));
+  const marketplace = prepared.installation.marketplaceFile.json;
+  assert.deepEqual(marketplace.plugins[0].source, { source: 'local', path: './plugin' });
+  assert.deepEqual(prepared.installation.commands[1], ['codex', 'plugin', 'add', `writer@${marketplace.name}`]);
+  const claude = parse(await call({ ...options, client: 'claude-code' }));
+  assert.deepEqual(claude.installation.commands[0], ['claude', '--plugin-dir', '<plugin-dir>']);
+  for (const delivery of [prepared, claude]) tickets.push('skill:download:' + sha256(new URL(delivery.url).pathname.split('/').pop()));
+  const token = new URL(prepared.url).pathname.split('/').pop();
+  const file = await service.download(token, { setHeader() {} });
+  const bytes = await buffer(file.getStream());
+  assert.deepEqual(bytes, await readFile(join(directory, prepared.sha256 + '.zip')));
+  assert.equal(new AdmZip(bytes).readAsText('scripts/render.sh'), '#!/bin/sh\n');
+  await prisma.accessGrant.update({ where: { id: grant.id }, data: { revokedAt: new Date() } });
+  assert.equal((await call(options))._meta['plugway/status'], 'denied');
+  await assert.rejects(service.download(token, { setHeader() {} }), error => error.getStatus?.() === 404);
 });

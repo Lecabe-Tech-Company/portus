@@ -262,7 +262,7 @@ test('B14/T04 disabled endpoint not discovered or executed', async () => {
 });
 test('B15/T04 fixed public hub tools and scoped discovery', async () => {
   const list = await hub.listTools();
-  assert.deepEqual(list.tools.map(t => t.name).sort(), ['call_mcp_tool', 'list_mcp_tools', 'prepare_skill_download', 'read_skill', 'search_skills']);
+  assert.deepEqual(list.tools.map(t => t.name).sort(), ['call_mcp_tool', 'import_plugin', 'list_mcp_tools', 'prepare_skill_download', 'read_skill', 'search_skills']);
   const found = await hub.callTool({ name: 'list_mcp_tools', arguments: { mcp: 'fake-remote', query: 'echo fixture' } });
   assert.ok(!found.isError);
   assert.ok(body(found).results.some(t => t.tool === 'echo_fixture'));
