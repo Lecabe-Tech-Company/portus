@@ -16,7 +16,37 @@ const {
   SpecImportError,
   NetworkPolicyError,
   MAX_SPEC_BYTES,
+  urlParamsSchema,
 } = require('../packages/core/dist/index');
+const { listOfficialRestPresets, previewOfficialRestPreset } = require('../apps/api/dist/rest-endpoints/official-rest-presets');
+
+test('official REST presets supply compatible read-only models without storing credentials or inventing tenant URLs', () => {
+  const catalog = listOfficialRestPresets();
+  assert.equal(new Set(catalog.map(preset => preset.slug)).size, catalog.length);
+  for (const slug of ['microsoft-graph', 'n8n', 'atlassian-jira', 'facebook-pages', 'instagram-business',
+    'whatsapp-business', 'linkedin-oidc', 'google-drive-rest', 'salesforce-rest', 'olist-erp', 'stripe-rest']) {
+    assert.ok(catalog.some(item => item.slug === slug), slug);
+  }
+  const slugs = new Set();
+  for (const { slug, docsUrl, baseUrl } of catalog) {
+    const preview = previewOfficialRestPreset(slug);
+    assert.equal(preview.serviceSuggestion.slug, slug);
+    assert.equal(preview.serviceSuggestion.docsUrl, docsUrl);
+    assert.equal(preview.serviceSuggestion.sourceFormat, 'official-rest');
+    assert.deepEqual(preview.servers, baseUrl ? [baseUrl] : []);
+    assert.ok(preview.operations.length > 0);
+    for (const operation of preview.operations) {
+      assert.equal(operation.method, 'GET');
+      assert.equal(operation.compatible, true, operation.slug);
+      assert.ok(!slugs.has(operation.slug), operation.slug);
+      slugs.add(operation.slug);
+      urlParamsSchema.parse(operation.urlParams);
+    }
+  }
+  assert.equal(previewOfficialRestPreset('n8n').authSchemes[0].headerName, 'X-N8N-API-KEY');
+  assert.equal(previewOfficialRestPreset('olist-erp').operations[0].path, '/produtos');
+  assert.equal(previewOfficialRestPreset('missing-vendor'), undefined);
+});
 
 const SAMPLE_OPENAPI_3_YAML = `
 openapi: 3.0.3

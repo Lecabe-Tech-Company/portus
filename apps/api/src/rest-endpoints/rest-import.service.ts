@@ -21,6 +21,7 @@ import {
   type UrlParamMapping,
   type User,
 } from '@plugway/core';
+import { previewOfficialRestPreset } from './official-rest-presets';
 
 const MAX_SCHEMA_BYTES = 64 * 1024;
 const SENSITIVE_HEADER_RE = /^(authorization|proxy-authorization|cookie|cookie2|x-api-key|api-key|x-auth-token|x-access-token|x-token|x-csrf-token)$/i;
@@ -31,7 +32,8 @@ const MAX_REPORTED_FAILED_ITEMS = 200;
 
 export type ImportPreviewInput =
   | { mode: 'url'; url: string; headers?: Record<string, string> }
-  | { mode: 'document'; content: string };
+  | { mode: 'document'; content: string }
+  | { mode: 'official'; slug: string };
 
 export interface ImportCommitOperationInput {
   slug: string;
@@ -185,10 +187,14 @@ export class RestImportService {
       if (input.mode === 'url') {
         const discovered = await discoverApiSpecFromUrl(input.url, { headers: input.headers });
         previewResult = discovered.preview;
-      } else {
+      } else if (input.mode === 'document') {
         previewResult = parseApiSpec(input.content);
+      } else {
+        previewResult = previewOfficialRestPreset(input.slug);
+        if (!previewResult) throw new NotFoundException('API oficial não encontrada no catálogo.');
       }
     } catch (err) {
+      if (err instanceof NotFoundException) throw err;
       if (err instanceof SpecImportError) {
         throw new BadRequestException({ message: err.message, code: err.code });
       }

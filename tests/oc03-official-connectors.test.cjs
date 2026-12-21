@@ -30,6 +30,9 @@ test('RN-OC-041: credenciais só pelo ambiente; secret obrigatório quando o pro
   assert.equal(official.officialCredentials('linear'), null);
   assert.equal(official.officialUsesAutomaticOAuth('linear'), true);
   assert.equal(official.officialUsesAutomaticOAuth('asana-command'), false);
+  process.env.PLUGWAY_OAUTH_META_ADS_CLIENT_ID = 'meta-public-client';
+  process.env.PLUGWAY_OAUTH_META_ADS_CLIENT_SECRET = 'must-not-be-used';
+  assert.deepEqual(official.officialCredentials('meta-ads'), { clientId: 'meta-public-client', clientSecret: null });
   clearEnv();
 });
 
@@ -37,7 +40,7 @@ test('RN-OC-040/022: primeiro lote definido no código, sem Gmail, Drive nem Goo
   const slugs = official.OFFICIAL_CONNECTORS.map((c) => c.slug);
   assert.equal(new Set(slugs).size, slugs.length);
   for (const s of ['google-calendar', 'google-docs', 'google-sheets', 'google-slides', 'google-tasks', 'google-contacts', 'google-chat', 'github', 'slack',
-    'asana', 'asana-command', 'hubspot', 'zoom', 'box', 'docusign', 'linear', 'notion', 'canva']) {
+    'asana', 'asana-command', 'hubspot', 'zoom', 'box', 'docusign', 'linear', 'notion', 'canva', 'meta-ads', 'salesforce', 'gitlab']) {
     assert.ok(slugs.includes(s), s);
     assert.ok(official.isReservedOfficialSlug(s));
   }
