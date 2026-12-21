@@ -42,8 +42,10 @@ import type {
   RestServiceSummary,
 } from '@/lib/types';
 
-type SourceMode = 'url' | 'document';
+type SourceMode = 'url' | 'document' | 'official';
 type ServiceMode = 'create' | 'existing' | 'none';
+
+type OfficialApi = { slug: string; name: string; docsUrl: string; baseUrl?: string; setup: string };
 
 interface HeaderRow {
   name: string;
@@ -76,6 +78,9 @@ export default function ImportApiPage() {
 
   // Passo 1: origem
   const [sourceMode, setSourceMode] = useState<SourceMode>('url');
+  const [officialSlug, setOfficialSlug] = useState('');
+  const officialApis = useApi<OfficialApi[]>(sourceMode === 'official' ? '/rest-endpoints/import/official' : null);
+  const officialApi = officialApis.data?.find((item) => item.slug === officialSlug);
   const [url, setUrl] = useState('');
   const [showDiscoveryHeaders, setShowDiscoveryHeaders] = useState(false);
   const [discoveryHeaders, setDiscoveryHeaders] = useState<{ name: string; value: string }[]>([{ name: 'Authorization', value: '' }]);
@@ -201,8 +206,10 @@ export default function ImportApiPage() {
       if (sourceMode === 'url') {
         const hdrs = buildDiscoveryHeadersMap();
         body = { mode: 'url', url: url.trim(), ...(Object.keys(hdrs).length ? { headers: hdrs } : {}) };
-      } else {
+      } else if (sourceMode === 'document') {
         body = { mode: 'document', content: documentText };
+      } else {
+        body = { mode: 'official', slug: officialSlug };
       }
       const res = await api.post<ApiImportPreviewResponse>('/rest-endpoints/import/preview', body);
       hydratePreview(res);
@@ -565,10 +572,16 @@ export default function ImportApiPage() {
           <Panel>
             <PanelHead
               title="1. Origem da especificação"
-              description="Detectamos automaticamente a especificação a partir da página de documentação ou do arquivo OpenAPI / Swagger / Postman."
+              description="Escolha uma API do catálogo ou importe uma especificação por link ou arquivo."
             />
             <div className="grid gap-4 py-5 sm:px-5">
               <div className="flex flex-wrap gap-2">
+                <Button type="button" variant={sourceMode === 'official' ? 'default' : 'outline'} onClick={() => {
+                  setSourceMode('official');
+                  setPreviewError(null);
+                }}>
+                  APIs oficiais
+                </Button>
                 <button
                   type="button"
                   onClick={() => {
@@ -603,23 +616,36 @@ export default function ImportApiPage() {
                 </button>
               </div>
 
-              <div className="flex flex-wrap items-center gap-1.5 max-sm:hidden">
+              {sourceMode !== 'official' && <div className="flex flex-wrap items-center gap-1.5 max-sm:hidden">
                 <span className="text-[11.5px] text-[var(--muted)]">Compatível com:</span>
                 {SUPPORTED_BADGES.map((label) => (
                   <Badge key={label} variant="outline">
                     {label}
                   </Badge>
                 ))}
-              </div>
+              </div>}
               {/* UX-01: no celular, a lista de formatos fica a um toque, sem ocupar a tela. */}
-              <details className="group sm:hidden">
+              {sourceMode !== 'official' && <details className="group sm:hidden">
                 <summary className="cursor-pointer text-[12px] text-[var(--muted)] hover:text-[var(--title)]">Compatível com {SUPPORTED_BADGES.length} formatos (OpenAPI, Swagger, Postman…)</summary>
                 <div className="mt-2 flex flex-wrap gap-1.5">
                   {SUPPORTED_BADGES.map((label) => <Badge key={label} variant="outline">{label}</Badge>)}
                 </div>
-              </details>
+              </details>}
 
-              {sourceMode === 'url' ? (
+              {sourceMode === 'official' ? (
+                <div className="grid gap-3">
+                  <FormField id="official-api" label="API oficial" required>
+                    <SearchSelect id="official-api" value={officialSlug} onValueChange={setOfficialSlug} disabled={officialApis.loading}>
+                      {(officialApis.data ?? []).map((item) => <option key={item.slug} value={item.slug}>{item.name}</option>)}
+                    </SearchSelect>
+                  </FormField>
+                  {officialApis.error && <ErrorState message={officialApis.error} onRetry={officialApis.reload} />}
+                  {officialApi && <div className="grid gap-2 text-sm text-[var(--muted)]">
+                    <p>{officialApi.setup}</p>
+                    <a href={officialApi.docsUrl} target="_blank" rel="noreferrer" className="w-fit text-[var(--accent)] underline">Documentação do fornecedor</a>
+                  </div>}
+                </div>
+              ) : sourceMode === 'url' ? (
                 <div className="grid gap-4">
                   <FormField
                     id="import-url"
@@ -732,7 +758,7 @@ export default function ImportApiPage() {
                   type="submit"
                   size="lg"
                   loading={analyzing}
-                  disabled={sourceMode === 'url' ? !url.trim() : !documentText.trim()}
+                  disabled={sourceMode === 'official' ? !officialApi : sourceMode === 'url' ? !url.trim() : !documentText.trim()}
                 >
                   <Sparkles /> {analyzing ? 'Analisando API…' : 'Analisar e pré-visualizar'}
                 </Button>

@@ -12,6 +12,7 @@ import {
 import { CurrentUser } from '../common/session';
 import { ZodPipe } from '../common/zod';
 import { RestImportService, type ImportJobProgress } from './rest-import.service';
+import { listOfficialRestPresets } from './official-rest-presets';
 
 const previewSchema = z.discriminatedUnion('mode', [
   z.object({
@@ -23,6 +24,7 @@ const previewSchema = z.discriminatedUnion('mode', [
     mode: z.literal('document'),
     content: z.string().min(1, 'Cole ou envie o documento OpenAPI, Swagger ou Postman').max(MAX_SPEC_BYTES),
   }),
+  z.object({ mode: z.literal('official'), slug: z.string().trim().min(2).max(40) }),
 ]);
 
 const jsonObject = z.record(z.unknown()).nullable();
@@ -65,6 +67,11 @@ const commitSchema = z.object({
 @Controller('rest-endpoints/import')
 export class RestImportController {
   constructor(private readonly svc: RestImportService) {}
+
+  @Get('official')
+  official() {
+    return listOfficialRestPresets();
+  }
 
   @Post('preview')
   @HttpCode(200)

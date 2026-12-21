@@ -12,7 +12,7 @@ import { AUTOMATIC_CONNECTORS } from './official-automatic-connectors';
  * junto do `dist` na imagem.
  */
 
-type StaticProviderId = 'google' | 'github' | 'slack' | 'asana' | 'hubspot' | 'zoom' | 'box' | 'docusign';
+type StaticProviderId = 'google' | 'github' | 'slack' | 'asana' | 'hubspot' | 'zoom' | 'box' | 'docusign' | 'meta-ads' | 'salesforce' | 'gitlab';
 type AutomaticProviderId = keyof typeof AUTOMATIC_CONNECTORS;
 export type OfficialProviderId = StaticProviderId | AutomaticProviderId;
 
@@ -52,6 +52,9 @@ export const OFFICIAL_PROVIDERS: Record<OfficialProviderId, OfficialProvider> = 
   zoom: { id: 'zoom', name: 'Zoom', env: 'ZOOM', issuer: 'https://zoom.us', requiresSecret: true },
   box: { id: 'box', name: 'Box', env: 'BOX', issuer: 'https://api.box.com', requiresSecret: true },
   docusign: { id: 'docusign', name: 'Docusign', env: 'DOCUSIGN', issuer: 'https://mcp.docusign.com', requiresSecret: true },
+  'meta-ads': { id: 'meta-ads', name: 'Meta Ads', env: 'META_ADS', issuer: 'https://www.facebook.com/ads', requiresSecret: false },
+  salesforce: { id: 'salesforce', name: 'Salesforce', env: 'SALESFORCE', issuer: 'https://login.salesforce.com', requiresSecret: true },
+  gitlab: { id: 'gitlab', name: 'GitLab', env: 'GITLAB', issuer: 'https://gitlab.com', requiresSecret: true },
 };
 
 function connector(provider: StaticProviderId, name: string, category: string, url: string, description: string, scopes: string | null = null): OfficialConnector {
@@ -115,6 +118,9 @@ export const OFFICIAL_CONNECTORS: OfficialConnector[] = [
   connector('zoom', 'Zoom', 'Comunicação', 'https://mcp.zoom.us/mcp/zoom/streamable', 'Busque reuniões e consulte seus registros no Zoom.', 'meeting:read:search meeting:read:assets'),
   connector('box', 'Box', 'Produtividade', 'https://mcp.box.com', 'Localize arquivos e pastas compartilhados com você no Box.'),
   connector('docusign', 'Docusign', 'Produtividade', 'https://mcp.docusign.com/mcp', 'Consulte envelopes e fluxos de documentos na conta Docusign autorizada.'),
+  connector('meta-ads', 'Meta Ads', 'Marketing', 'https://mcp.facebook.com/ads', 'Consulte campanhas, contas de anúncio e métricas de desempenho da Meta.', 'ads_mcp_management ads_read'),
+  connector('salesforce', 'Salesforce', 'CRM', 'https://api.salesforce.com/platform/mcp/v1/platform/sobject-all', 'Acesse objetos e registros da organização Salesforce que autorizou o agente.', 'mcp_api refresh_token'),
+  connector('gitlab', 'GitLab.com', 'Desenvolvimento', 'https://gitlab.com/api/v4/mcp', 'Acesse projetos, issues e merge requests autorizados no GitLab.com.', 'mcp'),
   ...Object.entries(AUTOMATIC_CONNECTORS).map(([slug, { name, url, category, description }]): OfficialConnector => ({
     slug, name, provider: slug as AutomaticProviderId, category, url, description, scopes: null,
     setupGuide: `Clique em **Autorizar**, entre na sua conta ${name} e confira as permissões pedidas. O Plugway registra o cliente OAuth automaticamente.`,
@@ -148,9 +154,10 @@ export function officialCredentials(provider: OfficialProviderId): { clientId: s
   const names = officialEnvNames(provider);
   if (!names) return null;
   const clientId = process.env[names.clientId]?.trim();
-  const clientSecret = process.env[names.clientSecret]?.trim() || null;
+  const { requiresSecret } = OFFICIAL_PROVIDERS[provider];
+  const clientSecret = requiresSecret ? process.env[names.clientSecret]?.trim() || null : null;
   if (!clientId) return null;
-  if (OFFICIAL_PROVIDERS[provider].requiresSecret && !clientSecret) return null;
+  if (requiresSecret && !clientSecret) return null;
   return { clientId, clientSecret };
 }
 
