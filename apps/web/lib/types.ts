@@ -92,6 +92,20 @@ export interface RestServiceSummary extends RestServiceRef {
   updatedAt: string;
 }
 
+export const officialApiAuthLabels = { oauth2: 'OAuth 2.0', 'api-key': 'Chave de API', 'bearer-token': 'Token Bearer' } as const;
+
+export interface OfficialRestApi {
+  slug: string;
+  name: string;
+  category: string;
+  summary: string;
+  authentication: keyof typeof officialApiAuthLabels;
+  docsUrl: string;
+  baseUrl?: string;
+  setup: string;
+  operations: { id: string; name: string; path: string; method: HttpMethod }[];
+}
+
 export interface EndpointHookExtract {
   fromPath: string;
   target: 'header' | 'query' | 'path' | 'body';

@@ -29,7 +29,7 @@ with sync_playwright() as playwright:
     browser = playwright.chromium.launch(channel=args.channel)
     page = browser.new_page(reduced_motion="reduce")
     page.route("**/api/**", lambda route: route.fulfill(json=responses[urlsplit(route.request.url).path]))
-    page.goto(args.origin + "/installations")
+    page.goto(args.origin + "/installations?tab=all")
     expect(page.locator("article").first).to_be_visible()
     rail = page.get_by_role("complementary", name="Categorias do catálogo")
     for width, height in [(2287, 1379), (1920, 1080), (1547, 900), (1366, 768), (1280, 600), (1366, 540)]:

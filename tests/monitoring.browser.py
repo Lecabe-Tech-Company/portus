@@ -66,9 +66,14 @@ with sync_playwright() as p:
                 page.get_by_role("button", name="Próxima página").click()
                 expect(page.get_by_text("conector-6", exact=True)).to_be_visible()
             elif path == "/tokens":
+                sections = page.get_by_role("tablist", name="Seções da página")
+                if sections.is_visible():
+                    sections.get_by_role("tab", name="Por dia", exact=True).click()
                 day = page.get_by_role("slider", name="Inspecionar dia do gráfico")
                 day.press("End")
                 expect(day).to_have_attribute("aria-valuetext", "01/12")
+                if sections.is_visible():
+                    sections.get_by_role("tab", name="Detalhe", exact=True).click()
                 expect(page.locator("tbody tr")).to_have_count(6)
                 page.get_by_role("tab", name="Por ferramenta").click()
                 page.get_by_role("searchbox").fill("ferramenta-13")
@@ -76,14 +81,27 @@ with sync_playwright() as p:
                 expect(page.locator("tbody")).to_contain_text("ferramenta-13")
             else:
                 rows = page.locator("details")
-                expect(rows).to_have_count(10)
+                calls = rows.locator("summary > span:first-child")
+                expect(calls.first).to_have_text("api.call-0")
                 rows.first.locator("summary").click()
                 expect(rows.first).to_contain_text("Erro demonstrativo")
-                page.get_by_role("button", name="Próxima", exact=True).click()
-                expect(rows).to_have_count(2)
-                expect(rows.first).to_contain_text("call-10")
-                page.get_by_role("button", name="Anterior").click()
-                expect(rows).to_have_count(10)
+                rows.first.locator("summary").click()
+                history = page.get_by_role("navigation", name="Páginas do histórico")
+                active_range = history.locator("[aria-live]")
+                next_page = history.get_by_role("button", name="Próxima", exact=True)
+                previous_page = history.get_by_role("button", name="Anterior", exact=True)
+                seen = []
+                for _ in range(12):
+                    seen.extend(int(name.removeprefix("api.call-")) for name in calls.all_inner_texts())
+                    if not next_page.is_enabled():
+                        break
+                    current_range = active_range.inner_text()
+                    next_page.click()
+                    expect(active_range).not_to_have_text(current_range)
+                assert seen == list(range(12)), seen
+                expect(next_page).to_be_disabled()
+                previous_page.click()
+                expect(next_page).to_be_enabled()
             assert page.evaluate("document.documentElement.scrollWidth <= innerWidth"), (width, path)
         assert not errors, errors
         page.close()

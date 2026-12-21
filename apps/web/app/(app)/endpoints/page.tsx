@@ -5,6 +5,7 @@ import styles from './endpoint-list.module.css';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   ArrowRight,
+  BookOpen,
   CheckCircle2,
   ChevronLeft,
   ChevronRight,
@@ -300,6 +301,7 @@ export default function ApisPage() {
     <div className="flex min-h-0 flex-1 flex-col">
       <PageHeader title="APIs" description="Endpoints REST que seus agentes podem chamar, organizados por API e categoria.">
         <Button asChild><Link href="/endpoints/import"><Download /> Importar API</Link></Button>
+        <Button variant="outline" asChild><Link href="/catalog/apis"><BookOpen /> Catálogo</Link></Button>
         <Button variant="outline" onClick={() => { setEditingService(null); setServiceDialogOpen(true); }}><FolderPlus /> Nova API</Button>
         <Button variant="ghost" asChild><Link href="/endpoints/new"><Plus /> Novo endpoint</Link></Button>
       </PageHeader>
@@ -315,8 +317,8 @@ export default function ApisPage() {
       {loading && <SkeletonRows count={10} rowHeight={48} />}
 
       {!loading && !error && services.length === 0 && endpoints.length === 0 && (
-        <EmptyState icon={Webhook} title="Nenhuma API cadastrada" description="Para começar, importe a documentação de uma API ou crie um endpoint manualmente."
-          action={<Button asChild><Link href="/endpoints/import"><Download /> Importar API</Link></Button>} />
+        <EmptyState icon={Webhook} title="Nenhuma API cadastrada" description="Escolha uma API do catálogo ou importe uma especificação própria."
+          action={<Button asChild><Link href="/catalog/apis"><BookOpen /> Explorar catálogo</Link></Button>} />
       )}
 
       {!loading && !error && (services.length > 0 || endpoints.length > 0) && (

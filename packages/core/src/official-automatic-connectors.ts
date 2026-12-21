@@ -1,6 +1,7 @@
 // Cada endpoint publica o cadastro automático e a autenticação de cliente público nos metadados OAuth.
 // A disponibilidade no catálogo é confirmada novamente ao sincronizar com o issuer.
 export const AUTOMATIC_CONNECTORS = {
+  'nuvemshop-admin': { name: 'Nuvemshop Admin', url: 'https://admin-mcp.nuvemshop.com.br/mcp', issuer: 'https://admin-mcp.nuvemshop.com.br/', category: 'Comércio', description: 'Consulte pedidos, clientes e catálogo da loja autorizada e gerencie produtos, estoque e preços conforme as permissões.' },
   linear: { name: 'Linear', url: 'https://mcp.linear.app/mcp', issuer: 'https://mcp.linear.app', category: 'Projetos', description: 'Issues, projetos e equipes do Linear.' },
   notion: { name: 'Notion', url: 'https://mcp.notion.com/mcp', issuer: 'https://mcp.notion.com', category: 'Produtividade', description: 'Páginas e bases do Notion que você tem permissão para acessar.' },
   atlassian: { name: 'Atlassian (Jira e Confluence)', url: 'https://mcp.atlassian.com/v1/mcp', issuer: 'https://mcp.atlassian.com', category: 'Projetos', description: 'Tickets e projetos do Jira e páginas do Confluence.' },

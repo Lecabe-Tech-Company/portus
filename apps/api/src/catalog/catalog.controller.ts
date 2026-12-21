@@ -120,7 +120,7 @@ export class CatalogController implements OnModuleInit {
           : {}),
       },
       select: { ...templateSelect, supersededBy: { where: { status: 'approved', official: true }, select: { slug: true, official: true, oauthTokenEndpoint: true } } },
-      orderBy: [{ installations: { _count: 'desc' } }, { name: 'asc' }],
+      orderBy: [{ official: 'desc' }, { installations: { _count: 'desc' } }, { name: 'asc' }],
       take: 200,
     });
     const visible = rows.filter(({ supersededBy, ...t }) =>
