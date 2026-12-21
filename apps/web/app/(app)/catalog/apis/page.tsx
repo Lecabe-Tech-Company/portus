@@ -25,7 +25,8 @@ export default function RestApiCatalogPage() {
   const categories = [...new Set(apis.map((api) => api.category))].sort((a, b) => a.localeCompare(b, 'pt-BR'));
   const terms = fold(query).split(/\s+/).filter(Boolean);
   const filtered = apis.filter((api) => {
-    const content = fold([api.name, api.slug, api.category, api.summary, ...api.operations.map((operation) => operation.name)].join(' '));
+    const endpointText = api.operations.flatMap(({ name, path }) => [name, path]);
+    const content = fold([api.name, api.slug, api.category, api.summary, officialApiAuthLabels[api.authentication], ...endpointText].join(' '));
     return (!category || api.category === category) && terms.every((term) => content.includes(term));
   }).sort((a, b) => a.name.localeCompare(b.name, 'pt-BR'));
 
