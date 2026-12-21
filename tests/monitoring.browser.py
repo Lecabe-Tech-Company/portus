@@ -66,9 +66,14 @@ with sync_playwright() as p:
                 page.get_by_role("button", name="Próxima página").click()
                 expect(page.get_by_text("conector-6", exact=True)).to_be_visible()
             elif path == "/tokens":
+                sections = page.get_by_role("tablist", name="Seções da página")
+                if sections.is_visible():
+                    sections.get_by_role("tab", name="Por dia", exact=True).click()
                 day = page.get_by_role("slider", name="Inspecionar dia do gráfico")
                 day.press("End")
                 expect(day).to_have_attribute("aria-valuetext", "01/12")
+                if sections.is_visible():
+                    sections.get_by_role("tab", name="Detalhe", exact=True).click()
                 expect(page.locator("tbody tr")).to_have_count(6)
                 page.get_by_role("tab", name="Por ferramenta").click()
                 page.get_by_role("searchbox").fill("ferramenta-13")
