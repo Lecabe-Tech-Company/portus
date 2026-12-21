@@ -13,6 +13,7 @@ export * from './oauth-registration';
 export * from './oauth-as';
 export * from './tokens';
 export * from './rest';
+export { OMIE_ORIGIN, OMIE_CREDENTIAL_FIELDS, OMIE_READ_OPERATIONS } from './omie-rest';
 export * from './rest-service-auth';
 export * from './openapi-import';
 export * from './api-discovery';

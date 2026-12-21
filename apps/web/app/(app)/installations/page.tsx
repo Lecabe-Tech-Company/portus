@@ -137,7 +137,7 @@ export default function ConnectorsPage() {
   const mine = useApi<Template[]>('/templates/mine');
 
   const [category, setCategory] = useState<string | null>(null);
-  const [tab, setTab] = useState<TabKey>('all');
+  const [tab, setTab] = useState<TabKey>('installed');
   const [q, setQ] = useState('');
   const [kind, setKind] = useState<'all' | 'builtin' | 'stdio' | 'remote'>('all');
   const [statusFilter, setStatusFilter] = useState<InstallationStatus | 'all'>('all');
@@ -155,7 +155,7 @@ export default function ConnectorsPage() {
       window.history.replaceState(null, '', '/installations');
     }
     const requestedTab = p.get('tab');
-    if (requestedTab === 'installed' || requestedTab === 'available' || requestedTab === 'mine') {
+    if (requestedTab === 'all' || requestedTab === 'installed' || requestedTab === 'available' || requestedTab === 'mine') {
       setTab(requestedTab);
     }
   }, []);
@@ -273,8 +273,8 @@ export default function ConnectorsPage() {
   return (
     <MotionConfig reducedMotion="user">
       <PageHeader
-        title="Conectores"
-        description="Explore o catálogo de conectores, gerencie os já instalados e conecte servidores remotos por URL."
+        title="Meus conectores"
+        description="Gerencie suas conexões e publicações."
       >
         <Button variant="outline" className="max-sm:min-h-11" onClick={() => setDialog({ base: null })}>
           <Upload className="h-3.5 w-3.5" /> Publicar conector

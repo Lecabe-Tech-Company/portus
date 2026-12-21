@@ -9,6 +9,7 @@ import { assertPublicUrl, parsePublicUrl, NetworkPolicyError } from './net';
 import { pinnedHttpRequest, assertRedirectOrigin, isSensitiveHeader } from './pinned-http';
 import { valueRefSchema, hiddenValuePartsSchema, headerTemplate, hasReferenceSyntax, publicMappings, assertProtectedInputs, prepareRestReferences, RestReferenceError, type HeaderPart } from './rest-references';
 import { extractJsonPath, resolveServiceAuthHeader, RestServiceAuthError, type ResolvedServiceAuth } from './rest-service-auth';
+import { isOmieCredentialField, OMIE_CREDENTIAL_FIELDS, omieReadOperation } from './omie-rest';
 import type { InstallationConfig } from './templates';
 import type { CachedTool, LoadedInstallation } from './upstream';
 
@@ -589,7 +590,7 @@ export function mergeEndpointHeaders(
     const lower = name.toLowerCase();
     if (configuredNames.has(lower)) throw new RestValidationError('Cabeçalho configurado duplicado');
     configuredNames.add(lower);
-    if (BLOCKED_HEADERS.has(lower)) continue;
+    if (BLOCKED_HEADERS.has(lower) || isOmieCredentialField(lower)) continue;
     if (h.value !== '') byLower.set(lower, { name, value: h.value });
     if (h.secret || isSensitiveHeader(name)) protectedNames.add(lower);
   }
@@ -601,7 +602,7 @@ export function mergeEndpointHeaders(
       const lower = name.toLowerCase();
       if (suppliedNames.has(lower)) throw new RestValidationError('Cabeçalho adicional duplicado');
       suppliedNames.add(lower);
-      if (BLOCKED_HEADERS.has(lower) || protectedNames.has(lower)) continue;
+      if (BLOCKED_HEADERS.has(lower) || protectedNames.has(lower) || isOmieCredentialField(lower)) continue;
       if (rawVal === undefined || rawVal === null) continue;
       byLower.set(lower, { name, value: String(rawVal) });
     }
@@ -1066,6 +1067,7 @@ export async function executeRestEndpoint(
         signal,
       });
       if (serviceAuth) {
+        if (isOmieCredentialField(serviceAuth.headerName)) throw new RestValidationError('Campo de credencial reservado ao Omie.');
         trace.push({
           phase: 'service_auth',
           label: 'Autenticação da API',
@@ -1095,7 +1097,39 @@ export async function executeRestEndpoint(
     }
 
     assertRestInputBounds(endpoint, effectiveInput, defaultHeaders);
-    const currentHeaders = mergeEndpointHeaders(defaultHeaders, effectiveInput.headers, hasBody);
+    const omieCredentials = resolved.headers.filter(h => isOmieCredentialField(h.name));
+    if (omieCredentials.length) {
+      const operation = omieReadOperation(initialUrl);
+      if (method !== 'POST' || !operation || omieCredentials.length !== OMIE_CREDENTIAL_FIELDS.length) {
+        throw new RestValidationError('Configure as duas credenciais em uma operação oficial de leitura do Omie.');
+      }
+      const [appKey, appSecret] = OMIE_CREDENTIAL_FIELDS.map(name =>
+        omieCredentials.find(h => h.secret && h.name.toLowerCase() === name.toLowerCase())?.value,
+      );
+      if (!appKey || !appSecret) throw new RestValidationError('Informe o App Key e o App Secret do Omie nos campos secretos do endpoint.');
+      const params = isPlainObject(effectiveInput.body) ? effectiveInput.body : {};
+      const pagina = params.pagina ?? 1;
+      const registros = params.registros_por_pagina ?? 50;
+      if (typeof pagina !== 'number' || !Number.isSafeInteger(pagina) || pagina < 1
+        || typeof registros !== 'number' || !Number.isSafeInteger(registros) || registros < 1 || registros > 50) {
+        throw new RestValidationError('Informe uma página positiva e entre 1 e 50 registros por página no Omie.');
+      }
+      currentBody = JSON.stringify({
+        call: operation.call,
+        app_key: appKey,
+        app_secret: appSecret,
+        param: [{ pagina, registros_por_pagina: registros, apenas_importado_api: 'N' }],
+      });
+      if (Buffer.byteLength(currentBody) > MAX_REQUEST_BYTES) inputLimit();
+    }
+    const currentHeaders = mergeEndpointHeaders(defaultHeaders, effectiveInput.headers, currentBody !== undefined);
+    if (omieCredentials.length) {
+      // As credenciais e o envelope só podem sair como JSON para a operação cadastrada acima.
+      for (const key of Object.keys(currentHeaders)) {
+        if (key.toLowerCase() === 'content-type') delete currentHeaders[key];
+      }
+      currentHeaders['Content-Type'] = 'application/json';
+    }
     // Defaults Accept/Content-Type are not counted as user-supplied fields.
     const userNames = new Set([...defaultHeaders.map(h => h.name.toLowerCase()), ...Object.keys(effectiveInput.headers ?? {}).map(h => h.toLowerCase())]);
     if (userNames.size > 30) inputLimit();
@@ -1103,6 +1137,7 @@ export async function executeRestEndpoint(
       ...resolved.secrets,
       ...prepared.urlSecrets,
       ...injectedSecrets,
+      ...omieCredentials.map(h => h.value),
       ...(serviceAuth ? [serviceAuth.secretValue, serviceAuth.headerValue] : []),
       ...defaultHeaders.filter(h => h.secret || isSensitiveHeader(h.name)).map(h => h.value),
       ...Object.entries(currentHeaders).filter(([name]) => isSensitiveHeader(name)).map(([, value]) => value),
@@ -1133,7 +1168,7 @@ export async function executeRestEndpoint(
           const location = response.headers.get('location');
           if (!location) break;
           void response.body?.cancel().catch(() => undefined);
-          if (protectedUrl) throw new RestReferenceError();
+          if (protectedUrl || omieCredentials.length) throw new RestReferenceError();
           if (hop === MAX_REDIRECTS) throw new NetworkPolicyError('REDIRECT_LIMIT', 'Limite de redirecionamentos atingido');
           if (/[\\\u0000-\u0020\u007f]/.test(location) || location.includes('#')) {
             throw new NetworkPolicyError('URL_INVALID', 'Localização de redirecionamento inválida');

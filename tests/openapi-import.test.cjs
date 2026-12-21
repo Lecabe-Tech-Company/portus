@@ -17,6 +17,9 @@ const {
   NetworkPolicyError,
   MAX_SPEC_BYTES,
   urlParamsSchema,
+  OMIE_CREDENTIAL_FIELDS,
+  encryptEndpointHeaders,
+  executeRestEndpoint,
 } = require('../packages/core/dist/index');
 const { listOfficialRestPresets, previewOfficialRestPreset } = require('../apps/api/dist/rest-endpoints/official-rest-presets');
 
@@ -24,7 +27,8 @@ test('official REST presets supply compatible read-only models without storing c
   const catalog = listOfficialRestPresets();
   assert.equal(new Set(catalog.map(preset => preset.slug)).size, catalog.length);
   for (const slug of ['microsoft-graph', 'n8n', 'atlassian-jira', 'facebook-pages', 'instagram-business',
-    'whatsapp-business', 'linkedin-oidc', 'google-drive-rest', 'salesforce-rest', 'olist-erp', 'stripe-rest']) {
+    'whatsapp-business', 'linkedin-oidc', 'google-drive-rest', 'salesforce-rest', 'olist-erp', 'stripe-rest',
+    'omie-erp', 'conta-azul', 'bling', 'nuvemshop-rest', 'vtex-oms', 'asaas', 'gupy', 'factorial', 'bamboohr', 'focus-nfe', 'quickbooks-online']) {
     assert.ok(catalog.some(item => item.slug === slug), slug);
   }
   const slugs = new Set();
@@ -40,7 +44,7 @@ test('official REST presets supply compatible read-only models without storing c
       preview.operations.map(({ name, path, method }) => ({ name, path, method })));
     assert.ok(preview.operations.length > 0);
     for (const operation of preview.operations) {
-      assert.equal(operation.method, 'GET');
+      assert.equal(operation.method, slug === 'omie-erp' ? 'POST' : 'GET');
       assert.equal(operation.compatible, true, operation.slug);
       assert.ok(!slugs.has(operation.slug), operation.slug);
       slugs.add(operation.slug);
@@ -49,7 +53,52 @@ test('official REST presets supply compatible read-only models without storing c
   }
   assert.equal(previewOfficialRestPreset('n8n').authSchemes[0].headerName, 'X-N8N-API-KEY');
   assert.equal(previewOfficialRestPreset('olist-erp').operations[0].path, '/produtos');
+  assert.equal(previewOfficialRestPreset('focus-nfe').authSchemes[0].prefix, 'Basic ');
+  const nuvemshop = previewOfficialRestPreset('nuvemshop-rest');
+  assert.deepEqual(nuvemshop.servers, ['https://api.nuvemshop.com.br/2025-03']);
+  assert.deepEqual(nuvemshop.authSchemes.map(item => item.headerName), ['Authorization', 'User-Agent']);
   assert.equal(previewOfficialRestPreset('missing-vendor'), undefined);
+});
+
+test('Omie fixes the call, sends protected credentials only in the official JSON body and blocks redirects', async (t) => {
+  const preview = previewOfficialRestPreset('omie-erp');
+  const [operation] = preview.operations;
+  assert.deepEqual(preview.authSchemes.map(item => item.headerName), OMIE_CREDENTIAL_FIELDS);
+  assert.deepEqual(Object.keys(operation.inputSchema.properties), ['pagina', 'registros_por_pagina']);
+
+  const values = ['fixture-app-key-12345', 'fixture-app-secret-67890'];
+  const endpoint = {
+    id: 'fixture', userId: 'fixture', slug: operation.slug, enabled: true, method: operation.method,
+    url: preview.servers[0] + operation.path, urlParams: [], inputSchema: operation.inputSchema,
+    headers: encryptEndpointHeaders(OMIE_CREDENTIAL_FIELDS.map((name, i) => ({ name, value: values[i], secret: true }))),
+    timeoutMs: 5000, responsePolicy: 'redacted_body',
+  };
+  const net = require('../packages/core/dist/net');
+  const transport = require('../packages/core/dist/pinned-http');
+  t.mock.method(net, 'assertPublicUrl', async raw => new URL(raw));
+  let redirect = false;
+  const request = t.mock.method(transport, 'pinnedHttpRequest', async (url, options) => {
+    assert.equal(url.toString(), endpoint.url);
+    assert.equal(options.method, 'POST');
+    assert.equal(options.headers['Content-Type'], 'application/json');
+    assert.ok(OMIE_CREDENTIAL_FIELDS.every(field => !Object.keys(options.headers).some(name => name.toLowerCase() === field.toLowerCase())));
+    assert.deepEqual(JSON.parse(options.body), {
+      call: 'ListarClientes', app_key: values[0], app_secret: values[1],
+      param: [{ pagina: 2, registros_por_pagina: 20, apenas_importado_api: 'N' }],
+    });
+    if (redirect) return new Response(null, { status: 307, headers: { location: '/api/v1/geral/produtos/' } });
+    return Response.json({ key: values[0], secret: values[1], pagina: 2 });
+  });
+  const body = { pagina: 2, registros_por_pagina: 20 };
+  const result = await executeRestEndpoint(endpoint, { body, headers: { [OMIE_CREDENTIAL_FIELDS[1]]: 'agent-value' } });
+  assert.equal(result.status, 200);
+  assert.ok(values.every(value => !JSON.stringify(result).includes(value)));
+  await assert.rejects(executeRestEndpoint({ ...endpoint, url: 'https://example.test/api/v1/geral/clientes/' }, { body }));
+  await assert.rejects(executeRestEndpoint(endpoint, { body: { ...body, call: 'IncluirCliente' } }));
+  assert.equal(request.mock.callCount(), 1);
+  redirect = true;
+  await assert.rejects(executeRestEndpoint(endpoint, { body }));
+  assert.equal(request.mock.callCount(), 2);
 });
 
 const SAMPLE_OPENAPI_3_YAML = `

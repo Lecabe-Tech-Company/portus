@@ -21,7 +21,7 @@ export default function RestApiCatalogDetail({ params }: { params: Promise<{ slu
   return (
     <div className="min-w-0">
       <PageHeader title={api?.name ?? 'API oficial'} description={api?.summary}
-        breadcrumbs={[{ label: 'Catálogo de APIs', href: '/catalog/apis' }, { label: api?.name ?? 'API oficial' }]}>
+        breadcrumbs={[{ label: 'Marketplace', href: '/catalog?tipo=rest' }, { label: api?.name ?? 'API oficial' }]}>
         {api && (
           <Button asChild><Link href={`/endpoints/import?preset=${encodeURIComponent(api.slug)}`}><Download /> Importar API</Link></Button>
         )}
@@ -49,7 +49,9 @@ export default function RestApiCatalogDetail({ params }: { params: Promise<{ slu
             <PanelHead title="Configuração" />
             <div className="grid min-w-0 gap-3 px-4 pb-4 text-sm">
               <div className="flex flex-wrap gap-1.5">
-                <Badge variant="secondary">{api.category}</Badge>
+                <Badge variant="secondary">API REST</Badge>
+                <Badge variant="golden">Oficial do Plugway</Badge>
+                <Badge variant="outline">{api.category}</Badge>
                 <Badge variant="outline">{officialApiAuthLabels[api.authentication]}</Badge>
               </div>
               <p className="leading-relaxed text-[var(--muted)]">{api.setup}</p>

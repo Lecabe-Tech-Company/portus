@@ -1,13 +1,7 @@
-'use client';
+import { Suspense } from 'react';
+import { SkeletonRows } from '@/components/ui/skeleton';
+import { Marketplace } from './marketplace';
 
-import { useEffect } from 'react';
-import { useRouter } from 'next/navigation';
-
-/** O catálogo agora vive unificado dentro de Conectores (/installations). */
-export default function CatalogRedirectPage() {
-  const router = useRouter();
-  useEffect(() => {
-    router.replace('/installations');
-  }, [router]);
-  return null;
+export default function CatalogPage() {
+  return <Suspense fallback={<SkeletonRows count={5} rowHeight={70} />}><Marketplace /></Suspense>;
 }
