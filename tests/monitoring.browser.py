@@ -1,6 +1,5 @@
 """Smoke-test the monitoring workflows against a running Plugway web build."""
 import argparse
-import re
 from urllib.parse import parse_qs, urlsplit
 
 from playwright.sync_api import expect, sync_playwright
@@ -82,7 +81,8 @@ with sync_playwright() as p:
                 expect(page.locator("tbody")).to_contain_text("ferramenta-13")
             else:
                 rows = page.locator("details")
-                expect(rows.first).to_contain_text(re.compile(r"\bcall-0\b"))
+                calls = rows.locator("summary > span:first-child")
+                expect(calls.first).to_have_text("api.call-0")
                 rows.first.locator("summary").click()
                 expect(rows.first).to_contain_text("Erro demonstrativo")
                 rows.first.locator("summary").click()
@@ -92,7 +92,7 @@ with sync_playwright() as p:
                 previous_page = history.get_by_role("button", name="Anterior", exact=True)
                 seen = []
                 for _ in range(12):
-                    seen.extend(int(row) for row in re.findall(r"\bcall-(\d+)\b", " ".join(rows.locator("summary").all_inner_texts())))
+                    seen.extend(int(name.removeprefix("api.call-")) for name in calls.all_inner_texts())
                     if not next_page.is_enabled():
                         break
                     current_range = active_range.inner_text()
