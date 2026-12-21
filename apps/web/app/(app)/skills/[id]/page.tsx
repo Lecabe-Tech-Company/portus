@@ -2,7 +2,7 @@
 
 import Link from 'next/link';
 import { use, useState } from 'react';
-import { useSearchParams } from 'next/navigation';
+import { useRouter, useSearchParams } from 'next/navigation';
 import { toast } from 'react-toastify';
 import { ErrorState } from '@/components/empty-state';
 import { PageHeader } from '@/components/page-header';
@@ -74,7 +74,12 @@ function Evidence({revision, reload}: { revision: SkillRevision; reload: () => P
 }
 
 function RevisionView({pkg, revision, reload}: {pkg: PackageDetail; revision: SkillRevision; reload: () => Promise<void>}) {
-  const [ids, setIds] = useState<string[]>(revision.selectedSkillIds);
+  const [ids, setIds] = useState<string[]>(() => {
+    if (revision.publishedAt) return revision.selectedSkillIds;
+    const published = pkg.revisions.find(r => r.id === pkg.publishedRevisionId);
+    const selected = new Set(published?.selectedSkillIds);
+    return revision.skills.filter(skill => selected.has(skill.id)).map(skill => skill.id);
+  });
   const sections = useMobileSections(['skills', 'publicar'] as const);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
@@ -116,7 +121,7 @@ function RevisionView({pkg, revision, reload}: {pkg: PackageDetail; revision: Sk
       <p className="text-[12.5px] text-[var(--muted)]">{revision.artifacts.some(a => a.requiresInstaller) ? 'Este pacote requer preparação com instalador no projeto.' : 'Pode ser usada sem instalador.'}</p>
       {repeatedNames && <p className="text-[12.5px] text-[var(--warning)]">Há skills com o mesmo nome em pastas diferentes. Confira o caminho (passe o mouse sobre a skill) antes de publicar.</p>}
     </div>
-    {revision.artifacts.some(a => a.skillKeys.length > 1) && <p className="text-sm">Esta revisão tem uma distribuição compartilhada. Para baixá-la, publique e libere na credencial todas as skills que constam nesse arquivo.</p>}
+    {revision.artifacts.some(a => a.skillKeys.length > 1) && <p className="text-sm">Para baixar esta distribuição compartilhada pelo MCP, publique e libere na credencial todas as skills que constam nela.</p>}
     {unresolved.length > 0 && <div className="grid justify-items-start gap-2 text-sm">
       <p>Estes atalhos apontam para uma skill ausente ou com mais de uma origem possível. Remova os atalhos da seleção e marque diretamente as skills que deseja usar.</p>
       <ul className="list-disc break-all pl-5">{unresolved.map(skill => <li key={skill.id}>{skill.sourcePath ?? skill.name} → {skill.dependencies.filter(key => unavailable.has(key)).map(key => byKey.get(key)?.sourcePath ?? key).join(', ')}</li>)}</ul>
@@ -134,18 +139,51 @@ function RevisionView({pkg, revision, reload}: {pkg: PackageDetail; revision: Sk
     </div>
     <Evidence revision={revision} reload={reload} />
     <details>
-      <summary className="cursor-pointer font-medium">Origem e arquivos da distribuição</summary>
+      <summary className="cursor-pointer font-medium">Origem e downloads</summary>
       <p className="mt-3 break-all text-sm">Revisão completa · {revision.revision}</p>
       <dl className="mt-3 grid gap-2 break-words text-sm">{Object.entries(revision.provenance).map(([key, value]) => <div key={key}><dt className="font-medium">{key}</dt><dd className="break-all">{typeof value === 'string' ? value : JSON.stringify(value)}</dd></div>)}</dl>
       <ul className="mt-4 divide-y divide-[var(--border)] text-sm">{revision.artifacts.map((a,i) => <li key={i} className="py-2">
         <p>{a.client === 'any' ? 'Ambos os clientes' : clients[a.client as keyof typeof clients] ?? a.client} · {a.platform === 'any' ? 'Independente do sistema' : a.platform === 'win32-x64' ? 'Windows x64' : a.platform} · {(a.size / 1048576).toLocaleString('pt-BR', {maximumFractionDigits: 2})} MiB</p>
         <p>{a.requiresInstaller ? 'Executa instalador no projeto' : 'Pronto para uso após extração'} · {a.skillKeys.map(key => byKey.get(key)?.sourcePath ?? byKey.get(key)?.name ?? key).join(', ')}</p>
         <p className="whitespace-pre-wrap break-words text-[var(--muted)]">{a.instructions}</p>
+        <a href={`/api/skills/revisions/${revision.id}/artifacts/${a.sha256}`} download className="mt-1 inline-block font-medium text-[var(--accent)] underline underline-offset-4">Baixar ZIP completo</a>
       </li>)}</ul>
     </details>
     </aside>
     </div>
   </div>;
+}
+
+function PackageSource({pkg}: {pkg: PackageDetail}) {
+  const router = useRouter();
+  const [source, setSource] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+
+  async function update(event: React.FormEvent) {
+    event.preventDefault();
+    const pathname = window.location.pathname;
+    setBusy(true);
+    setError('');
+    try {
+      const job = await api.post<{id: string}>(`/skills/packages/${pkg.id}/update`, pkg.source ? {} : {source: source.trim()});
+      if (window.location.pathname === pathname) router.push('/skills?import=' + encodeURIComponent(job.id));
+    } catch (cause) {
+      setError(errorMessage(cause));
+      setBusy(false);
+    }
+  }
+
+  return <form className="mb-3 shrink-0" onSubmit={update}>
+    <div className="flex flex-wrap items-center justify-between gap-2">
+      {pkg.source ? <p className="min-w-0 break-all text-sm text-[var(--muted)]">
+        <span className="font-medium">Origem </span>
+        {/^https:\/\//i.test(pkg.source) ? <a href={pkg.source} target="_blank" rel="noreferrer" className="underline underline-offset-4">{pkg.source}</a> : <code>{pkg.source}</code>}
+      </p> : <Input aria-label="URL ou comando de origem deste pacote" placeholder="URL ou comando de origem deste pacote" value={source} onChange={event => setSource(event.target.value)} required maxLength={2048} className="min-w-[240px] flex-1" />}
+      <Button variant="outline" type="submit" loading={busy} disabled={!pkg.source && !source.trim()}>{pkg.source ? 'Atualizar da origem' : 'Vincular origem e atualizar'}</Button>
+    </div>
+    {error && <ErrorState message={error} />}
+  </form>;
 }
 
 export default function SkillPackagePage({params}: {params: Promise<{id: string}>}) {
@@ -155,10 +193,11 @@ export default function SkillPackagePage({params}: {params: Promise<{id: string}
   const [selected, setSelected] = useState('');
   const revision = pkg.data?.revisions.find(r => r.id === (selected || query.get('revision') || pkg.data?.publishedRevisionId)) ?? pkg.data?.revisions[0];
   return <div className="flex min-h-0 flex-1 flex-col">
-    <PageHeader title={pkg.data?.name ?? 'Pacote de skills'} description={pkg.data?.sourceKey} breadcrumbs={[{label: 'Skills', href: '/skills'}, {label: pkg.data?.name ?? 'Pacote'}]}>
+    <PageHeader title={pkg.data?.name ?? 'Pacote de skills'} description={pkg.data?.source ? undefined : pkg.data?.sourceKey} breadcrumbs={[{label: 'Skills', href: '/skills'}, {label: pkg.data?.name ?? 'Pacote'}]}>
       {pkg.data && revision && <div className="w-full min-w-[260px] sm:w-80"><label className="sr-only" htmlFor="revision">Revisão</label>
         <SearchSelect value={revision.id} onValueChange={setSelected}>{pkg.data.revisions.map(r => <option key={r.id} value={r.id}>Revisão {revisionLabel(r.revision)}{r.id === pkg.data?.publishedRevisionId ? ' · publicada' : ''}</option>)}</SearchSelect></div>}
     </PageHeader>
+    {pkg.data && <PackageSource key={pkg.data.id} pkg={pkg.data} />}
     {pkg.error && <ErrorState message={pkg.error} onRetry={() => void pkg.reload()} />}
     {pkg.loading && <SkeletonRows count={8} rowHeight={40} />}
     {pkg.data && revision && <RevisionView key={revision.id + ':' + pkg.data.publicationVersion} pkg={pkg.data} revision={revision} reload={pkg.reload} />}

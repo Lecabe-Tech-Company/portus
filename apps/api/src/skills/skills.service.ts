@@ -19,7 +19,7 @@ import type { PublishSkills, RecordSkillCheck } from './skills.controller';
 
 type BuiltPackage = Awaited<ReturnType<typeof buildSkillImport>>;
 type Manifest = Pick<BuiltPackage, 'skills' | 'artifacts'>;
-const packageFields = { id: true, sourceKey: true, name: true, publishedRevisionId: true, publicationVersion: true } as const;
+const packageFields = { id: true, sourceKey: true, source: true, name: true, publishedRevisionId: true, publicationVersion: true } as const;
 const jobFields = { id: true, status: true, packageId: true, revisionId: true, error: true } as const;
 const ticketPayload = z.object({
   grantId: z.string().uuid(), userId: z.string().uuid(), skillId: z.string().uuid(),
@@ -55,15 +55,33 @@ export class SkillsService {
   private working = false;
   constructor(private readonly redis: RedisService) {}
 
-  async enqueue(userId: string, source: string) {
-    try { parseSource(source); }
-    catch (err) {
-      if (err instanceof SkillImportError) throw new BadRequestException(err.message);
-      throw err;
-    }
+  enqueue(userId: string, source: string) {
+    return this.queueImport(userId, source);
+  }
+
+  update(userId: string, packageId: string, source?: string) {
+    return this.queueImport(userId, source, packageId);
+  }
+
+  private async queueImport(userId: string, suppliedSource?: string, packageId?: string) {
     const job = await prisma.$transaction(async tx => {
-      // Serializa apenas as duas submissões simultâneas da mesma conta.
+      // Serializa submissões simultâneas da mesma conta.
       await tx.$queryRaw`SELECT id FROM "User" WHERE id = ${userId} FOR UPDATE`;
+      const pkg = packageId ? await tx.skillPackage.findFirst({
+        where: { id: packageId, userId }, select: { source: true, sourceKey: true },
+      }) : null;
+      if (packageId && !pkg) throw notFound();
+      const source = suppliedSource ?? pkg?.source;
+      if (!source) throw new BadRequestException('Informe a origem deste pacote para atualizá-lo.');
+      try {
+        const sourceKey = sourceKeyOf(parseSource(source));
+        if (pkg && sourceKey !== pkg.sourceKey) {
+          throw new BadRequestException('A origem precisa apontar para o mesmo repositório e pasta deste pacote.');
+        }
+      } catch (err) {
+        if (err instanceof SkillImportError) throw new BadRequestException(err.message);
+        throw err;
+      }
       const active = await tx.skillImportJob.findFirst({
         where: { userId, status: { in: ['queued', 'running'] } }, select: { ...jobFields, source: true },
       });
@@ -140,8 +158,8 @@ export class SkillsService {
           if (!fence.count) return;
           const pkg = await tx.skillPackage.upsert({
             where: { userId_sourceKey: { userId: job.userId, sourceKey: result.sourceKey } },
-            create: { userId: job.userId, name: result.name, sourceKey: result.sourceKey },
-            update: { name: result.name },
+            create: { userId: job.userId, name: result.name, sourceKey: result.sourceKey, source: job.source },
+            update: { name: result.name, source: job.source },
           });
           await tx.skill.createMany({ data: result.skills.map(s => ({ packageId: pkg.id, key: s.key })), skipDuplicates: true });
           const revision = await tx.skillRevision.upsert({
@@ -190,7 +208,7 @@ export class SkillsService {
         skills: skills.map(({ key, name, description, dependencies, explicitOnly, sourcePath }) => ({
           id: ids.get(key), key, name, description, dependencies, explicitOnly, sourcePath,
         })),
-        artifacts: artifacts.map(({ client, platform, skillKeys, requiresInstaller, instructions, size }) => ({ client, platform, skillKeys, requiresInstaller, instructions, size })),
+        artifacts: artifacts.map(({ client, platform, skillKeys, requiresInstaller, instructions, size, sha256 }) => ({ client, platform, skillKeys, requiresInstaller, instructions, size, sha256 })),
       };
     }) };
   }
@@ -244,6 +262,20 @@ export class SkillsService {
     if (artifact.filename !== decoded.sha256 + '.zip') throw notFound();
     response.setHeader('X-Content-Type-Options', 'nosniff');
     if (decoded.file !== undefined) return downloadFile(artifact, decoded.file);
+    return this.streamArtifact(artifact);
+  }
+
+  async downloadArtifact(userId: string, revisionId: string, hash: string) {
+    if (!/^[a-f0-9]{64}$/.test(hash)) throw notFound();
+    const revision = await prisma.skillRevision.findFirst({
+      where: { id: revisionId, package: { userId } }, select: { manifest: true },
+    });
+    const artifact = revision && manifestOf(revision.manifest).artifacts.find(a => a.sha256 === hash);
+    if (!artifact || artifact.filename !== hash + '.zip') throw notFound();
+    return this.streamArtifact(artifact);
+  }
+
+  private async streamArtifact(artifact: SkillArtifact) {
     if (isSkillR2Enabled()) {
       const remote = await getSkillObjectStream(artifact.filename).catch(() => {
         throw new ServiceUnavailableException('Distribuição indisponível');
