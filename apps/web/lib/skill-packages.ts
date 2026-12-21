@@ -4,6 +4,7 @@ export interface SkillPackage {
   id: string;
   name: string;
   sourceKey: string;
+  source: string | null;
   publishedRevisionId: string | null;
   publicationVersion: number;
 }
@@ -25,9 +26,10 @@ export interface SkillRevision {
   revision: string;
   createdAt: string;
   provenance: Record<string, unknown>;
+  publishedAt: string | null;
   skills: (SkillOption & {key: string; explicitOnly: boolean})[];
   selectedSkillIds: string[];
-  artifacts: {client: string; platform: string; skillKeys: string[]; requiresInstaller: boolean; instructions: string; size: number}[];
+  artifacts: {client: string; platform: string; skillKeys: string[]; requiresInstaller: boolean; instructions: string; size: number; sha256: string}[];
   checks: CompatibilityCheck[];
 }
 

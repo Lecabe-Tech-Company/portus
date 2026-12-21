@@ -617,7 +617,7 @@ export function buildHubServer(ctx: { grantId: string; userId: string; role?: 'u
         return { key, skillId, revisionId, ...(skillId ? {} : { reason: 'not_granted' as const }) };
       }),
       variants: publicVariants(artifacts, skill.key),
-      files: 'Use read_skill com listFiles: true para listar caminhos e com file para ler qualquer formato em blocos. Use o sha256 do ZIP em variants quando houver mais de uma distribuição.',
+      files: 'Para instalar ou atualizar no projeto, use prepare_skill_download sem file e extraia o ZIP completo. Ele inclui SKILL.md, scripts, referências e demais arquivos da distribuição, com seus caminhos relativos. Para inspeção, use read_skill com listFiles: true ou file. Use o sha256 do ZIP em variants quando houver mais de uma distribuição.',
     });
   }));
 

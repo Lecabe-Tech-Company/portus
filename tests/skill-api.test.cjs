@@ -15,6 +15,7 @@ const { SkillsService } = require('../apps/api/dist/skills/skills.service');
 const importer = require('../apps/api/dist/skills/importer');
 const { saveBundle } = require('../apps/api/dist/skills/importer-archive');
 const { Redis } = require('ioredis');
+const AdmZip = require('adm-zip');
 const httpError = (status) => e => e.getStatus?.() === status;
 
 test('imports recover after restart and publish atomically; the download rechecks the full distribution grant', async t => {
@@ -26,7 +27,10 @@ test('imports recover after restart and publish atomically; the download recheck
   const user = await db.user.create({ data: { name: 'Skills', email: randomUUID() + '@example.test', passwordHash: 'fixture' } });
   const filePath = "assets/figura d'água (50%).bin";
   const binary = Buffer.from([0x00, 0xc3, 0x28, 0xfe, 0xff]);
-  const files = new Map([[filePath, { data: binary, mode: 0o644 }], ['SKILL.md', { data: Buffer.from('Instruções'), mode: 0o644 }]]);
+  const scriptPath = 'scripts/run.sh';
+  const script = Buffer.from('#!/bin/sh\nprintf "ok\\n"\n');
+  const files = new Map([[filePath, { data: binary, mode: 0o644 }], ['SKILL.md', { data: Buffer.from('Instruções'), mode: 0o644 }],
+    [scriptPath, { data: script, mode: 0o755 }]]);
   const seedDir = join(dir, 'seed');
   const { filename, sha256: hash } = await saveBundle(files, seedDir);
   const fixture = await readFile(join(seedDir, filename));
@@ -63,6 +67,8 @@ test('imports recover after restart and publish atomically; the download recheck
   const first = await svc.job(user.id, abandoned.id);
   assert.equal(first.status, 'ready');
   const detail = await svc.detail(user.id, first.packageId);
+  assert.equal(detail.source, source);
+  assert.equal(detail.revisions[0].artifacts[0].sha256, hash);
   assert.equal(detail.publishedRevisionId, null);
   const [review, report] = detail.revisions[0].skills;
   assert.equal(review.name, 'review');
@@ -86,8 +92,7 @@ test('imports recover after restart and publish atomically; the download recheck
   await svc.check(user.id, first.revisionId, check);
   await assert.rejects(svc.check(randomUUID(), first.revisionId, check), httpError(404));
 
-  async function importAgain(source) {
-    const job = await svc.enqueue(user.id, source);
+  async function finish(job) {
     for (let i = 0; i < 150; i++) {
       await svc.runNext(); // Drive the scheduled worker without a Nest interval in this test.
       const result = await svc.job(user.id, job.id);
@@ -96,19 +101,28 @@ test('imports recover after restart and publish atomically; the download recheck
     }
     throw new Error('Importação não terminou');
   }
-  assert.equal((await importAgain(source)).revisionId, first.revisionId);
+  await assert.rejects(svc.update(randomUUID(), detail.id), httpError(404));
+  await assert.rejects(svc.update(user.id, detail.id, broken), httpError(400));
+  assert.equal((await finish(await svc.update(user.id, detail.id))).revisionId, first.revisionId);
   assert.deepEqual(previousSkills.sort((a, b) => a.key.localeCompare(b.key)), [
     { key: 'report', sourcePath: null, commit: '1'.repeat(40) },
     { key: 'review', sourcePath: 'desktop/review/SKILL.md', commit: null },
   ]);
   await assert.rejects(svc.enqueue(user.id, 'invalid'), httpError(400));
-  const failed = await importAgain(broken);
+  const failed = await finish(await svc.enqueue(user.id, broken));
   assert.equal(failed.status, 'failed');
   assert.equal(failed.source, broken);
   await assert.rejects(svc.job(randomUUID(), failed.id), httpError(404));
+  await db.skillPackage.update({ where: { id: detail.id }, data: { source: null } });
+  await assert.rejects(svc.update(user.id, detail.id), httpError(400));
   version = 'r2';
-  const second = await importAgain(source);
+  const second = await finish(await svc.update(user.id, detail.id, source));
   assert.equal(second.status, 'ready');
+  assert.equal(second.packageId, detail.id);
+  const refreshed = await svc.detail(user.id, detail.id);
+  assert.equal(refreshed.source, source);
+  assert.equal(refreshed.publishedRevisionId, first.revisionId);
+  assert.deepEqual(refreshed.revisions.find(r => r.id === second.revisionId).skills.map(s => s.id), selection);
   const publishSecond = { revisionId: second.revisionId, expectedRevisionId: first.revisionId, expectedPublicationVersion: 2, skillIds: selection };
   await assert.rejects(svc.publish(user.id, detail.id, { ...publishSecond, expectedRevisionId: null }), httpError(409));
   await svc.publish(user.id, detail.id, publishSecond);
@@ -132,6 +146,11 @@ test('imports recover after restart and publish atomically; the download recheck
     for await (const chunk of download.getStream()) chunks.push(chunk);
     return Buffer.concat(chunks);
   }
+  const ownerZip = new AdmZip(await readBytes(await svc.downloadArtifact(user.id, second.revisionId, hash)));
+  assert.deepEqual(ownerZip.readFile(scriptPath), script);
+  assert.deepEqual(ownerZip.readFile(filePath), binary);
+  await assert.rejects(svc.downloadArtifact(randomUUID(), second.revisionId, hash), httpError(404));
+  await assert.rejects(svc.downloadArtifact(user.id, second.revisionId, '0'.repeat(64)), httpError(404));
   // A 43-character legacy ZIP token can start with f_ by chance.
   const zipTicket = await issue('f_' + randomToken(32).slice(2));
   const fileTicket = await issue('f_' + randomToken(32), { file: filePath });

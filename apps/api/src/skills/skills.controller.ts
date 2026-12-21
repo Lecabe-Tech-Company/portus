@@ -7,6 +7,7 @@ import { ZodPipe } from '../common/zod';
 import { SkillsService } from './skills.service';
 
 const startImport = z.object({ source: z.string().trim().min(1).max(2048) }).strict();
+const updateSource = startImport.partial();
 const publish = z.object({
   revisionId: z.string().uuid(),
   expectedRevisionId: z.string().uuid().nullable(),
@@ -50,6 +51,13 @@ export class SkillsController {
     return this.skills.detail(user.id, id);
   }
 
+  @Post('packages/:id/update')
+  @HttpCode(202)
+  update(@CurrentUser() user: User, @Param('id', ParseUUIDPipe) id: string,
+    @Body(new ZodPipe(updateSource)) input: z.infer<typeof updateSource>) {
+    return this.skills.update(user.id, id, input.source);
+  }
+
   @Post('packages/:id/publish')
   @HttpCode(200)
   publish(@CurrentUser() user: User, @Param('id', ParseUUIDPipe) id: string,
@@ -61,6 +69,13 @@ export class SkillsController {
   check(@CurrentUser() user: User, @Param('id', ParseUUIDPipe) id: string,
     @Body(new ZodPipe(recordCheck)) input: RecordSkillCheck) {
     return this.skills.check(user.id, id, input);
+  }
+
+  @Get('revisions/:id/artifacts/:sha256')
+  @Header('Cache-Control', 'private, no-store')
+  @Header('X-Content-Type-Options', 'nosniff')
+  downloadArtifact(@CurrentUser() user: User, @Param('id', ParseUUIDPipe) id: string, @Param('sha256') hash: string) {
+    return this.skills.downloadArtifact(user.id, id, hash);
   }
 
   @Get('download/:ticket')

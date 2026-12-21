@@ -490,6 +490,7 @@ model SkillPackage {
   userId              String
   user                User @relation(fields: [userId], references: [id], onDelete: Cascade)
   sourceKey           String
+  source              String?
   name                String
   publishedRevisionId String? @unique
   publicationVersion  Int @default(0)
