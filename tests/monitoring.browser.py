@@ -1,5 +1,6 @@
 """Smoke-test the monitoring workflows against a running Plugway web build."""
 import argparse
+import re
 from urllib.parse import parse_qs, urlsplit
 
 from playwright.sync_api import expect, sync_playwright
@@ -81,14 +82,26 @@ with sync_playwright() as p:
                 expect(page.locator("tbody")).to_contain_text("ferramenta-13")
             else:
                 rows = page.locator("details")
-                expect(rows).to_have_count(10)
+                expect(rows.first).to_contain_text(re.compile(r"\bcall-0\b"))
                 rows.first.locator("summary").click()
                 expect(rows.first).to_contain_text("Erro demonstrativo")
-                page.get_by_role("button", name="Próxima", exact=True).click()
-                expect(rows).to_have_count(2)
-                expect(rows.first).to_contain_text("call-10")
-                page.get_by_role("button", name="Anterior").click()
-                expect(rows).to_have_count(10)
+                rows.first.locator("summary").click()
+                history = page.get_by_role("navigation", name="Páginas do histórico")
+                active_range = history.locator("[aria-live]")
+                next_page = history.get_by_role("button", name="Próxima", exact=True)
+                previous_page = history.get_by_role("button", name="Anterior", exact=True)
+                seen = []
+                for _ in range(12):
+                    seen.extend(int(row) for row in re.findall(r"\bcall-(\d+)\b", " ".join(rows.locator("summary").all_inner_texts())))
+                    if not next_page.is_enabled():
+                        break
+                    current_range = active_range.inner_text()
+                    next_page.click()
+                    expect(active_range).not_to_have_text(current_range)
+                assert seen == list(range(12)), seen
+                expect(next_page).to_be_disabled()
+                previous_page.click()
+                expect(next_page).to_be_enabled()
             assert page.evaluate("document.documentElement.scrollWidth <= innerWidth"), (width, path)
         assert not errors, errors
         page.close()
