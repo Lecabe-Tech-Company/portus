@@ -3,6 +3,7 @@ import { prisma, type Prisma } from './db';
 import { type OAuthPin } from './upstream-oauth';
 import { upstreamFetch } from './upstream-fetch';
 import { logUpstreamError } from './upstream-errors';
+import { AUTOMATIC_CONNECTORS } from './official-automatic-connectors';
 
 /**
  * Conectores oficiais (OC-03, RN-OC-040 a 047).
@@ -11,13 +12,15 @@ import { logUpstreamError } from './upstream-errors';
  * junto do `dist` na imagem.
  */
 
-export type OfficialProviderId = 'google' | 'github' | 'slack';
+type StaticProviderId = 'google' | 'github' | 'slack' | 'asana' | 'hubspot' | 'zoom' | 'box' | 'docusign';
+type AutomaticProviderId = keyof typeof AUTOMATIC_CONNECTORS;
+export type OfficialProviderId = StaticProviderId | AutomaticProviderId;
 
 export interface OfficialProvider {
   id: OfficialProviderId;
   name: string;
   /** Sufixo das variáveis: PLUGWAY_OAUTH_<ENV>_CLIENT_ID / _CLIENT_SECRET. */
-  env: string;
+  env: string | null;
   /** Issuer fixado. Os endpoints são descobertos a partir dele, nunca a partir do MCP (RN-OC-001). */
   issuer: string;
   requiresSecret: boolean;
@@ -38,10 +41,25 @@ export interface OfficialConnector {
 }
 
 export const OFFICIAL_PROVIDERS: Record<OfficialProviderId, OfficialProvider> = {
+  ...Object.fromEntries(Object.entries(AUTOMATIC_CONNECTORS).map(([id, { name, issuer }]) => [id, {
+    id, name, issuer, env: null, requiresSecret: false,
+  }])) as Record<AutomaticProviderId, OfficialProvider>,
   google: { id: 'google', name: 'Google', env: 'GOOGLE', issuer: 'https://accounts.google.com', requiresSecret: true },
   github: { id: 'github', name: 'GitHub', env: 'GITHUB', issuer: 'https://github.com/login/oauth', requiresSecret: true },
   slack: { id: 'slack', name: 'Slack', env: 'SLACK', issuer: 'https://mcp.slack.com', requiresSecret: true },
+  asana: { id: 'asana', name: 'Asana', env: 'ASANA', issuer: 'https://app.asana.com', requiresSecret: true },
+  hubspot: { id: 'hubspot', name: 'HubSpot', env: 'HUBSPOT', issuer: 'https://mcp.hubspot.com', requiresSecret: true },
+  zoom: { id: 'zoom', name: 'Zoom', env: 'ZOOM', issuer: 'https://zoom.us', requiresSecret: true },
+  box: { id: 'box', name: 'Box', env: 'BOX', issuer: 'https://api.box.com', requiresSecret: true },
+  docusign: { id: 'docusign', name: 'Docusign', env: 'DOCUSIGN', issuer: 'https://mcp.docusign.com', requiresSecret: true },
 };
+
+function connector(provider: StaticProviderId, name: string, category: string, url: string, description: string, scopes: string | null = null): OfficialConnector {
+  return { slug: provider, provider, name, category, url, description, scopes,
+    setupGuide: `Clique em **Autorizar**, entre na sua conta ${name} e confira as permissões pedidas. Sua organização pode exigir a aprovação de um administrador.`,
+    usageGuide: description,
+  };
+}
 
 const GOOGLE_PARAMS = { access_type: 'offline', prompt: 'consent' };
 
@@ -90,6 +108,18 @@ export const OFFICIAL_CONNECTORS: OfficialConnector[] = [
     setupGuide: 'Este é um **conector oficial**: o Plugway já tem o app do Slack.\n\n1. Clique em **Autorizar** e escolha o workspace no canto superior direito da tela do Slack.\n2. Se o workspace exige aprovação de apps, um admin do Slack precisa aprovar o app do Plugway.',
     usageGuide: '- Buscar mensagens, ler canais e threads e enviar mensagens em nome da sua conta.\n- Respeita os canais a que você já tem acesso.',
   },
+  connector('asana', 'Asana', 'Projetos', 'https://mcp.asana.com/v2/mcp', 'Consulte e gerencie projetos, tarefas e equipes no Asana.', 'default'),
+  { ...connector('asana', 'Asana Command', 'Projetos', 'https://mcp.asana.com/v2/command/mcp', 'Consulte o trabalho no Asana com os recursos do Command.', 'default'),
+    slug: 'asana-command', setupGuide: 'Clique em **Autorizar** e use uma conta com licença Asana Command no workspace liberado para o app OAuth.' },
+  connector('hubspot', 'HubSpot', 'CRM', 'https://mcp.hubspot.com', 'Consulte registros e o modelo de dados do CRM na conta HubSpot autorizada.'),
+  connector('zoom', 'Zoom', 'Comunicação', 'https://mcp.zoom.us/mcp/zoom/streamable', 'Busque reuniões e consulte seus registros no Zoom.', 'meeting:read:search meeting:read:assets'),
+  connector('box', 'Box', 'Produtividade', 'https://mcp.box.com', 'Localize arquivos e pastas compartilhados com você no Box.'),
+  connector('docusign', 'Docusign', 'Produtividade', 'https://mcp.docusign.com/mcp', 'Consulte envelopes e fluxos de documentos na conta Docusign autorizada.'),
+  ...Object.entries(AUTOMATIC_CONNECTORS).map(([slug, { name, url, category, description }]): OfficialConnector => ({
+    slug, name, provider: slug as AutomaticProviderId, category, url, description, scopes: null,
+    setupGuide: `Clique em **Autorizar**, entre na sua conta ${name} e confira as permissões pedidas. O Plugway registra o cliente OAuth automaticamente.`,
+    usageGuide: description,
+  })),
 ];
 
 const OFFICIAL_BY_SLUG = new Map(OFFICIAL_CONNECTORS.map((c) => [c.slug, c]));
@@ -105,12 +135,18 @@ export function isReservedOfficialSlug(slug: string) {
 
 export function officialEnvNames(provider: OfficialProviderId) {
   const p = OFFICIAL_PROVIDERS[provider];
-  return { clientId: `PLUGWAY_OAUTH_${p.env}_CLIENT_ID`, clientSecret: `PLUGWAY_OAUTH_${p.env}_CLIENT_SECRET` };
+  return p.env ? { clientId: `PLUGWAY_OAUTH_${p.env}_CLIENT_ID`, clientSecret: `PLUGWAY_OAUTH_${p.env}_CLIENT_SECRET` } : null;
+}
+
+export function officialUsesAutomaticOAuth(slug: string | null | undefined) {
+  const def = officialConnector(slug);
+  return Boolean(def && !OFFICIAL_PROVIDERS[def.provider].env);
 }
 
 /** Credenciais do app oficial, lidas do ambiente a cada uso e mantidas só em memória (RN-OC-041). */
 export function officialCredentials(provider: OfficialProviderId): { clientId: string; clientSecret: string | null } | null {
   const names = officialEnvNames(provider);
+  if (!names) return null;
   const clientId = process.env[names.clientId]?.trim();
   const clientSecret = process.env[names.clientSecret]?.trim() || null;
   if (!clientId) return null;
@@ -124,14 +160,19 @@ type OfficialRow = { slug: string; official: boolean; oauthTokenEndpoint: string
 export function officialAvailable(t: OfficialRow) {
   if (!t.official) return true;
   const def = officialConnector(t.slug);
-  return Boolean(def && officialCredentials(def.provider) && t.oauthTokenEndpoint);
+  return Boolean(def && t.oauthTokenEndpoint && (officialUsesAutomaticOAuth(t.slug) || officialCredentials(def.provider)));
 }
 
 /** Endpoints a partir do issuer fixado (não do MCP). Exige que os metadados declarem o mesmo issuer. */
-export async function pinFromIssuer(issuer: string): Promise<OAuthPin> {
+export async function pinFromIssuer(issuer: string, automatic = false): Promise<OAuthPin> {
   const metadata = await discoverAuthorizationServerMetadata(issuer, { fetchFn: upstreamFetch({ headersTimeoutMs: 10_000 }) });
   if (!metadata) throw new Error(`metadados OAuth ausentes em ${issuer}`);
   if (metadata.issuer.replace(/\/+$/, '') !== issuer.replace(/\/+$/, '')) throw new Error(`issuer divergente: ${metadata.issuer}`);
+  if (automatic && (!metadata.code_challenge_methods_supported?.includes('S256') ||
+    !metadata.token_endpoint_auth_methods_supported?.includes('none') ||
+    (!metadata.client_id_metadata_document_supported && !metadata.registration_endpoint))) {
+    throw new Error(`OAuth automático indisponível em ${issuer}`);
+  }
   return { issuer: metadata.issuer, authorizationEndpoint: metadata.authorization_endpoint, tokenEndpoint: metadata.token_endpoint };
 }
 
@@ -158,6 +199,7 @@ export interface OfficialStatus {
   name: string;
   provider: string;
   envVars: string[];
+  automatic: boolean;
   credentials: boolean;
   pinned: boolean;
   available: boolean;
@@ -171,13 +213,16 @@ export interface OfficialStatus {
  */
 export async function syncOfficialConnectors(log: (msg: string) => void = console.warn) {
   const pins = new Map<OfficialProviderId, OAuthPin | null>();
-  for (const id of Object.keys(OFFICIAL_PROVIDERS) as OfficialProviderId[]) {
-    try {
-      pins.set(id, await pinFromIssuer(OFFICIAL_PROVIDERS[id].issuer));
-    } catch (err) {
-      pins.set(id, null);
-      logUpstreamError(`metadados do issuer oficial ${id}`, err);
-    }
+  const providers = Object.values(OFFICIAL_PROVIDERS);
+  for (let offset = 0; offset < providers.length; offset += 6) {
+    await Promise.all(providers.slice(offset, offset + 6).map(async ({ id, issuer, env }) => {
+      try {
+        pins.set(id, await pinFromIssuer(issuer, !env));
+      } catch (err) {
+        pins.set(id, null);
+        logUpstreamError(`metadados do issuer oficial ${id}`, err);
+      }
+    }));
   }
   for (const def of OFFICIAL_CONNECTORS) {
     try {
@@ -257,11 +302,13 @@ export async function officialConnectorStatus(): Promise<OfficialStatus[]> {
   return OFFICIAL_CONNECTORS.map((def) => {
     const row = bySlug.get(def.slug);
     const names = officialEnvNames(def.provider);
-    const credentials = Boolean(officialCredentials(def.provider));
+    const automatic = !names;
+    const credentials = automatic || Boolean(officialCredentials(def.provider));
     const pinned = Boolean(row?.oauthTokenEndpoint);
     return {
       slug: def.slug, name: def.name, provider: OFFICIAL_PROVIDERS[def.provider].name,
-      envVars: [names.clientId, ...(OFFICIAL_PROVIDERS[def.provider].requiresSecret ? [names.clientSecret] : [])],
+      envVars: names ? [names.clientId, ...(OFFICIAL_PROVIDERS[def.provider].requiresSecret ? [names.clientSecret] : [])] : [],
+      automatic,
       credentials, pinned, available: Boolean(row) && credentials && pinned,
     };
   });

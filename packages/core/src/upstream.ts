@@ -12,7 +12,7 @@ import { buildHeaders, buildStdioSpec, type InstallationConfig, type StdioSpec }
 import { discoverOAuthPin, InstallationOAuthProvider, type OAuthPin } from './upstream-oauth';
 import { NeedsAuthError, OAuthPinError, logUpstreamError, publicUpstreamErrorText } from './upstream-errors';
 import { upstreamFetch } from './upstream-fetch';
-import { officialConnector, officialCredentials, sanitizeAuthorizationParams } from './official-connectors';
+import { officialConnector, officialCredentials, officialUsesAutomaticOAuth, sanitizeAuthorizationParams } from './official-connectors';
 
 export { NeedsAuthError } from './upstream-errors';
 import { builtinToolsFor, callBuiltinTool } from './rest';
@@ -92,7 +92,7 @@ export function oauthProviderFor(inst: LoadedInstallation) {
     // Conector oficial (RN-OC-041): client das variáveis de ambiente, pin do código, sem aprender pin.
     const def = officialConnector(t.slug);
     const creds = def ? officialCredentials(def.provider) : null;
-    if (!creds) throw new NeedsAuthError('OFFICIAL_APP_UNAVAILABLE: app oficial não configurado neste ambiente');
+    if (!creds && !officialUsesAutomaticOAuth(t.slug)) throw new NeedsAuthError('OFFICIAL_APP_UNAVAILABLE: app oficial não configurado neste ambiente');
     const pin: OAuthPin | null = t.oauthTokenEndpoint
       ? { issuer: t.oauthIssuer, authorizationEndpoint: t.oauthAuthorizationEndpoint, tokenEndpoint: t.oauthTokenEndpoint }
       : null;
@@ -124,9 +124,10 @@ export function oauthFetchFor(inst: LoadedInstallation) {
  * Sem pin gravado, descobre agora pelo transporte fixado e grava.
  */
 export async function ensureOAuthPin(inst: LoadedInstallation, provider: InstallationOAuthProvider) {
-  if (!provider.usesStaticClient || provider.oauthPin || !inst.url) return;
+  if (provider.oauthPin || !inst.url) return;
   // Oficial: o pin vem do issuer do código (sincronização), nunca da descoberta pelo MCP.
   if (provider.requiresFixedPin) throw new OAuthPinError('Servidor de autorização do conector oficial não fixado');
+  if (!provider.usesStaticClient) return;
   await provider.setPin(await discoverOAuthPin(inst.url));
 }
 

@@ -11,6 +11,7 @@ import {
   maskConfig,
   OAuthPinError,
   officialAvailable,
+  officialUsesAutomaticOAuth,
   ensureOAuthPin,
   logUpstreamError,
   oauthFetchFor,
@@ -480,7 +481,7 @@ export class InstallationsService {
     if (owned.upstreamAuth !== 'oauth' || !owned.url) throw new BadRequestException('Esta instalação não usa OAuth');
     const inst = await loadInstallation(id);
     const cfg = installationConfig(inst);
-    const hasClient = Boolean(cfg.oauthClient?.clientId || inst.template?.oauthClientId || inst.template?.official);
+    const hasClient = Boolean(cfg.oauthClient?.clientId || inst.template?.oauthClientId || (inst.template?.official && !officialUsesAutomaticOAuth(inst.template.slug)));
     const probe = await probeOAuthRegistration(inst.url!, { noCache: fresh });
     return registrationResult(probe, hasClient);
   }
@@ -490,11 +491,11 @@ export class InstallationsService {
     if (input.templateId) {
       const t = await prisma.template.findFirst({
         where: { id: input.templateId, status: 'approved', OR: [{ visibility: 'public' }, { authorId: user.id }] },
-        select: { url: true, upstreamAuth: true, oauthClientId: true, official: true },
+        select: { slug: true, url: true, upstreamAuth: true, oauthClientId: true, official: true },
       });
       if (!t) throw new NotFoundException('Template não encontrado ou não aprovado');
       if (t.upstreamAuth !== 'oauth' || !t.url) throw new BadRequestException('Este conector não usa OAuth');
-      return registrationResult(await probeOAuthRegistration(t.url), Boolean(t.oauthClientId || t.official));
+      return registrationResult(await probeOAuthRegistration(t.url), Boolean(t.oauthClientId || (t.official && !officialUsesAutomaticOAuth(t.slug))));
     }
     if (!input.url) throw new BadRequestException('Informe templateId ou url');
     await this.assertUrl(input.url);
@@ -509,8 +510,8 @@ export class InstallationsService {
     if (inst.template && !officialAvailable(inst.template)) {
       throw new BadRequestException({ code: 'OFFICIAL_APP_UNAVAILABLE', message: 'O app OAuth deste conector oficial não está configurado neste ambiente. Avise o administrador.' });
     }
-    const hasClient = Boolean(cfg.oauthClient?.clientId || inst.template?.oauthClientId || inst.template?.official);
-    if (!hasClient) {
+    const hasClient = Boolean(cfg.oauthClient?.clientId || inst.template?.oauthClientId || (inst.template?.official && !officialUsesAutomaticOAuth(inst.template.slug)));
+    if (!hasClient && !inst.template?.official) {
       const probe = await probeOAuthRegistration(inst.url!);
       if (probe.mode === 'manual') throw oauthClientRequired(probe);
     }
@@ -518,7 +519,8 @@ export class InstallationsService {
     try {
       // RN-OC-001: com client estático, fixa o servidor de autorização antes de enviar o usuário ao provedor.
       await ensureOAuthPin(inst, provider);
-      const result = await auth(provider, { serverUrl: inst.url!, fetchFn: oauthFetchFor(inst) });
+      const scope = inst.template?.official ? cfg.oauthScopes || inst.template.oauthScopes || undefined : undefined;
+      const result = await auth(provider, { serverUrl: inst.url!, scope, fetchFn: oauthFetchFor(inst) });
       if (result === 'AUTHORIZED') {
         await refreshToolCache(id);
         return { authorized: true };

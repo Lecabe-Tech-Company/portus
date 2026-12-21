@@ -26,7 +26,7 @@ import { formatDate, useApi } from '@/lib/hooks';
 import type { AdminUser, Template } from '@/lib/types';
 import { ConnectorGuides, hasGuides } from '@/components/connector-guides';
 
-type OfficialStatus = { slug: string; name: string; provider: string; envVars: string[]; credentials: boolean; pinned: boolean; available: boolean };
+type OfficialStatus = { slug: string; name: string; provider: string; envVars: string[]; automatic: boolean; credentials: boolean; pinned: boolean; available: boolean };
 
 /** RN-OC-046: oficiais e o que falta para cada um aparecer no catálogo deste ambiente. */
 function OfficialConnectors() {
@@ -38,7 +38,7 @@ function OfficialConnectors() {
     <Panel>
       <PanelHead
         title="Conectores oficiais"
-        description="Definidos no código do Plugway. Aparecem no catálogo quando as variáveis de ambiente do app OAuth estão configuradas e o servidor de autorização foi fixado."
+        description="O catálogo exibe os conectores com issuer fixado. Apps OAuth manuais também exigem as credenciais do provedor no ambiente."
       />
       {missing.length > 0 && (
         <div className="mx-4 mb-3 rounded-[var(--radius-control)] border border-[var(--warning)]/40 bg-[var(--warning-soft)] px-3 py-2 text-[12.5px] text-[var(--title)]">
@@ -50,7 +50,7 @@ function OfficialConnectors() {
           <div key={r.slug} className="flex flex-wrap items-center gap-2 px-4 py-2.5 text-[13px]">
             <span className="min-w-40 flex-1 font-medium text-[var(--title)]">{r.name}</span>
             <span className="text-[var(--muted)]">{r.provider}</span>
-            <Badge variant={r.credentials ? 'positive' : 'warning'}>{r.credentials ? 'Credenciais ok' : 'Sem credenciais'}</Badge>
+            <Badge variant={r.credentials ? 'positive' : 'warning'}>{r.automatic ? 'OAuth automático' : r.credentials ? 'Credenciais ok' : 'Sem credenciais'}</Badge>
             <Badge variant={r.pinned ? 'positive' : 'warning'}>{r.pinned ? 'Issuer fixado' : 'Issuer não fixado'}</Badge>
             <Badge variant={r.available ? 'positive' : 'neutral'}>{r.available ? 'No catálogo' : 'Oculto'}</Badge>
           </div>
