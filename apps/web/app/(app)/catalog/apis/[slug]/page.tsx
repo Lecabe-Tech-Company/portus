@@ -2,7 +2,7 @@
 
 import Link from 'next/link';
 import { use } from 'react';
-import { ArrowUpRight, Download } from 'lucide-react';
+import { ArrowUpRight, Download, Layers } from 'lucide-react';
 import { ErrorState } from '@/components/empty-state';
 import { PageHeader } from '@/components/page-header';
 import { Panel, PanelHead } from '@/components/panel';
@@ -11,18 +11,23 @@ import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { SkeletonRows } from '@/components/ui/skeleton';
 import { useApi } from '@/lib/hooks';
-import { officialApiAuthLabels, type OfficialRestApi } from '@/lib/types';
+import { officialApiAuthLabels, type OfficialRestApi, type RestApiDefinitionSummary } from '@/lib/types';
 
 export default function RestApiCatalogDetail({ params }: { params: Promise<{ slug: string }> }) {
   const { slug } = use(params);
   const catalog = useApi<OfficialRestApi[]>('/rest-endpoints/import/official');
+  const definitions = useApi<RestApiDefinitionSummary[]>('/rest-api-definitions');
   const api = catalog.data?.find((item) => item.slug === slug);
+  const saved = api && definitions.data?.find(item =>
+    item.slug === api.slug && item.sourceFormat === 'official-rest' && item.docsUrl === api.docsUrl);
 
   return (
     <div className="min-w-0">
       <PageHeader title={api?.name ?? 'API oficial'} description={api?.summary}
         breadcrumbs={[{ label: 'Marketplace', href: '/catalog?tipo=rest' }, { label: api?.name ?? 'API oficial' }]}>
-        {api && (
+        {saved ? (
+          <Button asChild><Link href={`/endpoints/definitions/${saved.id}`}><Layers /> Abrir configuração</Link></Button>
+        ) : api && (
           <Button asChild><Link href={`/endpoints/import?preset=${encodeURIComponent(api.slug)}`}><Download /> Importar API</Link></Button>
         )}
       </PageHeader>

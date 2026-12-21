@@ -105,6 +105,16 @@ test('B17/T59 migration of populated legacy schema and repeat deploy', { timeout
     assert.equal(oldPackage.publicationVersion, 0);
     assert.equal(oldPackage.source, skillSource);
     assert.equal((await db.skillImportJob.findUniqueOrThrow({ where: { id: oldJob } })).plugin, false);
+    const oldServiceId = randomUUID();
+    await db.$executeRaw`INSERT INTO "RestService" (id, "userId", slug, name, "authType", "authConfig", "authToken", "updatedAt")
+      VALUES (${oldServiceId}, ${user.id}, 'erp-legado', 'ERP legado', 'oauth2_authorization_code', 'fixture-auth', 'fixture-token', NOW())`;
+    copy('20261221170000_rest_api_definitions');
+    deploy();
+    const oldService = await db.restService.findUniqueOrThrow({ where: { id: oldServiceId } });
+    assert.equal(oldService.definitionId, null);
+    assert.equal(oldService.instanceHeaders, null);
+    assert.equal(oldService.authConfig, 'fixture-auth');
+    assert.equal(oldService.authToken, 'fixture-token');
     deploy();
     const migratedGrant = await db.accessGrant.findUniqueOrThrow({where: {id: previousGrant.id}, include: {skills: true}});
     assert.deepEqual(migratedGrant.skills, []);

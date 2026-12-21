@@ -2,7 +2,7 @@
 
 import { SearchSelect } from '@/components/ui/search-select';
 
-import { Suspense, useEffect, useMemo, useRef, useState } from 'react';
+import { Suspense, useMemo, useState } from 'react';
 import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
 import {
@@ -12,9 +12,6 @@ import {
   CheckCircle2,
   FileUp,
   Globe,
-  Layers,
-  Loader2,
-  Lock,
   Plus,
   Search,
   Sparkles,
@@ -36,25 +33,13 @@ import { api, errorMessage } from '@/lib/api';
 import { slugify, useApi } from '@/lib/hooks';
 import { cn } from '@/lib/utils';
 import type {
-  ApiImportJobProgress,
-  ApiImportJobStartResponse,
   ApiImportPreviewResponse,
   HttpMethod,
   ImportedOperationPreview,
   OfficialRestApi,
-  RestServiceSummary,
 } from '@/lib/types';
 
 type SourceMode = 'url' | 'document' | 'official';
-type ServiceMode = 'create' | 'existing' | 'none';
-
-interface HeaderRow {
-  name: string;
-  value: string;
-  secret: boolean;
-  placeholder?: string;
-}
-
 const SUPPORTED_BADGES = [
   'OpenAPI 3.0 / 3.1',
   'Swagger 2.0 / Swagger UI',
@@ -84,7 +69,6 @@ function ImportApiRoute() {
 
 function ImportApiFlow({ preset }: { preset: string }) {
   const router = useRouter();
-  const servicesApi = useApi<RestServiceSummary[]>('/rest-services');
 
   // Passo 1: origem
   const [sourceMode, setSourceMode] = useState<SourceMode>(preset ? 'official' : 'url');
@@ -104,15 +88,11 @@ function ImportApiFlow({ preset }: { preset: string }) {
 
   // Passo 2: revisão & commit
   const [preview, setPreview] = useState<ApiImportPreviewResponse | null>(null);
-  const [serviceMode, setServiceMode] = useState<ServiceMode>('create');
-  const [existingServiceId, setExistingServiceId] = useState('');
   const [serviceName, setServiceName] = useState('');
   const [serviceSlug, setServiceSlug] = useState('');
   const [serviceSlugTouched, setServiceSlugTouched] = useState(false);
   const [serviceDescription, setServiceDescription] = useState('');
   const [baseUrl, setBaseUrl] = useState('');
-  const [draftMode, setDraftMode] = useState(true); // RN-EVO-073: rascunho por padrão
-  const [sharedHeaders, setSharedHeaders] = useState<HeaderRow[]>([]);
 
   const [selectedKeys, setSelectedKeys] = useState<Set<string>>(new Set());
   const [slugOverrides, setSlugOverrides] = useState<Record<string, string>>({});
@@ -120,22 +100,7 @@ function ImportApiFlow({ preset }: { preset: string }) {
   const [opMethod, setOpMethod] = useState<HttpMethod | 'all'>('all');
   const [visibleOpsLimit, setVisibleOpsLimit] = useState(150);
   const [committing, setCommitting] = useState(false);
-  const [importJob, setImportJob] = useState<ApiImportJobProgress | null>(null);
   const [commitError, setCommitError] = useState<string | null>(null);
-  const [serverConflictSlugs, setServerConflictSlugs] = useState<Set<string>>(new Set());
-  const eventSourceRef = useRef<EventSource | null>(null);
-
-  function closeImportStream() {
-    if (eventSourceRef.current) {
-      eventSourceRef.current.close();
-      eventSourceRef.current = null;
-    }
-  }
-
-  useEffect(() => {
-    return () => closeImportStream();
-  }, []);
-
   function effectiveSlug(op: ImportedOperationPreview): string {
     return (slugOverrides[op.key] ?? op.slug).trim().toLowerCase();
   }
@@ -151,8 +116,6 @@ function ImportApiFlow({ preset }: { preset: string }) {
   }
 
   function hydratePreview(data: ApiImportPreviewResponse, preservePortalSpecs = false) {
-    closeImportStream();
-    setImportJob(null);
     setCommitting(false);
     setPreview(data);
     if (data.discoveredSpecs && data.discoveredSpecs.length > 1) {
@@ -161,47 +124,18 @@ function ImportApiFlow({ preset }: { preset: string }) {
       setPortalSpecs([]);
     }
     setCommitError(null);
-    setServerConflictSlugs(new Set());
     setOpSearch('');
     setOpMethod('all');
     setVisibleOpsLimit(150);
-
-    if (data.matchedService) {
-      setServiceMode('existing');
-      setExistingServiceId(data.matchedService.id);
-    } else {
-      setServiceMode('create');
-      setExistingServiceId((servicesApi.data ?? [])[0]?.id ?? '');
-    }
 
     setServiceName(data.serviceSuggestion.name);
     setServiceSlug(data.serviceSuggestion.slug);
     setServiceSlugTouched(false);
     setServiceDescription(data.serviceSuggestion.description);
     setBaseUrl(data.servers[0] ?? data.serviceSuggestion.baseUrl ?? '');
-    setDraftMode(true);
-
-    // Pré-popular cabeçalhos sugeridos pelos esquemas de auth (sempre com valor vazio e secret: true)
-    const headerRows: HeaderRow[] = [];
-    const seenHeader = new Set<string>();
-    for (const scheme of data.authSchemes) {
-      if (!scheme.headerName) continue;
-      const lower = scheme.headerName.toLowerCase();
-      if (seenHeader.has(lower)) continue;
-      seenHeader.add(lower);
-      headerRows.push({
-        name: scheme.headerName,
-        value: '',
-        secret: true,
-        placeholder: scheme.prefix ? `${scheme.prefix}seu_token_aqui` : 'Valor da chave/token',
-      });
-    }
-    setSharedHeaders(headerRows);
-
-    // Pré-selecionar todos os endpoints compatíveis sem conflito de slug (sem limite fixo)
     const initialSelected = new Set<string>();
     for (const op of data.operations) {
-      if (op.compatible && !op.slugConflict) initialSelected.add(op.key);
+      if (op.compatible) initialSelected.add(op.key);
     }
     setSelectedKeys(initialSelected);
     setSlugOverrides({});
@@ -295,11 +229,10 @@ function ImportApiFlow({ preset }: { preset: string }) {
 
   function hasConflict(op: ImportedOperationPreview): boolean {
     const cur = effectiveSlug(op);
-    const unchangedExistingConflict = op.slugConflict && cur === op.slug;
-    return unchangedExistingConflict || serverConflictSlugs.has(cur) || duplicateSelectedSlugs.has(cur);
+    return duplicateSelectedSlugs.has(cur);
   }
 
-  const conflictCount = useMemo(() => selectedOps.filter((op) => hasConflict(op)).length, [selectedOps, slugOverrides, serverConflictSlugs, duplicateSelectedSlugs]);
+  const conflictCount = useMemo(() => selectedOps.filter((op) => hasConflict(op)).length, [selectedOps, slugOverrides, duplicateSelectedSlugs]);
 
   function toggleOp(op: ImportedOperationPreview, checked: boolean) {
     if (!preview || !op.compatible) return;
@@ -338,7 +271,7 @@ function ImportApiFlow({ preset }: { preset: string }) {
       }
       let candidate = prefix ? `${prefix}-${cur}`.slice(0, 40).replace(/-+$/, '') : cur;
       let i = 2;
-      while (used.has(candidate) || candidate === op.slug || serverConflictSlugs.has(candidate)) {
+      while (used.has(candidate) || candidate === op.slug) {
         const suffix = `-${i++}`;
         candidate = `${cur.slice(0, 40 - suffix.length).replace(/-+$/, '')}${suffix}`;
       }
@@ -346,146 +279,29 @@ function ImportApiFlow({ preset }: { preset: string }) {
       used.add(candidate);
     }
     setSlugOverrides(nextOverrides);
-    setServerConflictSlugs(new Set());
     toast.success('Slugs conflitantes ajustados automaticamente.');
   }
 
-  function handleJobTerminal(data: ApiImportJobProgress) {
-    closeImportStream();
-    setImportJob(data);
-    setCommitting(false);
-
-    if (Array.isArray(data.conflicts) && data.conflicts.length) {
-      setServerConflictSlugs(new Set(data.conflicts));
-    }
-
-    if (data.status === 'completed') {
-      const failed = data.failedCount ?? 0;
-      if (failed > 0) {
-        toast.warn(
-          `${data.created} endpoint${data.created === 1 ? '' : 's'} importado${data.created === 1 ? '' : 's'}, ${failed} ignorado${failed === 1 ? '' : 's'} com erro.`,
-        );
-      } else {
-        toast.success(
-          `${data.created} endpoint${data.created === 1 ? '' : 's'} importado${data.created === 1 ? '' : 's'}${data.service ? ` no serviço "${data.service.name}"` : ''}!`,
-        );
-      }
-    } else if (data.status === 'failed') {
-      const msg = data.error || 'Não foi possível concluir a importação.';
-      setCommitError(msg);
-      toast.error(msg);
-    }
-  }
-
-  function subscribeToImportJob(jobId: string) {
-    closeImportStream();
-    const es = new EventSource(`/api/rest-endpoints/import/jobs/${encodeURIComponent(jobId)}/stream`);
-    eventSourceRef.current = es;
-
-    const parsePayload = (ev: MessageEvent): ApiImportJobProgress | null => {
-      try {
-        return JSON.parse(String(ev.data)) as ApiImportJobProgress;
-      } catch {
-        return null;
-      }
-    };
-
-    es.addEventListener('progress', (ev) => {
-      const data = parsePayload(ev as MessageEvent);
-      if (data) setImportJob(data);
-    });
-
-    es.addEventListener('completed', (ev) => {
-      const data = parsePayload(ev as MessageEvent);
-      if (data) handleJobTerminal(data);
-    });
-
-    es.addEventListener('failed', (ev) => {
-      const data = parsePayload(ev as MessageEvent);
-      if (data) handleJobTerminal(data);
-    });
-
-    es.onerror = () => {
-      // Caso o proxy reinicie a conexão SSE, verificar o snapshot atual do job antes de exibir erro
-      if (eventSourceRef.current !== es) return;
-      closeImportStream();
-      void (async () => {
-        try {
-          const snapshot = await api.get<ApiImportJobProgress>(`/rest-endpoints/import/jobs/${encodeURIComponent(jobId)}`);
-          if (snapshot.status === 'completed' || snapshot.status === 'failed') {
-            handleJobTerminal(snapshot);
-            return;
-          }
-          setImportJob(snapshot);
-          // Reabrir SSE após breve espera enquanto o job segue rodando em background
-          setTimeout(() => {
-            subscribeToImportJob(jobId);
-          }, 900);
-        } catch (err) {
-          setCommitting(false);
-          setCommitError(errorMessage(err));
-        }
-      })();
-    };
-  }
-
   async function commitImport() {
-    if (!preview || committing) return;
-    if (!selectedOps.length) {
-      setCommitError('Selecione ao menos um endpoint para importar.');
+    if (!preview || committing || !selectedOps.length) return;
+    if (!serviceName.trim() || !serviceSlug.trim()) {
+      setCommitError('Informe o nome e o slug da configuração.');
       return;
     }
-    if (!baseUrl.trim()) {
-      setCommitError('Informe a URL base da API.');
-      return;
-    }
-    if (serviceMode === 'create' && (!serviceName.trim() || !serviceSlug.trim())) {
-      setCommitError('Informe nome e slug do novo serviço.');
-      return;
-    }
-    if (serviceMode === 'existing' && !existingServiceId) {
-      setCommitError('Selecione um serviço existente.');
-      return;
-    }
-
     setCommitting(true);
     setCommitError(null);
-    setImportJob({
-      jobId: '',
-      status: 'queued',
-      phaseLabel: `Enviando ${selectedOps.length} endpoint${selectedOps.length === 1 ? '' : 's'} para processamento...`,
-      total: selectedOps.length,
-      processed: 0,
-      created: 0,
-      percent: 0,
-      startedAt: new Date().toISOString(),
-    });
-
     try {
-      const payload = {
-        service:
-          serviceMode === 'create'
-            ? {
-                mode: 'create' as const,
-                create: {
-                  name: serviceName.trim(),
-                  slug: serviceSlug.trim().toLowerCase(),
-                  description: serviceDescription.trim(),
-                  baseUrl: baseUrl.trim(),
-                  docsUrl: preview.serviceSuggestion.docsUrl,
-                  sourceFormat: preview.serviceSuggestion.sourceFormat,
-                },
-              }
-            : serviceMode === 'existing'
-              ? { mode: 'existing' as const, existingId: existingServiceId }
-              : { mode: 'none' as const },
+      const saved = await api.post<{ id: string }>('/rest-api-definitions', {
+        name: serviceName.trim(),
+        slug: serviceSlug.trim().toLowerCase(),
+        description: serviceDescription.trim(),
         baseUrl: baseUrl.trim(),
-        enabled: !draftMode,
-        responsePolicy: 'metadata_only' as const,
-        sharedHeaders: sharedHeaders
-          .filter((h) => h.name.trim() && h.value.trim())
-          .map((h) => ({ name: h.name.trim(), value: h.value, secret: h.secret })),
-        operations: selectedOps.map((op) => ({
+        docsUrl: preview.serviceSuggestion.docsUrl,
+        sourceFormat: preview.serviceSuggestion.sourceFormat,
+        headerFields: preview.authSchemes.flatMap(scheme => scheme.headerName
+          ? [{ name: scheme.headerName, prefix: scheme.prefix }]
+          : []),
+        operations: selectedOps.map(op => ({
           slug: effectiveSlug(op),
           name: op.name,
           description: op.description,
@@ -494,31 +310,17 @@ function ImportApiFlow({ preset }: { preset: string }) {
           urlParams: op.urlParams,
           inputSchema: op.inputSchema,
           outputSchema: op.outputSchema,
-          timeoutMs: 30000,
         })),
-      };
-
-      const started = await api.post<ApiImportJobStartResponse>('/rest-endpoints/import/jobs', payload);
-      setImportJob((prev) => ({
-        jobId: started.jobId,
-        status: started.status,
-        phaseLabel: 'Conectando ao progresso em tempo real...',
-        total: started.total,
-        processed: prev?.processed ?? 0,
-        created: prev?.created ?? 0,
-        percent: 1,
-        startedAt: prev?.startedAt ?? new Date().toISOString(),
-      }));
-      subscribeToImportJob(started.jobId);
+      });
+      toast.success('Configuração da API importada.');
+      router.push(`/endpoints/definitions/${saved.id}`);
     } catch (err) {
-      const msg = errorMessage(err);
-      setCommitError(msg);
-      setImportJob(null);
+      setCommitError(errorMessage(err));
       setCommitting(false);
     }
   }
 
-  const activeStep = importJob ? 3 : preview ? 2 : 1;
+  const activeStep = preview ? 2 : 1;
 
   return (
     <>
@@ -536,13 +338,12 @@ function ImportApiFlow({ preset }: { preset: string }) {
       {/* Stepper guiado em 3 etapas */}
       <ol
         aria-label="Etapas da importação"
-        className="mb-6 grid grid-cols-3 gap-2 border-b border-[var(--border)] pb-4"
+        className="mb-6 grid grid-cols-2 gap-2 border-b border-[var(--border)] pb-4"
       >
         {(
           [
             { n: 1, label: 'Fonte da API', sub: 'Catálogo, URL ou arquivo' },
-            { n: 2, label: 'Revisar endpoints', sub: 'API de destino e endpoints' },
-            { n: 3, label: 'Acompanhar importação', sub: 'Progresso e resultados' },
+            { n: 2, label: 'Revisar configuração', sub: 'Nome e endpoints do modelo' },
           ] as const
         ).map((s) => {
           const done = activeStep > s.n;
@@ -873,194 +674,33 @@ function ImportApiFlow({ preset }: { preset: string }) {
             </div>
           )}
 
-          {/* Serviço (App) e URL base */}
           <Panel>
-            <PanelHead
-              title="2. Serviço (App) e URL base"
-              description="Todos os endpoints selecionados serão agrupados neste serviço e terão suas URLs montadas a partir da URL base."
-            />
-            <div className="grid gap-4 py-5 sm:px-5">
-              <div className="flex flex-wrap gap-2">
-                {(
-                  [
-                    { id: 'create', label: 'Criar novo serviço' },
-                    { id: 'existing', label: `Vincular a existente (${(servicesApi.data ?? []).length})` },
-                    { id: 'none', label: 'Sem serviço (Avulsos)' },
-                  ] as const
-                ).map((opt) => (
-                  <button
-                    key={opt.id}
-                    type="button"
-                    disabled={opt.id === 'existing' && !(servicesApi.data ?? []).length}
-                    onClick={() => setServiceMode(opt.id)}
-                    className={cn(
-                      'inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-full border px-3 text-[12.5px] font-medium transition-colors disabled:cursor-not-allowed disabled:opacity-50',
-                      serviceMode === opt.id
-                        ? 'border-[var(--accent)] bg-[var(--accent-soft)] text-[var(--accent-strong)]'
-                        : 'border-[var(--border)] bg-[var(--surface)] text-[var(--text)] hover:bg-[var(--surface-muted)]',
-                    )}
-                  >
-                    <Layers className="h-3.5 w-3.5" aria-hidden="true" />
-                    {opt.label}
-                  </button>
-                ))}
-              </div>
-
-              {serviceMode === 'create' && (
-                <div className="grid gap-4 sm:grid-cols-2">
-                  <FormField id="imp-svc-name" label="Nome do serviço (App)" required>
-                    <Input
-                      value={serviceName}
-                      onChange={(e) => {
-                        setServiceName(e.target.value);
-                        if (!serviceSlugTouched) setServiceSlug(slugify(e.target.value));
-                      }}
-                      placeholder="Ex.: API Financeiro"
-                    />
-                  </FormField>
-                  <FormField id="imp-svc-slug" label="Slug do serviço" required hint="2–40 letras minúsculas, números ou hífen.">
-                    <Input
-                      className="code-block"
-                      value={serviceSlug}
-                      onChange={(e) => {
-                        setServiceSlugTouched(true);
-                        setServiceSlug(e.target.value.toLowerCase());
-                      }}
-                    />
-                  </FormField>
-                  <div className="sm:col-span-2">
-                    <FormField id="imp-svc-desc" label="Descrição do serviço" optional>
-                      <Input value={serviceDescription} onChange={(e) => setServiceDescription(e.target.value)} />
-                    </FormField>
-                  </div>
-                </div>
-              )}
-
-              {serviceMode === 'existing' && (
-                <FormField
-                  id="imp-svc-existing"
-                  label="Serviço existente"
-                  required
-                  hint={preview.matchedService ? `Encontramos o serviço "${preview.matchedService.name}" com o mesmo slug.` : undefined}
-                >
-                  <SearchSelect className={SELECT_CLS} value={existingServiceId} onValueChange={(nextValue) => setExistingServiceId(nextValue)}>
-                    <option value="">Selecione um serviço…</option>
-                    {(servicesApi.data ?? []).map((s) => (
-                      <option key={s.id} value={s.id}>
-                        {s.name} ({s.slug})
-                      </option>
-                    ))}
+            <PanelHead title="Configuração da API" description="A autenticação e a URL de cada conta são configuradas ao criar uma instância." />
+            <div className="grid gap-4 p-5 sm:grid-cols-2">
+              <FormField id="imp-svc-name" label="Nome da configuração" required>
+                <Input value={serviceName} onChange={e => {
+                  setServiceName(e.target.value);
+                  if (!serviceSlugTouched) setServiceSlug(slugify(e.target.value));
+                }} />
+              </FormField>
+              <FormField id="imp-svc-slug" label="Slug da configuração" required>
+                <Input value={serviceSlug} onChange={e => {
+                  setServiceSlugTouched(true);
+                  setServiceSlug(e.target.value.toLowerCase());
+                }} />
+              </FormField>
+              <FormField id="imp-svc-desc" label="Descrição" optional>
+                <Input value={serviceDescription} onChange={e => setServiceDescription(e.target.value)} />
+              </FormField>
+              <FormField id="imp-base-url" label="URL base sugerida" optional>
+                <Input placeholder="https://api.empresa.com/v1" value={baseUrl} onChange={e => setBaseUrl(e.target.value)} />
+              </FormField>
+              {preview.servers.length > 1 && (
+                <FormField id="imp-server-pick" label="Servidores da especificação" optional>
+                  <SearchSelect className={SELECT_CLS} value={baseUrl} onValueChange={setBaseUrl}>
+                    {preview.servers.map(server => <option key={server} value={server}>{server}</option>)}
                   </SearchSelect>
                 </FormField>
-              )}
-
-              <div className="grid gap-4 sm:grid-cols-2">
-                <FormField
-                  id="imp-base-url"
-                  label="URL base da API"
-                  required
-                  hint="Prefixo usado para montar a URL final de cada endpoint (ex.: https://api.empresa.com/v1)."
-                >
-                  <Input
-                    className="code-block"
-                    placeholder="https://api.empresa.com/v1"
-                    value={baseUrl}
-                    onChange={(e) => setBaseUrl(e.target.value)}
-                  />
-                </FormField>
-                {preview.servers.length > 1 && (
-                  <FormField id="imp-server-pick" label="Servidores encontrados na spec" optional>
-                    <SearchSelect className={SELECT_CLS} value={baseUrl} onValueChange={(nextValue) => setBaseUrl(nextValue)}>
-                      {preview.servers.map((srv) => (
-                        <option key={srv} value={srv}>
-                          {srv}
-                        </option>
-                      ))}
-                    </SearchSelect>
-                  </FormField>
-                )}
-              </div>
-
-              <label className="flex cursor-pointer items-start gap-2.5 rounded-[var(--radius-control)] border border-[var(--border)] bg-[var(--surface-footer)] p-3 text-[12.5px] text-[var(--title)]">
-                <Checkbox checked={draftMode} onCheckedChange={(v) => setDraftMode(Boolean(v))} className="mt-0.5" />
-                <span>
-                  <strong>Salvar como rascunho (recomendado)</strong> — revise as credenciais e depois ative os endpoints individualmente ou em massa na página da API. Desmarque para ativá-los já na importação.
-                </span>
-              </label>
-            </div>
-          </Panel>
-
-          {/* Cabeçalhos compartilhados / Autenticação */}
-          <Panel>
-            <PanelHead
-              title="3. Autenticação e cabeçalhos compartilhados (opcional)"
-              description="Credenciais nunca são copiadas da especificação. Preencha abaixo se quiser aplicar um cabeçalho padrão cifrado (AES-256-GCM) em todos os endpoints importados."
-            >
-              <Button
-                type="button"
-                variant="outline"
-                size="sm"
-                onClick={() => setSharedHeaders((prev) => [...prev, { name: '', value: '', secret: true }])}
-              >
-                <Plus /> Cabeçalho
-              </Button>
-            </PanelHead>
-            <div className="grid gap-3 p-5">
-              {preview.authSchemes.length > 0 && (
-                <div className="flex flex-wrap gap-1.5">
-                  {preview.authSchemes.map((s) => (
-                    <Badge key={s.key} variant={s.warning ? 'neutral' : 'outline'}>
-                      <Lock className="mr-1 h-3 w-3" aria-hidden="true" />
-                      {s.label}
-                      {s.warning ? ` — ${s.warning}` : ''}
-                    </Badge>
-                  ))}
-                </div>
-              )}
-
-              {sharedHeaders.length ? (
-                <div className="grid gap-2">
-                  {sharedHeaders.map((h, i) => (
-                    <div key={i} className="grid items-center gap-2 sm:grid-cols-[200px_1fr_auto_auto]">
-                      <Input
-                        className="code-block"
-                        placeholder="Authorization"
-                        value={h.name}
-                        onChange={(e) =>
-                          setSharedHeaders((prev) => prev.map((row, idx) => (idx === i ? { ...row, name: e.target.value } : row)))
-                        }
-                      />
-                      <Input
-                        type={h.secret ? 'password' : 'text'}
-                        placeholder={h.placeholder ?? 'Valor (deixe vazio para não enviar)'}
-                        value={h.value}
-                        onChange={(e) =>
-                          setSharedHeaders((prev) => prev.map((row, idx) => (idx === i ? { ...row, value: e.target.value } : row)))
-                        }
-                      />
-                      <label className="flex cursor-pointer items-center gap-1.5 text-[12px] text-[var(--text)]">
-                        <Checkbox
-                          checked={h.secret}
-                          onCheckedChange={(v) =>
-                            setSharedHeaders((prev) => prev.map((row, idx) => (idx === i ? { ...row, secret: Boolean(v) } : row)))
-                          }
-                        />
-                        Segredo
-                      </label>
-                      <IconButton
-                        type="button"
-                        aria-label="Remover cabeçalho"
-                        onClick={() => setSharedHeaders((prev) => prev.filter((_, idx) => idx !== i))}
-                      >
-                        <Trash2 className="h-3.5 w-3.5" />
-                      </IconButton>
-                    </div>
-                  ))}
-                </div>
-              ) : (
-                <p className="text-[12.5px] text-[var(--muted)]">
-                  Nenhum cabeçalho compartilhado configurado. Você também pode configurá-los depois em cada endpoint.
-                </p>
               )}
             </div>
           </Panel>
@@ -1221,161 +861,24 @@ function ImportApiFlow({ preset }: { preset: string }) {
             </div>
           </Panel>
 
-          {/* Barra de progresso em tempo real (SSE) */}
-          {importJob && (
-            <div
-              role="status"
-              aria-live="polite"
-              className={cn(
-                'grid gap-3 rounded-[var(--radius-card)] border px-5 py-4 transition-colors',
-                importJob.status === 'completed'
-                  ? 'border-[var(--success)]/40 bg-[var(--success)]/5'
-                  : importJob.status === 'failed'
-                    ? 'border-[var(--danger)]/40 bg-[var(--danger)]/5'
-                    : 'border-[var(--accent)]/40 bg-[var(--surface)]',
-              )}
-            >
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <div className="flex items-center gap-2">
-                  {importJob.status === 'completed' ? (
-                    <CheckCircle2 className="h-4 w-4 text-[var(--success)]" />
-                  ) : importJob.status === 'failed' ? (
-                    <AlertTriangle className="h-4 w-4 text-[var(--danger)]" />
-                  ) : (
-                    <Loader2 className="h-4 w-4 animate-spin text-[var(--accent-strong)]" />
-                  )}
-                  <span className="text-[13.5px] font-semibold text-[var(--title)]">{importJob.phaseLabel}</span>
-                </div>
-                <div className="flex items-center gap-2 text-[12.5px] tabular-nums text-[var(--text)]">
-                  <span>
-                    <strong className="text-[var(--title)]">{importJob.created}</strong> / {importJob.total} endpoints
-                  </span>
-                  {(importJob.failedCount ?? 0) > 0 && (
-                    <Badge variant="warning">
-                      {importJob.failedCount} com erro
-                    </Badge>
-                  )}
-                  <Badge
-                    variant={
-                      importJob.status === 'completed'
-                        ? (importJob.failedCount ?? 0) > 0
-                          ? 'warning'
-                          : 'positive'
-                        : importJob.status === 'failed'
-                          ? 'destructive'
-                          : 'outline'
-                    }
-                  >
-                    {importJob.percent}%
-                  </Badge>
-                </div>
-              </div>
-
-              <div className="h-2.5 w-full overflow-hidden rounded-full bg-[var(--surface-muted)]">
-                <div
-                  className={cn(
-                    'h-full rounded-full transition-all duration-300 ease-out',
-                    importJob.status === 'completed'
-                      ? (importJob.failedCount ?? 0) > 0
-                        ? 'bg-[var(--warning)]'
-                        : 'bg-[var(--success)]'
-                      : importJob.status === 'failed'
-                        ? 'bg-[var(--danger)]'
-                        : 'bg-[var(--accent)]',
-                  )}
-                  style={{ width: `${Math.max(2, Math.min(100, importJob.percent))}%` }}
-                />
-              </div>
-
-              {importJob.currentSlug && importJob.status !== 'completed' && importJob.status !== 'failed' && (
-                <p className="flex flex-wrap items-center gap-1.5 text-[12px] text-[var(--muted)]">
-                  <span>Processando:</span>
-                  <code className="code-block rounded bg-[var(--surface-muted)] px-1.5 py-0.5 text-[11.5px] text-[var(--title)]">
-                    {importJob.currentSlug}
-                  </code>
-                  {importJob.currentName && <span className="truncate">{importJob.currentName}</span>}
-                </p>
-              )}
-
-              {importJob.failedItems && importJob.failedItems.length > 0 && (
-                <div className="grid gap-1.5 rounded-[var(--radius-control)] border border-[var(--warning)]/35 bg-[var(--surface)] p-3">
-                  <p className="text-[12px] font-semibold text-[var(--title)]">
-                    Endpoints não importados ({importJob.failedCount ?? importJob.failedItems.length}):
-                  </p>
-                  <ul className="max-h-44 divide-y divide-[var(--border)] overflow-y-auto text-[12px]">
-                    {importJob.failedItems.map((item, idx) => (
-                      <li key={`${item.slug}-${idx}`} className="flex flex-wrap items-baseline gap-2 py-1.5">
-                        <HttpMethodBadge method={item.method} />
-                        <code className="code-block font-medium text-[var(--title)]">{item.slug}</code>
-                        <span className="text-[var(--danger)]">{item.reason}</span>
-                      </li>
-                    ))}
-                  </ul>
-                </div>
-              )}
-
-              {importJob.status === 'completed' && (
-                <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
-                  <p className="text-[12.5px] text-[var(--text)]">
-                    <strong className="text-[var(--title)]">{importJob.created}</strong> endpoint
-                    {importJob.created === 1 ? '' : 's'} criado{importJob.created === 1 ? '' : 's'}
-                    {importJob.service ? (
-                      <>
-                        {' '}
-                        no serviço <strong className="text-[var(--title)]">{importJob.service.name}</strong>
-                      </>
-                    ) : null}
-                    {(importJob.failedCount ?? 0) > 0 ? (
-                      <>
-                        {' '}
-                        · <strong className="text-[var(--warning)]">{importJob.failedCount}</strong> ignorado
-                        {importJob.failedCount === 1 ? '' : 's'}
-                      </>
-                    ) : null}
-                    .
-                  </p>
-                  <div className="flex items-center gap-2">
-                    <Button type="button" variant="outline" size="sm" onClick={() => { setImportJob(null); setPreview(null); }}>
-                      Importar outra API
-                    </Button>
-                    <Button
-                      type="button"
-                      size="sm"
-                      onClick={() =>
-                        router.push(
-                          importJob.service?.id ? `/endpoints?api=${importJob.service.id}` : '/endpoints',
-                        )
-                      }
-                    >
-                      {importJob.service ? `Abrir ${importJob.service.name}` : 'Ver endpoints importados'}
-                    </Button>
-                  </div>
-                </div>
-              )}
-            </div>
-          )}
-
           {commitError && <ErrorState message={commitError} />}
 
           <div className="flex flex-wrap items-center justify-between gap-3 rounded-[var(--radius-card)] border border-[var(--border)] bg-[var(--surface)] px-5 py-4">
             <p className="text-[13px] text-[var(--text)]">
-              <strong className="text-[var(--title)]">{selectedOps.length}</strong> endpoint{selectedOps.length === 1 ? '' : 's'} pronto
-              {selectedOps.length === 1 ? '' : 's'} para importação ({draftMode ? 'como rascunho' : 'ativos imediatamente'}).
+              <strong className="text-[var(--title)]">{selectedOps.length}</strong> endpoint{selectedOps.length === 1 ? '' : 's'} na configuração.
             </p>
             <div className="flex items-center gap-2">
-              <Button type="button" variant="outline" disabled={committing} onClick={() => { closeImportStream(); setImportJob(null); setPreview(null); }}>
+              <Button type="button" variant="outline" disabled={committing} onClick={() => setPreview(null)}>
                 Voltar
               </Button>
               <Button
                 type="button"
                 size="lg"
                 loading={committing}
-                disabled={!selectedOps.length || conflictCount > 0 || importJob?.status === 'completed'}
+                disabled={!selectedOps.length || conflictCount > 0}
                 onClick={commitImport}
               >
-                {committing
-                  ? `Importando (${importJob?.percent ?? 0}%)...`
-                  : `Importar ${selectedOps.length} endpoint${selectedOps.length === 1 ? '' : 's'}`}
+                Importar configuração
               </Button>
             </div>
           </div>
