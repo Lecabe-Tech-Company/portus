@@ -95,14 +95,14 @@ test('B17/T59 migration of populated legacy schema and repeat deploy', { timeout
     copy('20261202010000_skill_publication_version');
     deploy();
     assert.equal((await db.skillPackage.findUniqueOrThrow({where: {id: oldPackageId}, select: {publicationVersion: true}})).publicationVersion, 0);
-    const source = 'https://github.com/fixture/old';
+    const skillSource = 'https://github.com/fixture/old';
     await db.skillImportJob.createMany({ data: [
-      { userId: user.id, packageId: oldPackageId, status: 'ready', source, updatedAt: new Date(0) },
-      { userId: user.id, packageId: oldPackageId, status: 'failed', source: source + '/tree/main/missing', updatedAt: new Date(1) },
+      { userId: user.id, packageId: oldPackageId, status: 'ready', source: skillSource, updatedAt: new Date(0) },
+      { userId: user.id, packageId: oldPackageId, status: 'failed', source: skillSource + '/tree/main/missing', updatedAt: new Date(1) },
     ] });
     copy('20261216190000_skill_package_source');
     deploy();
-    assert.equal((await db.skillPackage.findUniqueOrThrow({where: {id: oldPackageId}})).source, source);
+    assert.equal((await db.skillPackage.findUniqueOrThrow({where: {id: oldPackageId}})).source, skillSource);
     deploy();
     const migratedGrant = await db.accessGrant.findUniqueOrThrow({where: {id: previousGrant.id}, include: {skills: true}});
     assert.deepEqual(migratedGrant.skills, []);
