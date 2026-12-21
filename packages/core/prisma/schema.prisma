@@ -41,6 +41,7 @@ model User {
   reviewed      Template[]     @relation("TemplateReviewer")
   restEndpoints RestEndpoint[]
   restServices  RestService[]
+  restApiDefinitions RestApiDefinition[]
   storedValues  StoredValue[]
   accountTokenTotal AccountTokenTotal?
 }
@@ -355,7 +356,27 @@ enum RestServiceAuthType {
   custom_token
 }
 
-/// Serviço / App que agrupa endpoints REST do usuário (manual ou importado via OpenAPI/Swagger/Scribe/Postman).
+/// Configuração reutilizável de API, sem endpoints executáveis ou credenciais.
+model RestApiDefinition {
+  id           String        @id @default(uuid())
+  userId       String
+  user         User          @relation(fields: [userId], references: [id], onDelete: Cascade)
+  slug         String
+  name         String
+  description  String        @default("")
+  baseUrl      String?
+  docsUrl      String?
+  sourceFormat String?
+  operations   Json
+  headerFields Json
+  instances    RestService[]
+  createdAt    DateTime      @default(now())
+
+  @@unique([userId, slug])
+  @@unique([userId, id])
+}
+
+/// Instância REST do usuário, independente ou criada a partir de uma definição.
 model RestService {
   id                 String              @id @default(uuid())
   userId             String
@@ -369,6 +390,10 @@ model RestService {
   docsUrl            String?
   /// Formato de origem: manual, openapi3, swagger2, postman, scribe.
   sourceFormat       String?
+  definitionId       String?
+  definition         RestApiDefinition? @relation(fields: [userId, definitionId], references: [userId, id], onDelete: NoAction)
+  /// Cabeçalhos secretos cifrados que só podem ser usados na origem desta instância.
+  instanceHeaders    String?
   /// Autenticação gerenciada do serviço (herdada automaticamente pelos endpoints do serviço).
   authType           RestServiceAuthType @default(none)
   /// JSON cifrado (AES-256-GCM) com credenciais/configurações do fluxo de autenticação.
@@ -393,6 +418,7 @@ model RestService {
   @@unique([userId, slug])
   @@unique([userId, id])
   @@index([userId])
+  @@index([userId, definitionId])
 }
 
 model RestEndpoint {

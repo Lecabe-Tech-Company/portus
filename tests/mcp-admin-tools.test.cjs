@@ -328,10 +328,21 @@ test('plugway-admin behind list_mcp_tools/call_mcp_tool enforces role + grant.al
       assert.ok(!impRes.isError, impRes.content[0].text);
       const impData = JSON.parse(impRes.content[0].text);
       assert.equal(impData.ok, true);
-      assert.equal(impData.createdCount, 2);
-      assert.equal(impData.service.slug, `demo-api-${run}`);
+      assert.equal(impData.operationCount, 2);
+      assert.equal(impData.definition.slug, `demo-api-${run}`);
+      assert.equal(await prisma.restService.count({ where: { userId: adminUser.id, definitionId: impData.definition.id } }), 0);
 
-      // List APIs via manage_api
+      const instantiated = await client.callTool({
+        name: 'call_mcp_tool',
+        arguments: {
+          mcp: PLUGWAY_ADMIN_SLUG,
+          tool: 'manage_api',
+          arguments: { action: 'instantiate_api', definitionId: impData.definition.id, name: 'Conta A', slug: `demo-api-${run}` },
+        },
+      });
+      assert.ok(!instantiated.isError, instantiated.content[0].text);
+
+      // List API instances via manage_api.
       const apisRes = await client.callTool({
         name: 'call_mcp_tool',
         arguments: {

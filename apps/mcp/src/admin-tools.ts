@@ -8,6 +8,7 @@ import {
   SpecImportError,
   assertPublicEndpointUrl,
   assertPublicUrl,
+  assertRestEndpointInstanceUnchanged,
   configSchemaSchema,
   decryptJson,
   isReservedOfficialSlug,
@@ -21,7 +22,8 @@ import {
   isBarePackageRef,
   normalizeUrlParams,
   parseApiSpec,
-  parsePublicUrl,
+  saveRestApiDefinition,
+  instantiateRestApiDefinition,
   prisma,
   refreshToolCache,
   refreshUserBuiltinInstallations,
@@ -37,14 +39,10 @@ import {
   type CachedTool,
   type HttpMethod,
   type InstallationConfig,
-  type RestHeaderSecret,
-  type RestResponsePolicy,
-  type UrlParamMapping,
 } from '@plugway/core';
 
 const UID_MIN = 20000;
 const UID_MAX = 29899;
-const MAX_SCHEMA_BYTES = 64 * 1024;
 const SENSITIVE_HEADER_RE =
   /^(authorization|proxy-authorization|cookie|cookie2|x-api-key|api-key|x-auth-token|x-access-token|x-token|x-csrf-token)$/i;
 const PLACEHOLDER_RE = /\{[A-Za-z0-9_.\-]+\}/g;
@@ -248,7 +246,7 @@ export const ADMIN_CACHED_TOOLS: CachedTool[] = [
   {
     name: 'import_api',
     description:
-      'Descobre (dryRun=true) ou importa (dryRun=false) uma API REST completa a partir de uma URL (OpenAPI, Swagger, Postman, Scribe, Redoc, Scalar, ReadMe ou docs) ou documento JSON/YAML bruto, criando/reutilizando a API e os endpoints automaticamente. / Import REST API from URL or spec.',
+      'Descobre (dryRun=true) ou importa (dryRun=false) uma configuração reutilizável de API REST de URL ou documento JSON/YAML. Crie instâncias separadas com manage_api (instantiate_api). / Import a REST API definition.',
     annotations: { readOnlyHint: false },
     inputSchema: {
       type: 'object',
@@ -257,26 +255,13 @@ export const ADMIN_CACHED_TOOLS: CachedTool[] = [
         document: { type: 'string', description: 'Alternativa à URL: conteúdo bruto JSON ou YAML da especificação.' },
         fetchHeaders: { type: 'object', additionalProperties: { type: 'string' }, description: 'Headers opcionais usados apenas ao baixar a URL.' },
         dryRun: { type: 'boolean', description: 'Se true, apenas analisa e retorna preview sem gravar no banco (padrão: false).' },
-        serviceId: { type: 'string', description: 'UUID de uma API existente para anexar os endpoints.' },
         serviceName: { type: 'string', description: 'Nome personalizado da API.' },
-        serviceSlug: { type: 'string', description: 'Slug personalizado da API (reutiliza existente se já houver).' },
+        serviceSlug: { type: 'string', description: 'Slug único da configuração da API.' },
         serviceDescription: { type: 'string' },
         baseUrl: { type: 'string', description: 'URL base da API (sobrescreve o server detectado).' },
         includeSlugs: { type: 'array', items: { type: 'string' }, description: 'Importar somente operações com esses slugs.' },
         includeMethods: { type: 'array', items: { type: 'string', enum: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE'] } },
         includeTags: { type: 'array', items: { type: 'string' } },
-        sharedHeaders: {
-          type: 'array',
-          description: 'Headers compartilhados aplicados (cifrados) em cada endpoint importado.',
-          items: {
-            type: 'object',
-            required: ['name'],
-            properties: { name: { type: 'string' }, value: { type: 'string' }, secret: { type: 'boolean' } },
-          },
-        },
-        enabled: { type: 'boolean', description: 'Se true (padrão), endpoints entram ativos.' },
-        responsePolicy: { type: 'string', enum: ['metadata_only', 'redacted_body'], description: 'Padrão: redacted_body.' },
-        onSlugConflict: { type: 'string', enum: ['skip', 'rename'], description: 'Em conflito de slug: skip (padrão) ou rename.' },
       },
       additionalProperties: false,
     },
@@ -284,13 +269,14 @@ export const ADMIN_CACHED_TOOLS: CachedTool[] = [
   {
     name: 'manage_api',
     description:
-      'Lista APIs e endpoints REST, cria API vazia, cria/atualiza endpoint REST individual (urlParams, headers, schemas, pré/pós-chamadas) ou remove API/endpoint. / List, create, update or delete REST APIs and endpoints.',
+      'Lista configurações e instâncias, cria instâncias de configurações, cria API vazia, cria/atualiza endpoint REST individual (urlParams, headers, schemas, pré/pós-chamadas) ou remove API/endpoint. / List, create, update or delete REST APIs and endpoints.',
     annotations: { readOnlyHint: false },
     inputSchema: {
       type: 'object',
       required: ['action'],
       properties: {
-        action: { type: 'string', enum: ['list_apis', 'list_endpoints', 'create_api', 'upsert_endpoint', 'delete_endpoint', 'delete_api'] },
+        action: { type: 'string', enum: ['list_apis', 'list_definitions', 'instantiate_api', 'list_endpoints', 'create_api', 'upsert_endpoint', 'delete_endpoint', 'delete_api'] },
+        definitionId: { type: 'string', description: 'ID da configuração para criar uma instância.' },
         serviceId: { type: 'string' },
         serviceSlug: { type: 'string' },
         query: { type: 'string' },
@@ -329,15 +315,6 @@ function json(value: unknown): CallToolResult {
 
 function fail(text: string): CallToolResult {
   return { content: [{ type: 'text', text }], isError: true };
-}
-
-function joinBaseAndPath(baseUrl: string, rawPath: string): string {
-  const trimmedPath = rawPath.trim();
-  if (/^https?:\/\//i.test(trimmedPath)) return trimmedPath;
-  const cleanBase = baseUrl.trim().replace(/\/+$/, '');
-  if (!trimmedPath || trimmedPath === '/') return cleanBase;
-  const suffix = trimmedPath.startsWith('/') ? trimmedPath : `/${trimmedPath}`;
-  return `${cleanBase}${suffix}`;
 }
 
 function assertNoHostPlaceholders(rawUrl: string): string {
@@ -468,7 +445,6 @@ const importApiInput = z.object({
   document: z.string().optional(),
   fetchHeaders: z.record(z.string().max(4096)).optional(),
   dryRun: z.boolean().optional(),
-  serviceId: z.string().uuid().optional(),
   serviceName: z.string().trim().min(1).max(80).optional(),
   serviceSlug: z.string().trim().toLowerCase().optional(),
   serviceDescription: z.string().trim().max(2000).optional(),
@@ -476,14 +452,11 @@ const importApiInput = z.object({
   includeSlugs: z.array(z.string()).max(1000).optional(),
   includeMethods: z.array(httpMethodSchema).optional(),
   includeTags: z.array(z.string()).optional(),
-  sharedHeaders: z.array(sharedRestHeaderSchema).max(20).optional(),
-  enabled: z.boolean().optional(),
-  responsePolicy: z.enum(['metadata_only', 'redacted_body']).optional(),
-  onSlugConflict: z.enum(['skip', 'rename']).optional(),
-});
+}).strict();
 
 const manageApiInput = z.object({
-  action: z.enum(['list_apis', 'list_endpoints', 'create_api', 'upsert_endpoint', 'delete_endpoint', 'delete_api']),
+  action: z.enum(['list_apis', 'list_definitions', 'instantiate_api', 'list_endpoints', 'create_api', 'upsert_endpoint', 'delete_endpoint', 'delete_api']),
+  definitionId: z.string().uuid().optional(),
   serviceId: z.string().uuid().optional(),
   serviceSlug: z.string().trim().toLowerCase().optional(),
   query: z.string().optional(),
@@ -1037,9 +1010,6 @@ export async function callAdminTool(
           return fail(`Não foi possível analisar a especificação: ${err instanceof Error ? err.message : String(err)}`);
         }
 
-        const existingEndpoints = await prisma.restEndpoint.findMany({ where: { userId: adminUserId }, select: { slug: true } });
-        const existingSlugs = new Set(existingEndpoints.map((e) => e.slug));
-
         if (input.dryRun) {
           const ops = preview.operations.slice(0, 200).map((op) => ({
             slug: op.slug,
@@ -1049,7 +1019,6 @@ export async function callAdminTool(
             tags: op.tags,
             compatible: op.compatible,
             incompatibleReason: op.incompatibleReason,
-            slugConflict: existingSlugs.has(op.slug),
             urlParamsCount: op.urlParams.length,
           }));
           return json({
@@ -1084,193 +1053,22 @@ export async function callAdminTool(
           return fail(`Nenhum endpoint compatível encontrado para importar (total detectado: ${preview.operations.length}, compatíveis: ${preview.summary.compatible}).`);
         }
 
-        const rawBaseUrl = input.baseUrl?.trim() || preview.serviceSuggestion.baseUrl || preview.servers[0] || '';
-        if (!rawBaseUrl) return fail('A especificação não informou URL base (servers). Passe o parâmetro "baseUrl".');
-        const parsedBase = await assertPublicUrl(rawBaseUrl);
-        const normalizedBaseUrl = parsedBase.toString().replace(/\/+$/, '');
-        const verifiedOrigins = new Set<string>([parsedBase.origin]);
-
-        let targetService: { id: string; slug: string; name: string };
-        if (input.serviceId) {
-          const found = await prisma.restService.findFirst({ where: { id: input.serviceId, userId: adminUserId }, select: { id: true, slug: true, name: true } });
-          if (!found) return fail('serviceId não encontrado na sua conta.');
-          targetService = found;
-        } else {
-          const desiredSlug = input.serviceSlug?.trim().toLowerCase() || preview.serviceSuggestion.slug;
-          if (!SLUG_RE.test(desiredSlug)) {
-            return fail(`Slug da API inválido ("${desiredSlug}"). Informe "serviceSlug" com 2–40 chars (a-z, 0-9, hífen).`);
-          }
-          const existingSvc = await prisma.restService.findUnique({
-            where: { userId_slug: { userId: adminUserId, slug: desiredSlug } },
-            select: { id: true, slug: true, name: true },
-          });
-          if (existingSvc) {
-            targetService = existingSvc;
-          } else {
-            let docsUrl: string | null = null;
-            const rawDocs = preview.serviceSuggestion.docsUrl ?? input.url ?? null;
-            if (rawDocs) {
-              try {
-                docsUrl = (await assertPublicUrl(rawDocs)).toString();
-              } catch {
-                docsUrl = null;
-              }
-            }
-            targetService = await prisma.restService.create({
-              data: {
-                userId: adminUserId,
-                slug: desiredSlug,
-                name: input.serviceName?.trim() || preview.serviceSuggestion.name,
-                description: input.serviceDescription?.trim() ?? preview.serviceSuggestion.description ?? '',
-                baseUrl: normalizedBaseUrl,
-                docsUrl,
-                sourceFormat: preview.serviceSuggestion.sourceFormat ?? preview.detectedFormat,
-              },
-              select: { id: true, slug: true, name: true },
-            });
-          }
-        }
-
-        const seenHeaders = new Set<string>();
-        const cleanHeaders: RestHeaderSecret[] = [];
-        for (const h of input.sharedHeaders ?? []) {
-          const name = h.name.trim();
-          if (!name) continue;
-          const lower = name.toLowerCase();
-          if (seenHeaders.has(lower)) return fail(`Cabeçalho compartilhado duplicado: ${name}`);
-          seenHeaders.add(lower);
-          cleanHeaders.push({ name, value: h.value ?? '', secret: (h.secret ?? true) || SENSITIVE_HEADER_RE.test(name) });
-        }
-        const encryptedHeaders = encryptEndpointHeaders(cleanHeaders);
-
-        const onConflict = input.onSlugConflict ?? 'skip';
-        const enabled = input.enabled ?? true;
-        const responsePolicy: RestResponsePolicy = input.responsePolicy ?? 'redacted_body';
-        const usedSlugs = new Set<string>(existingSlugs);
-
-        type ReadyRow = {
-          slug: string;
-          name: string;
-          description: string;
-          method: HttpMethod;
-          url: string;
-          urlParams: UrlParamMapping[];
-          inputSchema: Record<string, unknown> | null;
-          outputSchema: Record<string, unknown> | null;
-        };
-        const ready: ReadyRow[] = [];
-        const failedItems: { slug: string; method: string; path: string; reason: string }[] = [];
-        let skippedCount = 0;
-
-        for (const op of selectedOps) {
-          let slug = op.slug.trim().toLowerCase();
-          if (!SLUG_RE.test(slug)) slug = toPlugwaySlug(slug || op.name, 'endpoint');
-          if (usedSlugs.has(slug)) {
-            if (onConflict === 'skip') {
-              skippedCount++;
-              continue;
-            }
-            slug = makeUniqueSlug(slug, usedSlugs);
-          }
-
-          const finalUrl = joinBaseAndPath(normalizedBaseUrl, op.path);
-          try {
-            const probe = assertNoHostPlaceholders(finalUrl);
-            const parsedUrl = parsePublicUrl(probe);
-            if (!verifiedOrigins.has(parsedUrl.origin)) {
-              await assertPublicEndpointUrl(finalUrl);
-              verifiedOrigins.add(parsedUrl.origin);
-            }
-          } catch (err) {
-            failedItems.push({ slug, method: op.method, path: op.path, reason: `URL inválida: ${(err as Error).message}` });
-            continue;
-          }
-
-          const normalizedParams = normalizeUrlParams(op.urlParams);
-          if (normalizedParams.length > 50) {
-            failedItems.push({ slug, method: op.method, path: op.path, reason: 'Excede 50 parâmetros de URL.' });
-            continue;
-          }
-          if (op.inputSchema && Buffer.byteLength(JSON.stringify(op.inputSchema)) > MAX_SCHEMA_BYTES) {
-            failedItems.push({ slug, method: op.method, path: op.path, reason: 'inputSchema excede 64 KB.' });
-            continue;
-          }
-          if (op.outputSchema && Buffer.byteLength(JSON.stringify(op.outputSchema)) > MAX_SCHEMA_BYTES) {
-            failedItems.push({ slug, method: op.method, path: op.path, reason: 'outputSchema excede 64 KB.' });
-            continue;
-          }
-
-          usedSlugs.add(slug);
-          ready.push({
-            slug,
-            name: op.name.trim() || slug,
-            description: op.description.trim(),
-            method: op.method,
-            url: finalUrl,
-            urlParams: normalizedParams,
-            inputSchema: op.inputSchema ?? null,
-            outputSchema: op.outputSchema ?? null,
-          });
-        }
-
-        const createdSlugs: string[] = [];
-        const toRowData = (r: ReadyRow): Prisma.RestEndpointCreateManyInput => ({
-          userId: adminUserId,
-          serviceId: targetService.id,
-          slug: r.slug,
-          name: r.name,
-          description: r.description,
-          method: r.method,
-          url: r.url,
-          headers: encryptedHeaders,
-          urlParams: r.urlParams as unknown as Prisma.InputJsonValue,
-          inputSchema: r.inputSchema == null ? Prisma.JsonNull : (r.inputSchema as Prisma.InputJsonValue),
-          outputSchema: r.outputSchema == null ? Prisma.JsonNull : (r.outputSchema as Prisma.InputJsonValue),
-          timeoutMs: 15_000,
-          responsePolicy,
-          enabled,
+        const definition = await saveRestApiDefinition(adminUserId, {
+          slug: input.serviceSlug || preview.serviceSuggestion.slug,
+          name: input.serviceName || preview.serviceSuggestion.name,
+          description: input.serviceDescription ?? preview.serviceSuggestion.description,
+          baseUrl: input.baseUrl || preview.serviceSuggestion.baseUrl || preview.servers[0],
+          docsUrl: preview.serviceSuggestion.docsUrl,
+          sourceFormat: preview.serviceSuggestion.sourceFormat,
+          headerFields: preview.authSchemes.flatMap(({ headerName, prefix }) => headerName ? [{ name: headerName, prefix }] : []),
+          operations: selectedOps.map(op => ({ ...op, timeoutMs: 30_000 })),
         });
-
-        for (let i = 0; i < ready.length; i += 100) {
-          const chunk = ready.slice(i, i + 100);
-          try {
-            await prisma.restEndpoint.createMany({ data: chunk.map(toRowData) });
-            for (const r of chunk) createdSlugs.push(r.slug);
-          } catch {
-            for (const r of chunk) {
-              try {
-                await prisma.restEndpoint.create({ data: toRowData(r) });
-                createdSlugs.push(r.slug);
-              } catch (err) {
-                failedItems.push({ slug: r.slug, method: r.method, path: r.url, reason: err instanceof Error ? err.message : 'Erro ao salvar endpoint.' });
-              }
-            }
-          }
-        }
-
-        await ensureBuiltinTemplates().catch(() => undefined);
-        await refreshUserBuiltinInstallations(adminUserId).catch(() => undefined);
-
-        const restInst = await prisma.installation.findFirst({ where: { userId: adminUserId, transport: 'builtin' }, select: { id: true, slug: true } });
         return json({
           ok: true,
-          detectedFormat: preview.detectedFormat,
-          detectedFramework: preview.detectedFramework,
-          service: targetService,
-          createdCount: createdSlugs.length,
-          skippedCount,
-          failedCount: failedItems.length,
-          sampleSlugs: createdSlugs.slice(0, 50),
-          ...(failedItems.length ? { failedItems: failedItems.slice(0, 30) } : {}),
+          definition,
+          operationCount: selectedOps.length,
           authSchemes: preview.authSchemes,
-          serviceUrl: `${env.appUrl}/endpoints/services/${targetService.id}`,
-          authConfigUrl: `${env.appUrl}/endpoints/services/${targetService.id}/auth`,
-          plugwayRestInstalled: Boolean(restInst),
-          ...(!restInst
-            ? {
-                hint: 'O conector nativo "plugway-rest" ainda não está instalado. Use call_mcp_tool({ mcp: "plugway-admin", tool: "register_mcp", arguments: { source: "template", templateSlug: "plugway-rest" } }) para expor esses endpoints.',
-              }
-            : {}),
+          definitionUrl: `${env.appUrl}/endpoints/definitions/${definition.id}`,
         });
       }
 
@@ -1278,6 +1076,31 @@ export async function callAdminTool(
         const parsed = manageApiInput.safeParse(rawArgs);
         if (!parsed.success) return fail(`Argumentos inválidos: ${formatZodError(parsed.error)}`);
         const input = parsed.data;
+
+        if (input.action === 'list_definitions') {
+          const term = input.query?.trim();
+          const rows = await prisma.restApiDefinition.findMany({
+            where: { userId: adminUserId, ...(term ? { OR: [
+              { name: { contains: term, mode: 'insensitive' } },
+              { slug: { contains: term, mode: 'insensitive' } },
+            ] } : {}) },
+            select: { id: true, name: true, slug: true, baseUrl: true, _count: { select: { instances: true } } },
+            orderBy: [{ name: 'asc' }, { id: 'asc' }],
+            take: input.limit ?? 50,
+            skip: input.offset ?? 0,
+          });
+          return json({ definitions: rows.map(({ _count, ...definition }) => ({ ...definition, instanceCount: _count.instances })) });
+        }
+
+        if (input.action === 'instantiate_api') {
+          if (!input.definitionId || !input.name || !input.slug) {
+            return fail('Informe definitionId, name e slug para criar a instância.');
+          }
+          const instance = await instantiateRestApiDefinition(adminUserId, input.definitionId, {
+            name: input.name, slug: input.slug, baseUrl: input.baseUrl,
+          });
+          return json({ instance, authConfigUrl: `${env.appUrl}/endpoints/services/${instance.id}/auth` });
+        }
 
         if (input.action === 'list_apis') {
           const term = input.query?.trim().toLowerCase();
@@ -1357,6 +1180,7 @@ export async function callAdminTool(
             ? await prisma.restService.findFirst({ where: { id: input.serviceId, userId: adminUserId } })
             : await prisma.restService.findUnique({ where: { userId_slug: { userId: adminUserId, slug: input.serviceSlug! } } });
           if (!svc) return fail('API não encontrada.');
+          if (svc.definitionId && !input.deleteEndpoints) return fail('Confirme a exclusão dos endpoints da instância com deleteEndpoints=true.');
           if (input.deleteEndpoints) {
             await prisma.$transaction([
               prisma.restEndpoint.deleteMany({ where: { userId: adminUserId, serviceId: svc.id } }),
@@ -1420,6 +1244,9 @@ export async function callAdminTool(
         }
 
         if (existing) {
+          if (resolvedServiceId !== undefined) {
+            await assertRestEndpointInstanceUnchanged(adminUserId, existing.serviceId, resolvedServiceId);
+          }
           const updated = await prisma.restEndpoint.update({
             where: { id: existing.id },
             data: {
