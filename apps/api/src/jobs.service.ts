@@ -1,6 +1,6 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { Cron, CronExpression } from '@nestjs/schedule';
-import { env, prisma, refreshExpiringOAuthTokens, refreshToolCache } from '@plugway/core';
+import { env, prisma, refreshExpiringOAuthTokens } from '@plugway/core';
 import { MailerService } from './common/mailer.service';
 import { RedisService } from './common/redis.service';
 
@@ -39,23 +39,6 @@ export class JobsService {
       await prisma.authToken.deleteMany({ where: { expiresAt: { lt: new Date() } } });
       await prisma.installationStatusEvent.deleteMany({ where: { createdAt: { lt: cutoff } } });
       this.log.log(`logs removidos: ${r.count}`);
-    });
-  }
-
-  /** Atualiza o cache de tools a cada 24h (o hub também atualiza ao receber list_changed). */
-  @Cron(CronExpression.EVERY_HOUR)
-  refreshStaleCaches() {
-    return this.locked('refresh-caches', 3000, async () => {
-      const stale = await prisma.installation.findMany({
-        where: {
-          status: { in: ['ok', 'error', 'pending'] },
-          user: { suspendedAt: null },
-          OR: [{ toolCache: null }, { toolCache: { refreshedAt: { lt: new Date(Date.now() - 86400_000) } } }],
-        },
-        select: { id: true },
-        take: 200,
-      });
-      for (const i of stale) await refreshToolCache(i.id).catch((err) => this.log.warn(`refresh ${i.id}: ${err}`));
     });
   }
 

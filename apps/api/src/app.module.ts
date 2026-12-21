@@ -25,6 +25,7 @@ import { RestImportController } from './rest-endpoints/rest-import.controller';
 import { RestImportService } from './rest-endpoints/rest-import.service';
 import { RestServiceOAuthCallbackController, RestServicesController } from './rest-services/rest-services.controller';
 import { RestServicesService } from './rest-services/rest-services.service';
+import { ToolRefreshService } from './tool-refresh.service';
 
 @Module({
   imports: [ScheduleModule.forRoot()],
@@ -55,6 +56,7 @@ import { RestServicesService } from './rest-services/rest-services.service';
     RestImportService,
     RestEndpointsService,
     JobsService,
+    ToolRefreshService,
     SkillsService,
     { provide: APP_GUARD, useClass: SessionGuard },
   ],

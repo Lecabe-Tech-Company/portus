@@ -16,6 +16,7 @@
     "@plugway/shared": "^0.1.0",
     "adm-zip": "^0.6.1",
     "argon2": "^0.45.2",
+    "bullmq": "^6.9.0",
     "cookie-parser": "^1.4.7",
     "ioredis": "^5.11.1",
     "qrcode": "^1.5.4",

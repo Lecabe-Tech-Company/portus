@@ -4,7 +4,7 @@ import { SSEClientTransport } from '@modelcontextprotocol/sdk/client/sse.js';
 import { discoverOAuthServerInfo, refreshAuthorization, UnauthorizedError } from '@modelcontextprotocol/sdk/client/auth.js';
 import { InvalidClientError, InvalidGrantError, UnauthorizedClientError } from '@modelcontextprotocol/sdk/server/auth/errors.js';
 import { ToolListChangedNotificationSchema, type CallToolResult, type Tool } from '@modelcontextprotocol/sdk/types.js';
-import { prisma, type Installation, type Template } from './db';
+import { Prisma, prisma, type Installation, type Template } from './db';
 import { decrypt, decryptJson, encryptJson } from './crypto';
 import { env } from './env';
 import { assertPublicUrl } from './net';
@@ -324,30 +324,59 @@ export async function expandGateway(inst: LoadedInstallation, tools: CachedTool[
   }
 }
 
+export const scheduledToolRefreshWhere: Prisma.InstallationWhereInput = {
+  status: { in: ['ok', 'error', 'pending'] },
+  user: { suspendedAt: null },
+};
+
 /** Atualiza o cache de tools e o status da instalação (CU-09). */
-export async function refreshToolCache(installationId: string) {
-  const inst = await loadInstallation(installationId);
-  if (inst.status === 'disabled') return inst;
+export function refreshToolCache(installationId: string): Promise<Installation>;
+export function refreshToolCache(installationId: string, options: { scheduled: true }): Promise<Installation | null>;
+export async function refreshToolCache(installationId: string, options?: { scheduled: true }) {
+  const inst = options?.scheduled
+    ? await prisma.installation.findFirst({
+      where: { id: installationId, ...scheduledToolRefreshWhere },
+      include: { template: true },
+    })
+    : await loadInstallation(installationId);
+  if (!inst || inst.status === 'disabled') return inst;
+
+  let data: Prisma.InstallationUpdateInput;
   try {
     const tools = await expandGateway(inst, await listUpstreamTools(inst));
-    await prisma.toolCache.upsert({
-      where: { installationId },
-      create: { installationId, tools: tools as object[] },
-      update: { tools: tools as object[], refreshedAt: new Date() },
-    });
-    return prisma.installation.update({ where: { id: installationId }, data: { status: 'ok', lastError: null } });
+    data = {
+      status: 'ok',
+      lastError: null,
+      toolCache: {
+        upsert: {
+          create: { tools: tools as object[] },
+          update: { tools: tools as object[], refreshedAt: new Date() },
+        },
+      },
+    };
   } catch (err) {
     const needsAuth = err instanceof NeedsAuthError || err instanceof UnauthorizedError || err instanceof OAuthPinError;
     // RN-OC-003: lastError só com código e mensagem fixa; detalhe redigido no log técnico.
     const cfg = installationConfig(inst);
     logUpstreamError(`refresh ${installationId}`, err, [...Object.values(cfg.values ?? {}), ...(cfg.headers ?? []).map((h) => h.value)]);
-    return prisma.installation.update({
-      where: { id: installationId },
-      data: {
-        status: needsAuth ? 'needs_auth' : 'error',
-        lastError: publicUpstreamErrorText(err),
-      },
-    });
+    data = {
+      status: needsAuth ? 'needs_auth' : 'error',
+      lastError: publicUpstreamErrorText(err),
+    };
+  }
+
+  const where: Prisma.InstallationWhereUniqueInput = { id: installationId };
+  if (options?.scheduled) {
+    // Descarte resultados se o conector mudou durante a chamada ao upstream.
+    Object.assign(where, scheduledToolRefreshWhere, { updatedAt: inst.updatedAt });
+    // O pool usa updatedAt para reutilizar a conexão em varreduras sucessivas.
+    if (data.status === inst.status && data.lastError === inst.lastError) data.updatedAt = inst.updatedAt;
+  }
+  try {
+    return await prisma.installation.update({ where, data });
+  } catch (err) {
+    if (options?.scheduled && err instanceof Prisma.PrismaClientKnownRequestError && err.code === 'P2025') return null;
+    throw err;
   }
 }
 
