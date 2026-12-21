@@ -6,7 +6,7 @@ const { randomBytes, randomUUID } = require('node:crypto');
 process.env.ENCRYPTION_KEY = process.env.ENCRYPTION_KEY || randomBytes(32).toString('hex');
 
 const official = require('../packages/core/dist/official-connectors');
-const ENV_KEYS = ['GOOGLE', 'GITHUB', 'SLACK'].flatMap((p) => [`PLUGWAY_OAUTH_${p}_CLIENT_ID`, `PLUGWAY_OAUTH_${p}_CLIENT_SECRET`]);
+const ENV_KEYS = Object.keys(official.OFFICIAL_PROVIDERS).flatMap((p) => Object.values(official.officialEnvNames(p) ?? {}));
 const SECRET = 'google-secret-' + randomBytes(8).toString('hex');
 
 function clearEnv() {
@@ -25,13 +25,19 @@ test('RN-OC-041: credenciais só pelo ambiente; secret obrigatório quando o pro
   googleEnv();
   assert.deepEqual(official.officialCredentials('google'), { clientId: 'google-client.apps.googleusercontent.com', clientSecret: SECRET });
   assert.deepEqual(official.officialEnvNames('github'), { clientId: 'PLUGWAY_OAUTH_GITHUB_CLIENT_ID', clientSecret: 'PLUGWAY_OAUTH_GITHUB_CLIENT_SECRET' });
+  assert.deepEqual(official.officialEnvNames('asana'), { clientId: 'PLUGWAY_OAUTH_ASANA_CLIENT_ID', clientSecret: 'PLUGWAY_OAUTH_ASANA_CLIENT_SECRET' });
+  assert.equal(official.officialEnvNames('linear'), null);
+  assert.equal(official.officialCredentials('linear'), null);
+  assert.equal(official.officialUsesAutomaticOAuth('linear'), true);
+  assert.equal(official.officialUsesAutomaticOAuth('asana-command'), false);
   clearEnv();
 });
 
 test('RN-OC-040/022: primeiro lote definido no código, sem Gmail, Drive nem Google Cloud, slugs únicos', () => {
   const slugs = official.OFFICIAL_CONNECTORS.map((c) => c.slug);
   assert.equal(new Set(slugs).size, slugs.length);
-  for (const s of ['google-calendar', 'google-docs', 'google-sheets', 'google-slides', 'google-tasks', 'google-contacts', 'google-chat', 'github', 'slack']) {
+  for (const s of ['google-calendar', 'google-docs', 'google-sheets', 'google-slides', 'google-tasks', 'google-contacts', 'google-chat', 'github', 'slack',
+    'asana', 'asana-command', 'hubspot', 'zoom', 'box', 'docusign', 'linear', 'notion', 'canva']) {
     assert.ok(slugs.includes(s), s);
     assert.ok(official.isReservedOfficialSlug(s));
   }
@@ -141,6 +147,45 @@ test('OC-03 com banco: sincronização, catálogo, somente leitura, provider e m
   assert.deepEqual([calStatus.credentials, calStatus.pinned, calStatus.available], [true, true, true]);
   assert.deepEqual(status.find((s) => s.slug === 'github').envVars, ['PLUGWAY_OAUTH_GITHUB_CLIENT_ID', 'PLUGWAY_OAUTH_GITHUB_CLIENT_SECRET']);
   assert.ok(!JSON.stringify(status).includes(SECRET));
+
+  const linear = officials.find(o => o.slug === 'linear');
+  const linearIssuer = 'https://mcp.linear.app';
+  const linearPin = { oauthIssuer: linearIssuer, oauthAuthorizationEndpoint: linearIssuer + '/authorize', oauthTokenEndpoint: linearIssuer + '/token' };
+  assert.ok(!visible.includes('linear'), 'um oficial automático também precisa de pin');
+  await prisma.template.update({ where: { id: linear.id }, data: linearPin });
+  const linearItem = (await catalog.catalog(user)).find((x) => x.slug === 'linear');
+  assert.equal(linearItem.official, true);
+  assert.equal(linearItem.hasStaticOAuthClient, false);
+  const linearStatus = (await admin.officialConnectors()).find(s => s.slug === 'linear');
+  assert.equal(linearStatus.automatic, true);
+  assert.equal(linearStatus.available, true);
+  assert.deepEqual(linearStatus.envVars, []);
+  const linearInst = await prisma.installation.create({ data: { userId: user.id, templateId: linear.id,
+    slug: 'linear-' + run, name: 'Linear', transport: 'http', url: linear.url, upstreamAuth: 'oauth', config: core.encryptJson({ values: {} }), status: 'needs_auth' } });
+  const automaticProvider = core.oauthProviderFor(await core.loadInstallation(linearInst.id));
+  assert.equal(automaticProvider.usesStaticClient, false);
+  assert.equal(automaticProvider.requiresFixedPin, true);
+  const metadata = {
+    issuer: linearIssuer, authorization_endpoint: linearPin.oauthAuthorizationEndpoint, token_endpoint: linearPin.oauthTokenEndpoint,
+    registration_endpoint: linearIssuer + '/register', response_types_supported: ['code'], code_challenge_methods_supported: ['S256'],
+  };
+  const { auth } = require('@modelcontextprotocol/sdk/client/auth.js');
+  let registrations = 0;
+  const fetchFn = (override = {}) => async (input, init) => {
+    const url = new URL(String(input));
+    if (url.pathname.startsWith('/.well-known/oauth-protected-resource')) return Response.json({ resource: linear.url, authorization_servers: [linearIssuer] });
+    if (url.pathname.startsWith('/.well-known/oauth-authorization-server')) return Response.json({ ...metadata, ...override });
+    assert.equal(url.href, linearIssuer + '/register');
+    assert.equal(init.method, 'POST');
+    registrations++;
+    return Response.json({ ...JSON.parse(init.body), client_id: 'dynamic-client', token_endpoint_auth_method: 'none' });
+  };
+  await assert.rejects(auth(automaticProvider, { serverUrl: linear.url, fetchFn: fetchFn({ registration_endpoint: 'https://unrelated.example/register' }) }), core.OAuthPinError);
+  assert.equal(registrations, 0);
+  assert.equal(await auth(automaticProvider, { serverUrl: linear.url, fetchFn: fetchFn() }), 'REDIRECT');
+  assert.equal(registrations, 1);
+  assert.equal(automaticProvider.authorizationUrl.pathname, '/authorize');
+  await assert.rejects(automaticProvider.addClientAuthentication(new Headers(), new URLSearchParams(), 'https://unrelated.example/token'), core.OAuthPinError);
 
   // Migração da instalação para o oficial: tokens do client antigo são descartados.
   const service = new InstallationsService();

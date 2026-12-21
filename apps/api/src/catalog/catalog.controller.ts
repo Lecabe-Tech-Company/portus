@@ -11,6 +11,7 @@ import {
   backfillTemplateOAuthPins,
   isReservedOfficialSlug,
   officialAvailable,
+  officialUsesAutomaticOAuth,
   syncOfficialConnectors,
   normalizeVideoUrl,
   ensureBuiltinTemplates,
@@ -211,5 +212,5 @@ export class CatalogController implements OnModuleInit {
 
 export function publicTemplate(t: Prisma.TemplateGetPayload<{ select: typeof templateSelect }>) {
   const { _count, oauthClientId, oauthTokenEndpoint: _pin, ...rest } = t;
-  return { ...rest, installCount: _count.installations, hasStaticOAuthClient: Boolean(oauthClientId) || t.official };
+  return { ...rest, installCount: _count.installations, hasStaticOAuthClient: Boolean(oauthClientId) || (t.official && !officialUsesAutomaticOAuth(t.slug)) };
 }

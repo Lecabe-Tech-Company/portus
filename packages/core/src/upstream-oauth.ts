@@ -1,5 +1,5 @@
 import { createHmac } from 'node:crypto';
-import { discoverOAuthServerInfo, selectClientAuthMethod, type OAuthClientProvider } from '@modelcontextprotocol/sdk/client/auth.js';
+import { discoverOAuthServerInfo, selectClientAuthMethod, type OAuthClientProvider, type OAuthDiscoveryState } from '@modelcontextprotocol/sdk/client/auth.js';
 import type {
   AuthorizationServerMetadata,
   OAuthClientInformationMixed,
@@ -178,6 +178,19 @@ export class InstallationOAuthProvider implements OAuthClientProvider {
     await this.savePin?.(pin);
   }
 
+  /** Valida a descoberta do SDK antes que ele registre um cliente ou inicie o consentimento. */
+  saveDiscoveryState(info: OAuthDiscoveryState) {
+    if (!this.pinRequired || this.usesStaticClient) return;
+    const metadata = info.authorizationServerMetadata;
+    if (!this.pin?.issuer || !this.pin.authorizationEndpoint || !metadata ||
+      !sameEndpoint(this.pin.issuer, info.authorizationServerUrl) ||
+      !sameEndpoint(this.pin.authorizationEndpoint, metadata.authorization_endpoint)) throw new OAuthPinError();
+    assertPin(this.pin, new URL(metadata.token_endpoint), metadata);
+    if (metadata.registration_endpoint && new URL(metadata.registration_endpoint).origin !== new URL(this.pin.tokenEndpoint).origin) {
+      throw new OAuthPinError();
+    }
+  }
+
   get redirectUrl() {
     return normalizedOrigin() + UPSTREAM_CALLBACK_PATH;
   }
@@ -287,10 +300,10 @@ export class InstallationOAuthProvider implements OAuthClientProvider {
 
   redirectToAuthorization(url: URL) {
     // Não envia o usuário a um authorization endpoint diferente do fixado (RN-OC-001).
-    if (this.usesStaticClient && this.pin?.authorizationEndpoint && !sameEndpoint(url.href, this.pin.authorizationEndpoint)) {
+    if ((this.usesStaticClient || this.pinRequired) && this.pin?.authorizationEndpoint && !sameEndpoint(url.href, this.pin.authorizationEndpoint)) {
       throw new OAuthPinError();
     }
-    if (this.usesStaticClient && this.pinRequired && !this.pin) throw new OAuthPinError('Servidor de autorização do conector oficial não fixado');
+    if (this.pinRequired && !this.pin) throw new OAuthPinError('Servidor de autorização do conector oficial não fixado');
     for (const [k, v] of Object.entries(this.authorizationParams)) {
       if (!url.searchParams.has(k)) url.searchParams.set(k, v);
     }
@@ -308,7 +321,7 @@ export class InstallationOAuthProvider implements OAuthClientProvider {
   private async authenticateClient(headers: Headers, params: URLSearchParams, url: string | URL, metadata?: AuthorizationServerMetadata) {
     const tokenUrl = new URL(String(url));
     if (params.get('grant_type') === 'refresh_token') await this.serializeRefresh(params);
-    if (this.usesStaticClient) {
+    if (this.usesStaticClient || this.pinRequired) {
       if (this.pin) assertPin(this.pin, tokenUrl, metadata);
       else if (this.pinRequired) throw new OAuthPinError('Servidor de autorização do conector oficial não fixado');
       else {
