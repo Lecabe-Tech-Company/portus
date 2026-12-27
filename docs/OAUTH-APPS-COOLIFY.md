@@ -21,7 +21,7 @@ Este guia explica **quais variáveis de ambiente** colocar no Coolify para ligar
 
 - As duas variáveis de um provedor (ID **e** Secret) precisam estar preenchidas. Com só uma delas, o conector continua oculto.
 - Variável vazia ou ausente = conector **oculto** no catálogo daquele ambiente. Nada quebra. Os usuários continuam vendo a versão da comunidade ("use seu próprio app"), se existir.
-- Os serviços `api` e `mcp` leem as variáveis (o `docker-compose.yml` já repassa as seis aos dois).
+- Os serviços `plugway-api` e `plugway-mcp` leem as variáveis (o `docker-compose.yml` já repassa as seis aos dois).
 - **Produção e stage usam apps diferentes.** Cada app aceita só a URL de callback do próprio ambiente.
 - **URL de callback** (é a mesma para todos os provedores):
   - Produção: `https://plugway.lecabe.com.br/api/oauth/upstream/callback`
