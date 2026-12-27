@@ -297,11 +297,11 @@ Três resources:
                  │ gateway     │ Caddy :80  (único serviço com domínio)
                  └─┬────┬────┬─┘
           /        │    │/api│ /mcp, /.well-known/*
-           ┌───────▼┐ ┌─▼──────┐ ┌▼───────┐
-           │ web    │ │ api    │ │ mcp    │──HTTP interno──▶ runner
-           │ :3000  │ │ :3001  │ │ :3002  │                  (nsjail)
-           └────────┘ └───┬────┘ └───┬────┘
-                          └─ Postgres, Redis ─┘
+           ┌───────▼───┐ ┌▼───────────┐ ┌▼───────────┐
+           │plugway-web│ │plugway-api │ │plugway-mcp │──HTTP interno──▶ plugway-runner
+           │ :3000     │ │ :3001      │ │ :3002      │                  (nsjail)
+           └───────────┘ └────┬───────┘ └────┬───────┘
+                              └─ Postgres, Redis ─┘
 ```
 
 - Monorepo npm workspaces: `apps/web`, `apps/api`, `apps/mcp`, `apps/runner`, `packages/shared` (tipos, schemas zod).

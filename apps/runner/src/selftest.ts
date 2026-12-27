@@ -12,10 +12,10 @@ import { spawnJailed, workDir, cgroupReady, INSTALL_ROOT, JAIL_UID_MIN, LIMITS }
 const CGROUP_INFO = `mem=${LIMITS.memMb}MB pids=${LIMITS.pids} cpu=${LIMITS.cpuMsPerSec}ms/s`;
 
 const MCP_PACKAGE = process.env.SELFTEST_MCP_PACKAGE ?? '@modelcontextprotocol/server-everything@2.1.0';
-const DENY_TARGETS = (
-  process.env.SELFTEST_DENY ??
-  'api:3001,mcp:3002,web:3000,gateway:80,postgres:5432,redis:6379,169.254.169.254:80,127.0.0.1:3003'
-)
+export const DEFAULT_DENY_TARGETS =
+  'plugway-api:3001,plugway-mcp:3002,plugway-web:3000,gateway:80,postgres:5432,redis:6379,169.254.169.254:80,127.0.0.1:3003';
+
+const DENY_TARGETS = (process.env.SELFTEST_DENY ?? DEFAULT_DENY_TARGETS)
   .split(',')
   .map((s) => s.trim())
   .filter(Boolean);
@@ -206,4 +206,6 @@ async function main() {
   process.exit(failed.length ? 1 : 0);
 }
 
-void main();
+if (require.main === module) {
+  void main();
+}

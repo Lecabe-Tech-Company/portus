@@ -8,15 +8,15 @@ Três resources no Coolify:
 
 | Resource | Tipo | Observação |
 |----------|------|------------|
-| **plugway** | Docker Compose (este repo, `docker-compose.yml`) | gateway, web, api, mcp, runner |
+| **plugway** | Docker Compose (este repo, `docker-compose.yml`) | gateway, plugway-web, plugway-api, plugway-mcp, plugway-runner |
 | **plugway-postgres** | PostgreSQL 17 | banco |
 | **plugway-redis** | Redis 7 | filas e cache |
 
 ```
 Traefik (TLS) ─▶ gateway :80 (Caddy)
-                   ├─ /api, /api/*  ─▶ api :3001 ─▶ Postgres, Redis
-                   ├─ /mcp, /mcp/*  ─▶ mcp :3002 ─▶ runner :3003 (rede `sandbox`)
-                   └─ resto         ─▶ web :3000
+                   ├─ /api, /api/*  ─▶ plugway-api :3001 ─▶ Postgres, Redis
+                   ├─ /mcp, /mcp/*  ─▶ plugway-mcp :3002 ─▶ plugway-runner :3003 (rede `sandbox`)
+                   └─ resto         ─▶ plugway-web :3000
 ```
 
 Um único `Dockerfile` na raiz; cada serviço do compose escolhe seu `target`.
@@ -37,7 +37,7 @@ Uma transação interrompida após a gravação do ZIP, ou a exclusão de uma co
 2. **Postgres**: criar resource PostgreSQL. Anotar a *Postgres URL (internal)*.
 3. **Redis**: criar resource Redis. Anotar a *Redis URL (internal)*.
 4. **App**: novo resource → *Docker Compose* → repositório `plugway`, branch `main`, compose file `docker-compose.yml`.
-5. **Rede**: no resource App, ativar **Connect to Predefined Network**. Sem isso a api não alcança Postgres/Redis pelos hostnames internos.
+5. **Rede**: no resource App, ativar **Connect to Predefined Network**. Sem isso a api não alcança Postgres/Redis pelos hostnames internos. Os serviços internos usam o prefixo `plugway-` (`plugway-web`, `plugway-api`, `plugway-mcp`, `plugway-runner`) para evitar colisão de DNS com outros stacks na mesma rede do Coolify.
 6. **Domínio**: definir `https://plugway.lecabe.com.br` **somente** no serviço `gateway`. Os outros serviços ficam sem domínio.
 7. **Variáveis** (resource App → Environment Variables), ver `.env.example`:
    - `DATABASE_URL` = URL interna do passo 2
@@ -54,7 +54,7 @@ Uma transação interrompida após a gravação do ZIP, ou a exclusão de uma co
    - `https://plugway.lecabe.com.br/` → página do Plugway
    - `https://plugway.lecabe.com.br/api/health` → `postgres.ok` e `redis.ok` = `true`
    - `https://plugway.lecabe.com.br/mcp/health` → `runner.ok` = `true` (o runner só fica ok se o jail sobe **e** o cgroup v2 está delegado)
-10. **Teste do sandbox (obrigatório)**: no Coolify, abrir o terminal do container `runner` e rodar:
+10. **Teste do sandbox (obrigatório)**: no Coolify, abrir o terminal do container `plugway-runner` e rodar:
 
     ```sh
     node dist/selftest.js
@@ -96,7 +96,7 @@ Se o `selftest` falhar por falta de permissão no host:
 
 ## Problemas comuns
 
-- **Gateway devolve 502 ou a api não resolve hosts**: verificar primeiro se *Connect to Predefined Network* mudou a resolução dos nomes `api`, `web`, `mcp` e `runner` entre os serviços do compose.
+- **Gateway devolve 502 ou a api não resolve hosts**: verificar primeiro se *Connect to Predefined Network* mudou a resolução dos nomes `plugway-api`, `plugway-web`, `plugway-mcp` e `plugway-runner` entre os serviços do compose (ou se há containers órfãos com nomes antigos).
 - **Runner aparece em outras redes**: o Coolify pode anexar a própria rede a todos os serviços, desfazendo a separação `edge`/`sandbox`. O firewall por uid continua valendo; confirmar com o `selftest`.
 - **Runner unhealthy**: ver `docker logs` do runner. `AVISO — sem cgroup v2` = host sem cgroup v2 delegável; o resto do site continua no ar (o gateway não depende do runner).
 
@@ -105,7 +105,7 @@ Se o `selftest` falhar por falta de permissão no host:
 ```sh
 cp .env.example .env   # ajustar: DATABASE_URL/REDIS_URL locais e RUNNER_SHARED_SECRET
 npm run local:up       # sobe tudo + Postgres + Redis; gateway em http://localhost:8080
-docker compose -f docker-compose.yml -f docker-compose.local.yml exec runner node dist/selftest.js
+docker compose -f docker-compose.yml -f docker-compose.local.yml exec plugway-runner node dist/selftest.js
 npm run local:down
 ```
 

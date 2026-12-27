@@ -12,7 +12,7 @@ export const env = {
     return required('ENCRYPTION_KEY');
   },
   get runnerUrl() {
-    return process.env.RUNNER_URL ?? 'http://runner:3003';
+    return process.env.RUNNER_URL ?? 'http://plugway-runner:3003';
   },
   get runnerSecret() {
     return required('RUNNER_SHARED_SECRET');

@@ -5,11 +5,11 @@ services:
   gateway:
     build: { context: ., target: gateway }
     expose: ["80"]
-    # service_started: uma falha do runner/mcp não pode derrubar / e /api.
+    # service_started: uma falha do plugway-runner/plugway-mcp não pode derrubar / e /api.
     depends_on:
-      web: { condition: service_started }
-      api: { condition: service_started }
-      mcp: { condition: service_started }
+      plugway-web: { condition: service_started }
+      plugway-api: { condition: service_started }
+      plugway-mcp: { condition: service_started }
     healthcheck:
       test: ["CMD", "wget", "-qO-", "http://127.0.0.1:80/healthz"]
       interval: 15s
@@ -18,7 +18,7 @@ services:
     networks: [edge]
     restart: unless-stopped
 
-  web:
+  plugway-web:
     build: { context: ., target: web }
     expose: ["3000"]
     healthcheck:
@@ -29,7 +29,7 @@ services:
     networks: [edge]
     restart: unless-stopped
 
-  api:
+  plugway-api:
     build: { context: ., target: api }
     expose: ["3001"]
     volumes:
@@ -39,7 +39,7 @@ services:
       REDIS_URL: ${REDIS_URL:?}
       APP_URL: ${APP_URL:-https://plugway.lecabe.com.br}
       ENCRYPTION_KEY: ${ENCRYPTION_KEY:?}
-      RUNNER_URL: http://runner:3003
+      RUNNER_URL: http://plugway-runner:3003
       RUNNER_SHARED_SECRET: ${RUNNER_SHARED_SECRET:?}
       RESEND_API_KEY: ${RESEND_API_KEY:-}
       MAIL_FROM: ${MAIL_FROM:-Plugway <no-reply@lecabe.com.br>}
@@ -79,11 +79,11 @@ services:
       timeout: 5s
       retries: 10
       start_period: 30s
-    # sandbox: a api também fala com o runner (atualizar tools, parar processos).
+    # sandbox: a api também fala com o plugway-runner (atualizar tools, parar processos).
     networks: [edge, sandbox]
     restart: unless-stopped
 
-  mcp:
+  plugway-mcp:
     build: { context: ., target: mcp }
     expose: ["3002"]
     environment:
@@ -91,7 +91,7 @@ services:
       REDIS_URL: ${REDIS_URL:?}
       APP_URL: ${APP_URL:-https://plugway.lecabe.com.br}
       ENCRYPTION_KEY: ${ENCRYPTION_KEY:?}
-      RUNNER_URL: http://runner:3003
+      RUNNER_URL: http://plugway-runner:3003
       RUNNER_SHARED_SECRET: ${RUNNER_SHARED_SECRET:?}
       # Busca por sentido no list_mcp_tools. "off" desliga (fica só palavra-chave).
       SEMANTIC_SEARCH: ${SEMANTIC_SEARCH:-on}
@@ -128,7 +128,7 @@ services:
       - mcp-models:/models
       - skill-artifacts:/var/lib/plugway/skills:ro
     depends_on:
-      runner: { condition: service_started }
+      plugway-runner: { condition: service_started }
     healthcheck:
       test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3002/mcp/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
       interval: 15s
@@ -137,7 +137,7 @@ services:
     networks: [edge, sandbox]
     restart: unless-stopped
 
-  runner:
+  plugway-runner:
     build: { context: ., target: runner }
     expose: ["3003"]
     environment:

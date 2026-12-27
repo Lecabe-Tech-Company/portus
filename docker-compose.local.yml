@@ -4,7 +4,7 @@ services:
   gateway:
     ports: ["8080:80"]
 
-  api:
+  plugway-api:
     environment: &localenv
       DATABASE_URL: postgresql://plugway:plugway@postgres:5432/plugway
       REDIS_URL: redis://redis:6379
@@ -13,7 +13,7 @@ services:
       postgres: { condition: service_healthy }
       redis: { condition: service_healthy }
 
-  mcp:
+  plugway-mcp:
     environment: *localenv
     depends_on:
       postgres: { condition: service_healthy }

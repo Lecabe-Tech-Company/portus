@@ -34,20 +34,20 @@
 	@api_sse path /api/rest-endpoints/import/jobs/*/stream
 	handle @api_sse {
 		# SSE de progresso de importação: sem buffer.
-		reverse_proxy api:3001 {
+		reverse_proxy plugway-api:3001 {
 			flush_interval -1
 		}
 	}
 
 	@api path /api /api/*
 	handle @api {
-		reverse_proxy api:3001
+		reverse_proxy plugway-api:3001
 	}
 
 	# Authorization server OAuth do hub (apps/mcp).
 	@oauth path /.well-known/oauth-authorization-server* /.well-known/oauth-protected-resource* /authorize /token /revoke
 	handle @oauth {
-		reverse_proxy mcp:3002
+		reverse_proxy plugway-mcp:3002
 	}
 
 	# DCR (RFC 7591) é só POST; GET /register continua sendo a página de cadastro do web.
@@ -56,18 +56,18 @@
 		path /register
 	}
 	handle @dcr {
-		reverse_proxy mcp:3002
+		reverse_proxy plugway-mcp:3002
 	}
 
 	@mcp path /mcp /mcp/*
 	handle @mcp {
 		# Streamable HTTP/SSE: sem buffer.
-		reverse_proxy mcp:3002 {
+		reverse_proxy plugway-mcp:3002 {
 			flush_interval -1
 		}
 	}
 
 	handle {
-		reverse_proxy web:3000
+		reverse_proxy plugway-web:3000
 	}
 }
