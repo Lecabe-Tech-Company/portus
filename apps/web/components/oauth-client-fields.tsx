@@ -47,7 +47,7 @@ export function OAuthClientFields({
   const cb = useCallbackUrl(callbackUrl);
   const secretRequired = Boolean(required && guide?.requiresSecret);
   return (
-    <div className="grid gap-4">
+    <div className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-4">
       {required ? (
         <div className="rounded-[var(--radius-control)] border border-[var(--warning-border)] bg-[var(--warning-soft)] p-3.5 text-[12.5px] leading-5 text-[var(--text)]">
           <p className="flex items-start gap-2 font-semibold text-[var(--title)]">
