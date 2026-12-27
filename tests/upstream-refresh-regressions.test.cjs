@@ -215,8 +215,13 @@ test('PORT-10: stderr do Pexels fica em uma linha e a atualização manual funci
   }, { attempts: 1, lineCount: 1, diagnosis: true, recovery: ['ok', ['search_photos'], 'ok'] });
 });
 
-for (const first of ['proactive', 'tools']) {
-  test(`PORT-10: a falha ${first === 'proactive' ? 'HTTP 503' : 'ECONNRESET'} pausa os dois agendamentos sem revogar o token`, integration, async (t) => {
+for (const [failure, title, loggedError] of [
+  ['metadata', 'PORT-10: HTTP 503 nos metadados pausa os dois agendamentos sem revogar o token', /HTTP 503 trying to load OAuth metadata/],
+  ['reset', 'PORT-10: ECONNRESET pausa os dois agendamentos sem revogar o token', /code=UPSTREAM_UNREACHABLE/],
+  ['mcp-http', 'Revisão da correção: HTTP 503 no transporte permite retomar mesmo se o corpo mencionar registro OAuth', /code=UPSTREAM_UNAVAILABLE httpStatus=503/],
+]) {
+  test(title, integration, async (t) => {
+    const renewFirst = failure === 'metadata';
     const f = await installationFixture(t);
     const warnings = captureWarnings(t);
     let origin;
@@ -235,6 +240,9 @@ for (const first of ['proactive', 'tools']) {
       }
       if (req.url === '/mcp' && req.method === 'POST') {
         attempts++;
+        if (down && failure === 'mcp-http') {
+          return json(res, 503, { error: 'temporarily_unavailable', error_description: 'This server does not support dynamic client registration' });
+        }
         if (down) return req.socket.resetAndDestroy();
         const request = await body(req);
         if (request.method === 'initialize') return initialize(res, request);
@@ -251,8 +259,8 @@ for (const first of ['proactive', 'tools']) {
     t.mock.timers.enable({ apis: ['Date'], now: Date.now() });
     const proactive = () => core.refreshExpiringOAuthTokens(100, () => {});
     const tools = () => core.refreshToolCache(row.id, { scheduled: true });
-    const run = first === 'proactive' ? proactive : tools;
-    const other = first === 'proactive' ? tools : proactive;
+    const run = renewFirst ? proactive : tools;
+    const other = renewFirst ? tools : proactive;
     await run();
     const afterFirst = await f.detail(row.id);
     const initialAttempts = attempts;
@@ -266,9 +274,9 @@ for (const first of ['proactive', 'tools']) {
     await proactive();
     await tools();
     const statusAfter = (await f.detail(row.id)).status;
-    t.diagnostic(`Pipedream: estado=${afterFirst.status}, token mantido=${afterFirst.oauth.connected}, requisições durante a pausa=${attemptsDuringCooldown}; retomada=${statusAfter}, renovações=${tokenRefreshes}.`);
-    assert.match(warnings[0] ?? '', first === 'proactive' ? /HTTP 503 trying to load OAuth metadata/ : /code=UPSTREAM_UNREACHABLE/);
+    t.diagnostic(`${failure}: estado=${afterFirst.status}, diagnóstico=${afterFirst.lastError ?? 'nenhum'}, token mantido=${afterFirst.oauth.connected}, requisições durante a pausa=${attemptsDuringCooldown}; retomada=${statusAfter}, renovações=${tokenRefreshes}.`);
+    assert.match(warnings[0] ?? '', loggedError);
     assert.deepEqual({ status: afterFirst.status, connected: afterFirst.oauth.connected, attemptsDuringCooldown, statusAfter, tokenRefreshes },
-    { status: first === 'proactive' ? 'ok' : 'error', connected: true, attemptsDuringCooldown: 0, statusAfter: 'ok', tokenRefreshes: 1 });
+    { status: renewFirst ? 'ok' : 'error', connected: true, attemptsDuringCooldown: 0, statusAfter: 'ok', tokenRefreshes: 1 });
   });
 }

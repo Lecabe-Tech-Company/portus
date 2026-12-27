@@ -70,6 +70,7 @@ export function upstreamErrorCode(err: unknown): UpstreamErrorCode {
   const status = upstreamHttpStatus(err);
   if (status === 401 || status === 403) return 'UPSTREAM_UNAUTHORIZED';
   if (status === 404 || status === 405) return 'UPSTREAM_NOT_FOUND';
+  if (status !== undefined) return 'UPSTREAM_UNAVAILABLE';
   if (err instanceof Error && /does not support dynamic client registration/i.test(err.message)) return 'OAUTH_CLIENT_REQUIRED';
   if (err instanceof UnauthorizedError || err instanceof NeedsAuthError) return 'NEEDS_AUTH';
   if (err instanceof NetworkPolicyError) return err.code === 'UPSTREAM_TIMEOUT' ? 'UPSTREAM_TIMEOUT' : 'NETWORK_POLICY';
