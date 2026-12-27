@@ -106,7 +106,10 @@ export function buildStdioSpec(
     else if (f.target === 'arg') extraArgs.push(...(f.name ? [f.name, value] : [value]));
   }
   if (template.runtime === 'node') {
-    return { command: '/usr/local/bin/npx', args: ['-y', template.packageRef, ...template.args, ...extraArgs], env };
+    // O npx só consome suas opções antes do pacote; depois dele, as flags são do MCP.
+    const [first] = template.args;
+    const args = first === '-y' || first === '--yes' ? template.args.slice(1) : template.args;
+    return { command: '/usr/local/bin/npx', args: ['-y', template.packageRef, ...args, ...extraArgs], env };
   }
   const exe = template.command || template.packageRef.split(/[=@[]/)[0];
   return {
