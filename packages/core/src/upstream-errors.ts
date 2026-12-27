@@ -7,7 +7,7 @@ import { NetworkPolicyError } from './net';
 /**
  * Erros públicos de MCP remoto e OAuth upstream (RN-OC-003).
  * O agente, o painel (`lastError`) e o `CallLog` recebem só código estável + mensagem fixa.
- * O detalhe bruto vai para o log técnico, depois de `redactSecrets`.
+ * O log técnico traz detalhes filtrados, sem o corpo das respostas de erro HTTP do transporte.
  */
 export type UpstreamErrorCode =
   | 'NEEDS_AUTH'
@@ -126,6 +126,10 @@ export function redactSecrets(text: string, extra: (string | null | undefined)[]
 
 /** Linha de log técnico sem segredos, correlacionável por trace. */
 export function logUpstreamError(context: string, err: unknown, extra: (string | null | undefined)[] = [], traceId?: string) {
-  const raw = err instanceof Error ? `${err.name}: ${err.message}` : String(err);
-  console.warn(`[upstream] ${context}${traceId ? ` trace=${traceId}` : ''} code=${upstreamErrorCode(err)} ${redactSecrets(raw, extra)}`);
+  const httpStatus = upstreamHttpStatus(err);
+  // O SDK inclui o corpo da resposta HTTP no próprio err.message.
+  const detail = httpStatus === undefined
+    ? redactSecrets(err instanceof Error ? `${err.name}: ${err.message}` : String(err), extra).replace(/[\r\n\u2028\u2029]+[ \t]*/g, ' ')
+    : `httpStatus=${httpStatus}`;
+  console.warn(`[upstream] ${context}${traceId ? ` trace=${traceId}` : ''} code=${upstreamErrorCode(err)} ${detail}`);
 }

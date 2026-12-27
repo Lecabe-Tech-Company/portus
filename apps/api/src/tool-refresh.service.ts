@@ -49,7 +49,7 @@ export class ToolRefreshService implements OnModuleDestroy {
     while (true) {
       const rows = await prisma.installation.findMany({
         where: {
-          ...scheduledToolRefreshWhere,
+          ...scheduledToolRefreshWhere(startedAt),
           createdAt: { lte: startedAt },
           ...(afterId ? { id: { gt: afterId } } : {}),
         },
