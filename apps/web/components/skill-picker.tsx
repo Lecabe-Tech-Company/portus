@@ -33,6 +33,7 @@ export function SkillPicker({ items, selected, onChange, legend = 'Skills libera
 }) {
   const pickItems = useMemo<PickItem[]>(() => {
     const multiPackage = new Set(items.map((s) => s.packageId ?? s.packageName)).size > 1;
+    const paths = new Map(items.map((s) => [`${s.packageId ?? ''}/${s.key ?? s.slug}`, s.sourcePath]));
     const byPackage = new Map<string, SkillOption[]>();
     for (const s of items) {
       const p = s.packageName ?? 'Skills';
@@ -43,7 +44,13 @@ export function SkillPicker({ items, selected, onChange, legend = 'Skills libera
         group.map((s) => ({
           id: s.id,
           label: s.plugin?.length ? `${s.name} (plugin)` : s.name,
-          description: [s.description, s.dependencies.length ? `Também requer: ${s.dependencies.join(', ')}` : '', s.sourcePath ?? ''].filter(Boolean).join('\n'),
+          description: [
+            s.description,
+            s.dependencies.length
+              ? `Também requer: ${s.dependencies.map((key) => (key.includes('@') ? paths.get(`${s.packageId ?? ''}/${key}`) ?? key : key)).join(', ')}`
+              : '',
+            s.sourcePath ?? '',
+          ].filter(Boolean).join('\n'),
           group: category,
           ...(multiPackage ? { section: pkg } : {}),
         })),
