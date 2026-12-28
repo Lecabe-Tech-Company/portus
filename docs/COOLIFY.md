@@ -9,13 +9,13 @@ Siga na ordem. Cada etapa diz **onde clicar**, **o que preencher** e **como conf
 > |---|---|---|
 > | `plugway-postgres` | PostgreSQL 17 | banco de dados |
 > | `plugway-redis` | Redis 7 | rate limit e cache |
-> | `plugway` | Docker Compose (repo `Lecabe-Tech-Company/plugway`) | gateway, web, api, mcp, runner |
+> | `plugway` | Docker Compose (repo `Lecabe-Tech-Company/plugway`) | gateway, plugway-web, plugway-api, plugway-mcp, plugway-runner |
 >
 > ```
 > Internet ─▶ Traefik do Coolify (TLS) ─▶ gateway :80 (Caddy)
->                                           ├─ /api/*        ─▶ api :3001 ─▶ Postgres, Redis
->                                           ├─ /mcp, OAuth   ─▶ mcp :3002 ─▶ runner :3003
->                                           └─ resto         ─▶ web :3000
+>                                           ├─ /api/*        ─▶ plugway-api :3001 ─▶ Postgres, Redis
+>                                           ├─ /mcp, OAuth   ─▶ plugway-mcp :3002 ─▶ plugway-runner :3003
+>                                           └─ resto         ─▶ plugway-web :3000
 > ```
 
 ---
@@ -180,7 +180,7 @@ O repo `Lecabe-Tech-Company/plugway` é privado. O Coolify precisa de uma **GitH
 4. **Build Pack**: **Docker Compose**.
 5. **Base Directory**: `/`.
 6. **Docker Compose Location**: `/docker-compose.yml`.
-7. **Continue**. O Coolify lê o compose e lista os serviços: `gateway`, `web`, `api`, `mcp`, `runner`.
+7. **Continue**. O Coolify lê o compose e lista os serviços: `gateway`, `plugway-web`, `plugway-api`, `plugway-mcp`, `plugway-runner`.
 8. **Name** do resource: `plugway`.
 
 ### 4.3 Rede (obrigatório)
@@ -198,10 +198,10 @@ Na aba **General**, cada serviço tem um campo **Domains**:
 | Serviço | Domains |
 |---|---|
 | `gateway` | `https://plugway.lecabe.com.br` |
-| `web` | *(vazio)* |
-| `api` | *(vazio)* |
-| `mcp` | *(vazio)* |
-| `runner` | *(vazio — nunca exponha o runner)* |
+| `plugway-web` | *(vazio)* |
+| `plugway-api` | *(vazio)* |
+| `plugway-mcp` | *(vazio)* |
+| `plugway-runner` | *(vazio — nunca exponha o runner)* |
 
 - O Caddy do `gateway` escuta na porta 80; o Coolify já encaminha para ela. Se o Coolify reclamar da porta, use `https://plugway.lecabe.com.br:80` (o `:80` é a porta **do container**, não a pública).
 - **Save**.
@@ -255,8 +255,8 @@ Sem a Resend o sistema funciona, mas os links de confirmação de email e de res
 2. Acompanhe em **Deployments** → o deploy em andamento → **Show logs**.
 3. O primeiro build demora **8–15 minutos** (compila o nsjail, instala dependências, builda Next e Nest). Os seguintes usam cache e são mais rápidos.
 4. Ao final, todos os serviços devem aparecer **Running**. Em 1–2 minutos devem virar **healthy**:
-   - `gateway`, `web`, `api`, `mcp`: healthy.
-   - `runner`: healthy **só** se o sandbox funciona (Etapa 0.2 e 0.3 corretas).
+   - `gateway`, `plugway-web`, `plugway-api`, `plugway-mcp`: healthy.
+   - `plugway-runner`: healthy **só** se o sandbox funciona (Etapa 0.2 e 0.3 corretas).
 
 A api roda as **migrações do banco sozinha** ao iniciar (`prisma migrate deploy`). Não precisa rodar nada manualmente.
 
@@ -281,7 +281,7 @@ Abra no navegador (ou `curl`):
 
 ### 8.1 Teste do sandbox (obrigatório antes de liberar para usuários)
 
-1. Resource `plugway` → aba **Terminal** → escolha o container **runner** → **Connect**.
+1. Resource `plugway` → aba **Terminal** → escolha o container **plugway-runner** → **Connect**.
 2. Rode:
 
    ```sh
@@ -392,7 +392,7 @@ Alguns MCPs remotos (ex. GitHub, Notion, Linear) exigem login OAuth do usuário 
 
 ### Último recurso para o runner
 
-Se o `selftest` continuar falhando por permissão mesmo com as Etapas 0.2 e 0.3 corretas, edite `docker-compose.yml` no serviço `runner` e adicione `privileged: true`. Isso reduz o isolamento do container do runner (os MCPs continuam presos no nsjail), então registre a decisão no SPEC §14.
+Se o `selftest` continuar falhando por permissão mesmo com as Etapas 0.2 e 0.3 corretas, edite `docker-compose.yml` no serviço `plugway-runner` e adicione `privileged: true`. Isso reduz o isolamento do container do runner (os MCPs continuam presos no nsjail), então registre a decisão no SPEC §14.
 
 ---
 

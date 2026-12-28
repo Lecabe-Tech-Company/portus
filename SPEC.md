@@ -153,12 +153,12 @@ AccessGrant 1──* CallLog
 - **CU-01 Registrar conta.** Email + senha → email de confirmação via Resend → link de uso único (24h). Login só após confirmar.
 - **CU-02 Login.** Email + senha → se MFA ativo, código TOTP ou recovery code. Sessão em cookie httpOnly.
 - **CU-03 Ativar MFA.** QR TOTP → confirmar código → exibir 10 recovery codes uma vez.
-- **CU-04 Instalar do catálogo.** Escolher template aprovado → preencher o formulário gerado do `configSchema` → definir slug → hub conecta, roda `tools/list`, grava cache → `status=ok`. Se `upstreamAuth=oauth`, abre o fluxo OAuth upstream antes.
+- **CU-04 Instalar do catálogo.** Escolher template aprovado → preencher o formulário gerado do `configSchema` → definir slug → hub conecta, roda `tools/list`, grava cache → `status=ok`. Se `upstreamAuth=oauth`, a instalação começa em `needs_auth` e aguarda autorização antes da primeira atualização.
 - **CU-05 Instalar MCP remoto livre.** Informar URL (HTTP/SSE) + headers opcionais ou OAuth → mesmo fluxo de conexão e cache. Não passa por moderação.
-- **CU-06 Submeter template stdio.** Informar runtime, comando, `packageRef` com versão exata, `configSchema`, visibilidade → `status=pending`. Ao submeter uma instalação existente, o sistema pergunta se o usuário permite compartilhar no catálogo público.
+- **CU-06 Submeter template stdio.** Informar runtime, comando, `packageRef` com versão exata, `configSchema`, visibilidade → `status=pending`. Para Node, o Plugway acrescenta `npx -y <pacote>`; um `-y` ou `--yes` inicial nos argumentos fixos é redundante e não vai para o MCP. Ao submeter uma instalação existente, o sistema pergunta se o usuário permite compartilhar no catálogo público.
 - **CU-07 Moderar template (admin).** Ver comando, pacote, versão, autor → aprovar ou rejeitar com nota. Aprovado `private` fica visível só para o autor.
 - **CU-08 Nova versão de template.** Nova submissão com `supersedesId` → após aprovação, instalações do template antigo mostram "nova versão disponível"; o usuário migra manualmente.
-- **CU-09 Atualizar cache de tools.** Botão "Atualizar", notificação `tools/list_changed` ou job a cada 24h.
+- **CU-09 Atualizar cache de tools.** Botão "Atualizar ferramentas", notificação `tools/list_changed` ou varredura a cada 5 min. Falha ao iniciar stdio, recusa HTTP 401/403, falha de conexão, timeout ou HTTP 5xx adiam novas tentativas agendadas por 15 min; o botão continua disponível. HTTP 401/403 não atualiza o cache e encerra a conexão rejeitada. OAuth sem registro automático e sem app configurado fica em `needs_auth`, fora da varredura.
 - **CU-10 Criar token.** Nome, validade opcional, instalações liberadas → token `plw_...` exibido uma vez.
 - **CU-11 Conectar agente via OAuth.** Cliente MCP faz DCR + PKCE no hub → usuário loga (com MFA) → tela de consentimento lista instalações para marcar → cria `AccessGrant type=oauth`.
 - **CU-12 Gerenciar credenciais.** Lista única de tokens e grants OAuth: editar escopo, revogar, ver último uso.
@@ -297,11 +297,11 @@ Três resources:
                  │ gateway     │ Caddy :80  (único serviço com domínio)
                  └─┬────┬────┬─┘
           /        │    │/api│ /mcp, /.well-known/*
-           ┌───────▼┐ ┌─▼──────┐ ┌▼───────┐
-           │ web    │ │ api    │ │ mcp    │──HTTP interno──▶ runner
-           │ :3000  │ │ :3001  │ │ :3002  │                  (nsjail)
-           └────────┘ └───┬────┘ └───┬────┘
-                          └─ Postgres, Redis ─┘
+           ┌───────▼───┐ ┌▼───────────┐ ┌▼───────────┐
+           │plugway-web│ │plugway-api │ │plugway-mcp │──HTTP interno──▶ plugway-runner
+           │ :3000     │ │ :3001      │ │ :3002      │                  (nsjail)
+           └───────────┘ └────┬───────┘ └────┬───────┘
+                              └─ Postgres, Redis ─┘
 ```
 
 - Monorepo npm workspaces: `apps/web`, `apps/api`, `apps/mcp`, `apps/runner`, `packages/shared` (tipos, schemas zod).
@@ -482,7 +482,7 @@ Proposta em [OC-CONECTORES-OAUTH](docs/OC-CONECTORES-OAUTH.md), com análise pr�
 
 - **RN-OC-001:** client estático (do template ou do usuário) só envia secret, code e verifier ao token endpoint fixado e só envia o usuário ao authorization endpoint fixado. O pin do template fica em `Template.oauthIssuer`, `oauthAuthorizationEndpoint` e `oauthTokenEndpoint`, e é gravado quando o admin salva o app (com descoberta obrigatória). Templates legados são fixados na inicialização da API. O pin do app do usuário fica no config cifrado da instalação e é gravado no início do fluxo; instalações legadas aprendem o pin no primeiro refresh. Trocar o client apaga o pin. Divergência: nada é enviado, status `needs_auth`, código `OAUTH_ISSUER_MISMATCH`.
 - **RN-OC-002:** transportes Streamable HTTP e SSE, descoberta OAuth, probe e `auth()` usam `upstreamFetch`: IP fixado por requisição (`pinnedHttpRequest`), redirect só na mesma origem (no máximo 5), prazo para os headers da resposta (75 s no transporte do MCP, acompanhando o limite de 60 s da chamada; 6 a 10 s na descoberta OAuth) e headers configurados na instalação enviados só à origem do MCP. Fecha a lacuna registrada em E1-01 "Limites" para o MCP remoto e o OAuth. O runner stdio continua fora deste controle.
-- **RN-OC-003:** agente, `lastError` e `CallLog` recebem código estável (`NEEDS_AUTH`, `OAUTH_ISSUER_MISMATCH`, `OAUTH_ERROR`, `OAUTH_CLIENT_REQUIRED`, `UPSTREAM_UNAUTHORIZED`, `UPSTREAM_NOT_FOUND`, `NETWORK_POLICY`, `UPSTREAM_TIMEOUT`, `UPSTREAM_UNREACHABLE`, `UPSTREAM_UNAVAILABLE`) e mensagem fixa, no formato `CÓDIGO: mensagem`. Erros OAuth expõem só o código RFC 6749 (ex.: `invalid_grant`), e erros de transporte só o status HTTP. O painel escolhe o aviso de diagnóstico pelo código. O detalhe bruto vai ao log técnico depois de `redactSecrets`, com `trace_id` quando houver.
+- **RN-OC-003:** agente, `lastError` e `CallLog` recebem código estável (`NEEDS_AUTH`, `OAUTH_ISSUER_MISMATCH`, `OAUTH_ERROR`, `OAUTH_CLIENT_REQUIRED`, `UPSTREAM_UNAUTHORIZED`, `UPSTREAM_NOT_FOUND`, `NETWORK_POLICY`, `UPSTREAM_TIMEOUT`, `UPSTREAM_UNREACHABLE`, `UPSTREAM_UNAVAILABLE`) e mensagem fixa, no formato `CÓDIGO: mensagem`. Erros OAuth expõem só o código RFC 6749 (ex.: `invalid_grant`), e erros de transporte só o status HTTP. Se o transporte fornece status HTTP, o corpo não pode determinar a classificação OAuth. O painel escolhe o aviso de diagnóstico pelo código. O log técnico usa uma linha por falha, com `trace_id` quando houver. Erros HTTP de transporte registram o status sem o corpo da resposta; outros detalhes passam por `redactSecrets`.
 - **Aceite:** `tests/oc01-upstream-security.test.cjs` (17 testes, incluindo MCP real em Streamable HTTP e SSE pelo transporte fixado).
 
 **OC-02 (guias e vídeo por conector):**
@@ -511,7 +511,7 @@ Proposta em [OC-CONECTORES-OAUTH](docs/OC-CONECTORES-OAUTH.md), com análise pr�
 - **RN-OC-030:** confirmado no SDK 1.32: num `invalid_grant` ele chama `invalidateCredentials('tokens')` e tenta de novo, o que apagava o token novo salvo por outro processo. Agora, antes de cada refresh (gancho `addClientAuthentication`), o provider obtém a trava `UpstreamOAuthToken.refreshLockUntil` (30 s, espera de até 10 s, compartilhada por `api` e `mcp` via banco; desvio do Redis previsto na proposta, porque o core não tem cliente Redis) e relê o token: se outro processo já renovou, usa o refresh token novo. `saveTokens` libera a trava. `invalidateCredentials('tokens')` só apaga se o token ainda for o que falhou (compare-and-swap).
 - **RN-OC-031:** já coberto pelo SDK: após `invalid_grant`/`invalid_client`, ele tenta de novo, cai no fluxo de autorização e devolve `UnauthorizedError`, que vira `needs_auth`. No refresh proativo, a revogação vira `needs_auth` explicitamente.
 - **RN-OC-032:** job da API (a cada 10 min) envia um e-mail ao dono quando a instalação cai para `needs_auth` com código `NEEDS_AUTH`, `OAUTH_ERROR` ou `OAUTH_ISSUER_MISMATCH` (ações do usuário não têm código e não avisam). No máximo um e-mail por instalação a cada 24 h. O nome do conector é escapado.
-- **RN-OC-033:** job da API (a cada 5 min) renova tokens que expiram nos próximos 10 min, usando só o refresh do SDK (não o `auth()` completo, que numa falha transitória iniciaria um novo login). Falha transitória mantém o status e libera a trava; um `invalid_grant` que veio só da corrida não derruba a instalação.
+- **RN-OC-033:** job da API (a cada 5 min) renova tokens que expiram nos próximos 10 min, usando só o refresh do SDK (não o `auth()` completo, que numa falha transitória iniciaria um novo login). Falha transitória mantém o status e os tokens e libera a trava; falhas de conexão, timeout ou HTTP 5xx na descoberta OAuth entram na mesma pausa de 15 min da varredura de tools (CU-09). Um `invalid_grant` que veio só da corrida não derruba a instalação.
 - **RN-OC-034:** trigger no Postgres grava cada mudança de status de `Installation` em `InstallationStatusEvent` (de, para e código do `lastError` sanitizado, sem texto), com retenção de 30 dias junto com os logs.
 - **Aceite:** `tests/oc04-oauth-refresh.test.cjs`, incluindo dois refreshes simultâneos contra um provedor que rotaciona o refresh token (o teste falha sem a trava).
 

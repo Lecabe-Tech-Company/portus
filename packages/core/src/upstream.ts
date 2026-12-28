@@ -10,7 +10,7 @@ import { env } from './env';
 import { assertPublicUrl } from './net';
 import { buildHeaders, buildStdioSpec, type InstallationConfig, type StdioSpec } from './templates';
 import { discoverOAuthPin, InstallationOAuthProvider, type OAuthPin } from './upstream-oauth';
-import { NeedsAuthError, OAuthPinError, logUpstreamError, publicUpstreamErrorText } from './upstream-errors';
+import { NeedsAuthError, OAuthPinError, logUpstreamError, publicUpstreamErrorText, upstreamErrorCode, upstreamHttpStatus, type UpstreamErrorCode } from './upstream-errors';
 import { upstreamFetch } from './upstream-fetch';
 import { officialConnector, officialCredentials, officialUsesAutomaticOAuth, sanitizeAuthorizationParams } from './official-connectors';
 
@@ -203,9 +203,9 @@ class RemotePool {
     return client;
   }
 
-  async drop(id: string) {
+  async drop(id: string, expected?: LoadedInstallation) {
     const e = this.entries.get(id);
-    if (!e) return;
+    if (!e || (expected && e.key !== this.keyOf(expected))) return;
     this.entries.delete(id);
     clearTimeout(e.timer);
     await e.client.close().catch(() => undefined);
@@ -324,10 +324,21 @@ export async function expandGateway(inst: LoadedInstallation, tools: CachedTool[
   }
 }
 
-export const scheduledToolRefreshWhere: Prisma.InstallationWhereInput = {
-  status: { in: ['ok', 'error', 'pending'] },
-  user: { suspendedAt: null },
-};
+const REFRESH_COOLDOWN_MS = 15 * 60_000;
+
+function retryWindow(now: Date): Prisma.InstallationWhereInput {
+  return { OR: [{ scheduledRefreshAfter: null }, { scheduledRefreshAfter: { lte: now } }] };
+}
+
+export function scheduledToolRefreshWhere(now = new Date()): Prisma.InstallationWhereInput {
+  return { status: { in: ['ok', 'error', 'pending'] }, user: { suspendedAt: null }, ...retryWindow(now) };
+}
+
+function isTemporaryOutage(err: unknown, code: UpstreamErrorCode): boolean {
+  return code === 'UPSTREAM_UNREACHABLE' || code === 'UPSTREAM_TIMEOUT' || (upstreamHttpStatus(err) ?? 0) >= 500
+    // A descoberta OAuth do SDK lança Error sem campo de status, ao contrário do transporte MCP.
+    || (err instanceof Error && /^HTTP 5\d\d trying to load OAuth metadata from /.test(err.message));
+}
 
 /** Atualiza o cache de tools e o status da instalação (CU-09). */
 export function refreshToolCache(installationId: string): Promise<Installation>;
@@ -335,7 +346,7 @@ export function refreshToolCache(installationId: string, options: { scheduled: t
 export async function refreshToolCache(installationId: string, options?: { scheduled: true }) {
   const inst = options?.scheduled
     ? await prisma.installation.findFirst({
-      where: { id: installationId, ...scheduledToolRefreshWhere },
+      where: { id: installationId, ...scheduledToolRefreshWhere() },
       include: { template: true },
     })
     : await loadInstallation(installationId);
@@ -347,6 +358,7 @@ export async function refreshToolCache(installationId: string, options?: { sched
     data = {
       status: 'ok',
       lastError: null,
+      scheduledRefreshAfter: null,
       toolCache: {
         upsert: {
           create: { tools: tools as object[] },
@@ -355,20 +367,27 @@ export async function refreshToolCache(installationId: string, options?: { sched
       },
     };
   } catch (err) {
-    const needsAuth = err instanceof NeedsAuthError || err instanceof UnauthorizedError || err instanceof OAuthPinError;
+    const code = upstreamErrorCode(err);
+    const denied = code === 'UPSTREAM_UNAUTHORIZED';
+    const needsAuth = code === 'NEEDS_AUTH' || code === 'OAUTH_ISSUER_MISMATCH'
+      || (inst.upstreamAuth === 'oauth' && code === 'OAUTH_CLIENT_REQUIRED');
+    const failedToStart = inst.transport === 'stdio' && err instanceof Error && err.message.startsWith('falha ao iniciar o MCP:');
+    const coolDown = !needsAuth && (denied || failedToStart || isTemporaryOutage(err, code));
     // RN-OC-003: lastError só com código e mensagem fixa; detalhe redigido no log técnico.
     const cfg = installationConfig(inst);
     logUpstreamError(`refresh ${installationId}`, err, [...Object.values(cfg.values ?? {}), ...(cfg.headers ?? []).map((h) => h.value)]);
+    if (denied || needsAuth) await remotePool.drop(installationId, inst);
     data = {
       status: needsAuth ? 'needs_auth' : 'error',
       lastError: publicUpstreamErrorText(err),
+      ...(coolDown ? { scheduledRefreshAfter: new Date(Date.now() + REFRESH_COOLDOWN_MS) } : {}),
     };
   }
 
   const where: Prisma.InstallationWhereUniqueInput = { id: installationId };
   if (options?.scheduled) {
-    // Descarte resultados se o conector mudou durante a chamada ao upstream.
-    Object.assign(where, scheduledToolRefreshWhere, { updatedAt: inst.updatedAt });
+    // Uma atualização em voo não sobrescreve mudanças no conector ou uma pausa do outro job.
+    Object.assign(where, scheduledToolRefreshWhere(), { updatedAt: inst.updatedAt, scheduledRefreshAfter: inst.scheduledRefreshAfter });
     // O pool usa updatedAt para reutilizar a conexão em varreduras sucessivas.
     if (data.status === inst.status && data.lastError === inst.lastError) data.updatedAt = inst.updatedAt;
   }
@@ -388,11 +407,12 @@ remotePool.onToolsChanged = (id) => void refreshToolCache(id);
  * sobrescrever o verifier de um login em andamento. Revogação real (invalid_grant/client) vira needs_auth.
  */
 export async function refreshExpiringOAuthTokens(limit = 100, log: (msg: string) => void = console.warn) {
+  const eligible: Prisma.InstallationWhereInput = { upstreamAuth: 'oauth', status: { in: ['ok', 'error'] }, user: { suspendedAt: null } };
   const rows = await prisma.upstreamOAuthToken.findMany({
     where: {
       tokens: { not: null },
       expiresAt: { lt: new Date(Date.now() + 10 * 60_000) },
-      installation: { upstreamAuth: 'oauth', status: { in: ['ok', 'error'] }, user: { suspendedAt: null } },
+      installation: { ...eligible, ...retryWindow(new Date()) },
     },
     select: { installationId: true },
     orderBy: { expiresAt: 'asc' },
@@ -400,7 +420,11 @@ export async function refreshExpiringOAuthTokens(limit = 100, log: (msg: string)
   });
   let refreshed = 0;
   for (const { installationId } of rows) {
-    const inst = await loadInstallation(installationId);
+    const inst = await prisma.installation.findFirst({
+      where: { id: installationId, ...eligible, ...retryWindow(new Date()) },
+      include: { template: true },
+    });
+    if (!inst) continue;
     let provider: InstallationOAuthProvider | undefined;
     try {
       provider = oauthProviderFor(inst);
@@ -428,8 +452,14 @@ export async function refreshExpiringOAuthTokens(limit = 100, log: (msg: string)
         await prisma.installation.update({ where: { id: installationId }, data: { status: 'needs_auth', lastError: publicUpstreamErrorText(err) } });
         await remotePool.drop(installationId);
       } else {
-        // Transitório: libera a trava e tenta de novo na próxima rodada.
         await prisma.upstreamOAuthToken.updateMany({ where: { installationId }, data: { refreshLockUntil: null } });
+        if (!revoked && isTemporaryOutage(err, upstreamErrorCode(err))) {
+          await prisma.installation.updateMany({
+            where: { id: installationId, updatedAt: inst.updatedAt, scheduledRefreshAfter: inst.scheduledRefreshAfter },
+            // A pausa não muda a configuração nem exige abrir outra conexão no pool.
+            data: { scheduledRefreshAfter: new Date(Date.now() + REFRESH_COOLDOWN_MS), updatedAt: inst.updatedAt },
+          });
+        }
       }
     }
   }

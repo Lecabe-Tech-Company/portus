@@ -201,6 +201,8 @@ model Installation {
   config       String
   status       InstallationStatus @default(pending)
   lastError    String?
+  /// Pausa compartilhada pela descoberta de tools e pela renovação OAuth agendadas.
+  scheduledRefreshAfter DateTime?
   /// uid exclusivo no sandbox do runner (20000–29999). Só stdio.
   sandboxUid   Int?               @unique
   createdAt    DateTime           @default(now())

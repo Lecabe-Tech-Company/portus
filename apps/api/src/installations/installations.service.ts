@@ -306,11 +306,11 @@ export class InstallationsService {
         } satisfies InstallationConfig),
       };
     }
-    const inst = await prisma.installation.create({ data });
-    if (inst.transport === 'builtin') {
-      await refreshToolCache(inst.id);
-    } else {
-      this.refreshInBackground(inst.id);
+    const status = data.upstreamAuth === 'oauth' ? 'needs_auth' : 'pending';
+    const inst = await prisma.installation.create({ data: { ...data, status } });
+    if (status === 'pending') {
+      if (inst.transport === 'builtin') await refreshToolCache(inst.id);
+      else this.refreshInBackground(inst.id);
     }
     return { id: inst.id };
   }

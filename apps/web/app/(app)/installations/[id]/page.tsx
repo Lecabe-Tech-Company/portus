@@ -900,7 +900,7 @@ export default function InstallationDetailPage({ params }: { params: Promise<{ i
           {/* UX-01: autenticação e configuração lado a lado no desktop; cada coluna rola sozinha se precisar. */}
           <MobileSectionTabs {...configSections} labels={{ auth: inst.oauth ? 'Autenticação' : 'Conector', geral: 'Geral' }} />
           <div className="grid min-h-0 flex-1 gap-6 lg:grid-cols-2">
-            <div className={`relative min-h-0 space-y-6 lg:overflow-y-auto lg:pr-2 ${configSections.hiddenUnless('auth')}`}>
+            <div className={`relative min-h-0 min-w-0 space-y-6 lg:overflow-y-auto lg:pr-2 ${configSections.hiddenUnless('auth')}`}>
               {inst.oauth && (
                 <OAuthSection
                   inst={inst}
@@ -918,7 +918,7 @@ export default function InstallationDetailPage({ params }: { params: Promise<{ i
                 <Button className="ml-auto" variant="destructive-outline" onClick={remove}><Trash2 /> Desinstalar conector</Button>
               </div>
             </div>
-            <div className={`relative min-h-0 lg:overflow-y-auto lg:pr-2 ${configSections.hiddenUnless('geral')}`}>
+            <div className={`relative min-h-0 min-w-0 lg:overflow-y-auto lg:pr-2 ${configSections.hiddenUnless('geral')}`}>
               <ConfigSection key={inst.updatedAt} inst={inst} reload={reload} />
             </div>
           </div>
