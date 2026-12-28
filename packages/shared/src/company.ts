@@ -1,6 +1,21 @@
 /** Limite do nome da company; o banco guarda VARCHAR(80). */
 export const COMPANY_NAME_MAX = 80;
 
+export type CompanyNameCheck = { ok: true; name: string } | { ok: false; message: string };
+
+/**
+ * Valida o nome com a mesma contagem do banco (caracteres, não unidades UTF-16): API, core e tela
+ * usam esta função para que um nome aceito em um lugar nunca seja recusado em outro.
+ */
+export function checkCompanyName(raw: unknown): CompanyNameCheck {
+  const name = typeof raw === 'string' ? raw.trim() : '';
+  const length = Array.from(name).length;
+  if (length < 1) return { ok: false, message: 'Informe o nome da company' };
+  if (length > COMPANY_NAME_MAX) return { ok: false, message: `Use até ${COMPANY_NAME_MAX} caracteres` };
+  if (/[\u0000-\u001f\u007f]/.test(name)) return { ok: false, message: 'Use só caracteres que podem ser impressos' };
+  return { ok: true, name };
+}
+
 export const COMPANY_ROLES = ['owner', 'admin', 'member'] as const;
 export type CompanyRole = (typeof COMPANY_ROLES)[number];
 

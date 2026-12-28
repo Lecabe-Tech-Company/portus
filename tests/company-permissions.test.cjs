@@ -58,7 +58,8 @@ test('canManage: papel ou ação desconhecidos, entrada inválida e exceção ne
   const invalid = [
     undefined, null, {}, { role: 'owner' }, { action: 'invite_member' }, { role: 'root', action: 'invite_member' },
     { role: 'owner', action: 'delete_everything' }, { role: ['owner'], action: 'invite_member' },
-    { role: 'Owner', action: 'invite_member' }, hostile,
+    { role: 'Owner', action: 'invite_member' }, { role: 'owner', action: 'constructor' }, { role: 'owner', action: '__proto__' },
+    { role: 'toString', action: 'invite_member' }, hostile,
   ];
   for (const bad of invalid) assert.equal(canManage(bad), false);
 });

@@ -1,8 +1,10 @@
-"""Página Company: o dono edita o nome (API real), quem não é dono não vê o campo, no computador e em 390 px.
+"""Página Company: o dono edita o nome, quem não é dono não vê o campo, no computador e em 390 px.
 
-Uso: python tests/company.browser.py --origin http://127.0.0.1:3000 --api http://127.0.0.1:3001 --session <cookie da sessão> [--shots pasta]
-O navegador roda sem janela. O papel de membro não existe na API desta entrega, então a visão de quem não é dono
-usa uma resposta de GET /api/company montada aqui, com o formato de CompanyView e todas as ações em false.
+Uso sem sessão (o que o Baseline roda): python tests/company.browser.py --origin http://127.0.0.1:3000 --channel chrome
+  Toda a API é simulada aqui (GET e PATCH /api/company e /api/auth/me), no formato real das respostas.
+Uso com a API real: ... --api http://127.0.0.1:3001 --session <cookie da sessão> [--shots pasta]
+  O dono usa a API real. A visão de quem não é dono sempre é simulada: o papel de membro não existe na API desta entrega.
+O navegador roda sem janela.
 """
 import argparse
 from pathlib import Path
@@ -12,19 +14,63 @@ from playwright.sync_api import expect, sync_playwright
 parser = argparse.ArgumentParser()
 parser.add_argument("--origin", default="http://127.0.0.1:3000")
 parser.add_argument("--api", default="http://127.0.0.1:3001")
-parser.add_argument("--session", required=True)
+parser.add_argument("--session")
 parser.add_argument("--channel", default="msedge")
 parser.add_argument("--shots")
 args = parser.parse_args()
+real = bool(args.session)
 shots = Path(args.shots) if args.shots else None
 if shots:
     shots.mkdir(parents=True, exist_ok=True)
 host = urlsplit(args.origin).hostname
+INITIAL = "Company de Ana Souza"
+CAN_KEYS = ["invite_member", "remove_member", "manage_teams", "manage_grants", "manage_resources",
+            "promote_admin", "demote_admin", "remove_admin", "transfer_ownership", "rename_company"]
+LONG_NAME = "W" * 80
 member_view = {
-    "id": "fixture-company", "name": "Company da Bia", "role": "member", "createdAt": "2026-12-01T12:00:00.000Z",
-    "can": {k: False for k in ["invite_member", "remove_member", "manage_teams", "manage_grants", "manage_resources",
-                               "promote_admin", "demote_admin", "remove_admin", "transfer_ownership", "rename_company"]},
+    "id": "fixture-company", "name": LONG_NAME, "role": "member", "createdAt": "2026-12-01T12:00:00.000Z",
+    "can": {k: False for k in CAN_KEYS},
 }
+user = {"id": "fixture", "name": "Ana Souza", "email": "ana@example.test", "role": "user", "mfaEnabled": False}
+
+
+class FakeCompany:
+    """A API simulada do dono: guarda o nome e devolve as mesmas formas de resposta da API."""
+
+    def __init__(self):
+        self.name = INITIAL
+        self.held = None  # PATCH que o teste segura para mexer no campo enquanto o salvamento está em andamento
+        self.hold_next = False
+
+    def view(self):
+        return {"id": "fixture-company", "name": self.name, "role": "owner", "createdAt": "2026-12-01T12:00:00.000Z",
+                "can": {k: True for k in CAN_KEYS}}
+
+    def handle(self, route):
+        path = urlsplit(route.request.url).path
+        if path == "/api/auth/me":
+            return route.fulfill(json={"user": user})
+        if path != "/api/company":
+            return route.fulfill(status=503, json={"message": "Serviço temporariamente indisponível."})
+        if route.request.method == "GET":
+            return route.fulfill(json=self.view())
+        sent = route.request.post_data_json["name"]
+        if sent == "Falha geral":
+            return route.fulfill(status=503, json={"message": "Serviço temporariamente indisponível."})
+        if sent == "Nome recusado":
+            return route.fulfill(status=400, json={"message": "Dados inválidos", "fields": {"name": "Nome recusado pelo servidor"}})
+        if self.hold_next:
+            self.hold_next = False
+            self.held = (route, sent)
+            return None
+        self.name = sent
+        return route.fulfill(json=self.view())
+
+    def release(self):
+        route, sent = self.held
+        self.held = None
+        self.name = sent
+        route.fulfill(json=self.view())
 
 
 def proxy(route):
@@ -43,32 +89,63 @@ def no_overflow(page, label):
     assert page.evaluate("document.documentElement.scrollWidth <= window.innerWidth"), "rolagem horizontal em " + label
 
 
+def field_error_is_announced(page, message):
+    field = page.get_by_label("Nome da company")
+    expect(page.get_by_text(message)).to_have_count(1)  # só no campo, sem repetir em aviso
+    expect(field).to_be_focused()
+    expect(field).to_have_attribute("aria-invalid", "true")
+    described = field.get_attribute("aria-describedby").split()
+    assert any(page.locator("#" + i).inner_text() == message for i in described), "o erro não está ligado ao campo"
+
+
 with sync_playwright() as runtime:
     browser = runtime.chromium.launch(channel=args.channel)
     for label, size in [("desktop", {"width": 1366, "height": 768}), ("mobile", {"width": 390, "height": 844})]:
         context = browser.new_context(viewport=size, reduced_motion="reduce")
-        context.add_cookies([{"name": "plugway_session", "value": args.session, "domain": host, "path": "/"}])
+        if real:
+            context.add_cookies([{"name": "plugway_session", "value": args.session, "domain": host, "path": "/"}])
         page = context.new_page()
         errors = []
         page.on("pageerror", lambda err: errors.append(str(err)))
-        page.route("**/api/**", proxy)
+        fake = FakeCompany()
+        page.route("**/api/**", proxy if real else fake.handle)
 
         page.goto(args.origin + "/company", wait_until="networkidle")
         expect(page.get_by_role("heading", name="Company", exact=True)).to_be_visible()
         field = page.get_by_label("Nome da company")
-        expect(field).to_have_value("Company de Ana Souza")
+        expect(field).to_have_value(INITIAL)
         expect(page.get_by_text("Dono", exact=True)).to_be_visible()
         if label == "desktop":
             expect(page.get_by_role("navigation", name="Navegação principal").get_by_role("link", name="Company")).to_be_visible()
         no_overflow(page, label + " dono")
         shot(page, f"company-owner-{label}.png")
 
+        # o limite é conferido no envio, em caracteres, e não por maxLength
+        field.fill("😀" * 81)
+        page.get_by_role("button", name="Salvar nome").click()
+        field_error_is_announced(page, "Use até 80 caracteres")
+
         field.fill("")
         page.get_by_role("button", name="Salvar nome").click()
-        expect(page.get_by_text("Informe o nome da company")).to_be_visible()
+        field_error_is_announced(page, "Informe o nome da company")
         shot(page, f"company-error-{label}.png")
         page.reload(wait_until="networkidle")
-        expect(page.get_by_label("Nome da company")).to_have_value("Company de Ana Souza")
+        expect(page.get_by_label("Nome da company")).to_have_value(INITIAL)
+
+        if not real:
+            field = page.get_by_label("Nome da company")
+            field.fill("Nome recusado")
+            page.get_by_role("button", name="Salvar nome").click()
+            expect(page.get_by_label("Nome da company")).to_have_attribute("aria-invalid", "true")
+            # o aviso, se houvesse, aparece no mesmo instante do erro e some em menos de um segundo: olhar logo
+            assert "Dados inválidos" not in page.locator("body").inner_text(), "erro de campo virou aviso geral"
+            field_error_is_announced(page, "Nome recusado pelo servidor")
+            page.reload(wait_until="networkidle")
+            field.fill("Falha geral")
+            page.get_by_role("button", name="Salvar nome").click()
+            expect(page.get_by_text("Serviço temporariamente indisponível.")).to_be_visible()  # falha geral usa o aviso
+            expect(page.get_by_label("Nome da company")).not_to_have_attribute("aria-invalid", "true")
+            page.reload(wait_until="networkidle")
 
         field = page.get_by_label("Nome da company")
         field.fill("Lecabe Tech")
@@ -77,26 +154,55 @@ with sync_playwright() as runtime:
         page.reload(wait_until="networkidle")
         expect(page.get_by_label("Nome da company")).to_have_value("Lecabe Tech")
         shot(page, f"company-saved-{label}.png")
-        # volta ao nome inicial para o desktop e o mobile partirem do mesmo estado
-        page.get_by_label("Nome da company").fill("Company de Ana Souza")
-        page.get_by_role("button", name="Salvar nome").click()
-        expect(page.get_by_text("Nome da company salvo.")).to_be_visible()
 
+        if not real:
+            # o que a pessoa digita enquanto o salvamento está em andamento não é apagado pela resposta
+            field = page.get_by_label("Nome da company")
+            submit = page.locator("form button[type=submit]")  # enquanto salva o botão perde o nome acessível
+            field.fill("Primeiro nome")
+            fake.hold_next = True
+            submit.click()
+            expect(submit).to_be_disabled()
+            field.fill("Segundo nome digitado durante o salvamento")
+            fake.release()
+            expect(page.get_by_text("Nome da company salvo.")).to_be_visible()
+            expect(field).to_have_value("Segundo nome digitado durante o salvamento")
+            expect(submit).to_be_enabled()
+            submit.click()
+            expect(submit).to_be_disabled()
+            page.reload(wait_until="networkidle")
+            expect(page.get_by_label("Nome da company")).to_have_value("Segundo nome digitado durante o salvamento")
+
+        # volta ao nome inicial para o desktop e o mobile partirem do mesmo estado
+        page.get_by_label("Nome da company").fill(INITIAL)
+        page.get_by_role("button", name="Salvar nome").click()
+        expect(page.get_by_text("Nome da company salvo.").first).to_be_visible()
+
+        # Visão de quem não é dono: sempre simulada, em qualquer modo.
         page.unroute("**/api/**")
+
         def member(route):
             if urlsplit(route.request.url).path == "/api/company":
                 route.fulfill(json=member_view)
-            else:
+            elif real:
                 proxy(route)
+            else:
+                fake.handle(route)
+
         page.route("**/api/**", member)
         page.goto(args.origin + "/company", wait_until="networkidle")
-        expect(page.get_by_text("Company da Bia")).to_be_visible()
+        name = page.get_by_text(LONG_NAME)
+        expect(name).to_be_visible()
         expect(page.get_by_text("Só o dono altera o nome da company.")).to_be_visible()
         expect(page.get_by_label("Nome da company")).to_have_count(0)
         expect(page.get_by_role("button", name="Salvar nome")).to_have_count(0)
         no_overflow(page, label + " membro")
+        box = name.bounding_box()
+        panel = page.locator("dl").bounding_box()
+        assert box["x"] + box["width"] <= panel["x"] + panel["width"] + 1, "o nome da company ultrapassa o painel em " + label
+        assert name.evaluate("el => el.scrollWidth <= el.clientWidth + 1"), "o nome da company é cortado em " + label
         shot(page, f"company-member-{label}.png")
         assert not errors, errors
         context.close()
     browser.close()
-print("company.browser.py passou")
+print("company.browser.py passou (" + ("API real do dono; membro simulado" if real else "API simulada; membro simulado") + ")")

@@ -73,7 +73,7 @@ test('B17/T59 migration of populated legacy schema and repeat deploy', { timeout
     });
     assert.equal(legacy.headers, 'fixture-ciphertext-placeholder');
     assert.equal(legacy.responsePolicy, 'metadata_only');
-    const created = await db.storedValue.create({ data: { userId: user.id, name: 'AFTER_UPGRADE', kind: 'variable', value: 'fixture' } });
+    const created = await db.storedValue.create({ data: { userId: user.id, name: 'AFTER_UPGRADE', kind: 'variable', value: 'fixture' }, select: { id: true } });
     await db.restEndpointStoredValueRef.create({ data: { userId: user.id, endpointId: legacy.id, storedValueId: created.id } });
     copy(grantEndpointsMigration);
     deploy();
@@ -87,7 +87,7 @@ test('B17/T59 migration of populated legacy schema and repeat deploy', { timeout
     deploy();
     copy(grantAdminToolsMigration);
     deploy();
-    const previousGrant = await db.accessGrant.create({data: {userId: user.id, type: 'token', name: 'Legacy', tokenPrefix: 'test', tokenHash: randomUUID()}});
+    const previousGrant = await db.accessGrant.create({data: {userId: user.id, type: 'token', name: 'Legacy', tokenPrefix: 'test', tokenHash: randomUUID()}, select: {id: true, tokenHash: true}});
     copy('20261202000000_skills');
     deploy();
     const oldPackageId = randomUUID();
@@ -101,7 +101,7 @@ test('B17/T59 migration of populated legacy schema and repeat deploy', { timeout
     copy('20261216190000_skill_package_source');
     copy('20261216200000_plugin_import_jobs');
     deploy();
-    const oldPackage = await db.skillPackage.findUniqueOrThrow({where: {id: oldPackageId}});
+    const oldPackage = await db.skillPackage.findUniqueOrThrow({where: {id: oldPackageId}, select: {publicationVersion: true, source: true}});
     assert.equal(oldPackage.publicationVersion, 0);
     assert.equal(oldPackage.source, skillSource);
     assert.equal((await db.skillImportJob.findUniqueOrThrow({ where: { id: oldJob } })).plugin, false);
@@ -116,21 +116,21 @@ test('B17/T59 migration of populated legacy schema and repeat deploy', { timeout
     assert.equal(oldService.authConfig, 'fixture-auth');
     assert.equal(oldService.authToken, 'fixture-token');
     deploy();
-    const migratedGrant = await db.accessGrant.findUniqueOrThrow({where: {id: previousGrant.id}, include: {skills: true}});
+    const migratedGrant = await db.accessGrant.findUniqueOrThrow({where: {id: previousGrant.id}, select: {tokenHash: true, skills: true}});
     assert.deepEqual(migratedGrant.skills, []);
     assert.equal(migratedGrant.tokenHash, previousGrant.tokenHash);
-    const epAfter = await db.restEndpoint.findUniqueOrThrow({ where: { id: legacy.id } });
+    const epAfter = await db.restEndpoint.findUniqueOrThrow({ where: { id: legacy.id }, select: { serviceId: true, useServiceAuth: true, hooks: true } });
     assert.equal(epAfter.serviceId, null);
     assert.equal(epAfter.useServiceAuth, true);
     assert.deepEqual(epAfter.hooks, { pre: [], post: [] });
-    const svc = await db.restService.create({ data: { userId: user.id, slug: 'erp', name: 'ERP', sourceFormat: 'openapi3' } });
+    const svc = await db.restService.create({ data: { userId: user.id, slug: 'erp', name: 'ERP', sourceFormat: 'openapi3' }, select: { authType: true, authStatus: true, id: true } });
     assert.equal(svc.authType, 'none');
     assert.equal(svc.authStatus, 'idle');
-    await db.restEndpoint.update({ where: { id: legacy.id }, data: { serviceId: svc.id } });
-    assert.equal((await db.restEndpoint.findUniqueOrThrow({ where: { id: legacy.id } })).serviceId, svc.id);
+    await db.restEndpoint.update({ where: { id: legacy.id }, data: { serviceId: svc.id }, select: { id: true } });
+    assert.equal((await db.restEndpoint.findUniqueOrThrow({ where: { id: legacy.id }, select: { serviceId: true } })).serviceId, svc.id);
     // Deleting a service detaches endpoints (SetNull) without deleting them.
-    await db.restService.delete({ where: { id: svc.id } });
-    assert.equal((await db.restEndpoint.findUniqueOrThrow({ where: { id: legacy.id } })).serviceId, null);
+    await db.restService.delete({ where: { id: svc.id }, select: { id: true } });
+    assert.equal((await db.restEndpoint.findUniqueOrThrow({ where: { id: legacy.id }, select: { serviceId: true } })).serviceId, null);
     assert.equal(await db.storedValue.count(), 1);
     assert.equal(await db.restEndpointStoredValueRef.count(), 1);
     total = await db.accountTokenTotal.findUniqueOrThrow({ where: { userId: user.id } });

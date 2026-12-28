@@ -1,13 +1,21 @@
 import { COMPANY_ROLES, MANAGE_ACTIONS, type CompanyRole, type ManageAction, type ManageCapabilities } from '@plugway/shared';
 
-/** Promover, rebaixar, remover admin, transferir e renomear são só do dono; as demais ações aceitam dono ou admin. */
-const OWNER_ONLY: ReadonlySet<ManageAction> = new Set<ManageAction>([
-  'promote_admin',
-  'demote_admin',
-  'remove_admin',
-  'transfer_ownership',
-  'rename_company',
-]);
+/**
+ * Papéis que podem cada ação, escritos um a um: acrescentar uma ação a `MANAGE_ACTIONS` não compila
+ * até alguém decidir os papéis dela, então nenhuma ação nova nasce liberada para admin por omissão (RN-COMP-04).
+ */
+const ALLOWED_ROLES: Record<ManageAction, readonly CompanyRole[]> = {
+  invite_member: ['owner', 'admin'],
+  remove_member: ['owner', 'admin'],
+  manage_teams: ['owner', 'admin'],
+  manage_grants: ['owner', 'admin'],
+  manage_resources: ['owner', 'admin'],
+  promote_admin: ['owner'],
+  demote_admin: ['owner'],
+  remove_admin: ['owner'],
+  transfer_ownership: ['owner'],
+  rename_company: ['owner'],
+};
 
 /**
  * Ponto único da pergunta "este papel pode executar esta ação de gestão?" (RN-COMP-04).
@@ -17,15 +25,13 @@ export function canManage(request: unknown): boolean {
   try {
     const { role, action } = request as { role: unknown; action: unknown };
     if (!COMPANY_ROLES.includes(role as CompanyRole) || !MANAGE_ACTIONS.includes(action as ManageAction)) return false;
-    if (role === 'owner') return true;
-    if (role === 'admin') return !OWNER_ONLY.has(action as ManageAction);
+    return ALLOWED_ROLES[action as ManageAction].includes(role as CompanyRole);
   } catch {
     return false;
   }
-  return false;
 }
 
 /** O resultado de `canManage` para todas as ações, que a API entrega e a tela usa para decidir o que desenhar. */
-export function manageCapabilities(role: unknown): ManageCapabilities {
+export function manageCapabilities(role: CompanyRole): ManageCapabilities {
   return Object.fromEntries(MANAGE_ACTIONS.map((action) => [action, canManage({ role, action })])) as ManageCapabilities;
 }

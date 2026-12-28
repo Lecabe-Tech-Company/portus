@@ -278,7 +278,7 @@ function Danger() {
         <div className="flex flex-wrap items-center justify-between gap-3 px-5 py-4">
           <div>
             <p className="text-[13.5px] font-medium text-[var(--danger)]">Excluir conta</p>
-            <p className="text-[12.5px] text-[var(--muted)]">Apaga tudo na hora: MCPs, tokens, logs e segredos. Não dá para desfazer.</p>
+            <p className="text-[12.5px] text-[var(--muted)]">Apaga na hora MCPs, tokens, segredos e o histórico de chamadas. O registro de auditoria da company (quem mudou o quê) é mantido, sem o seu nome. Não dá para desfazer.</p>
           </div>
           <Button variant="destructive-outline" onClick={() => setOpen(true)}>Excluir conta</Button>
         </div>

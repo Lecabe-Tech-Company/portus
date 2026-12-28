@@ -2,6 +2,10 @@
 -- Nenhuma coluna existente muda; as colunas novas aceitam vazio para a versão anterior continuar gravando.
 BEGIN;
 
+-- Primeiro bloqueio da transação: nenhuma conta nasce entre o preenchimento e a criação dos gatilhos.
+-- Fica antes dos ALTER das tabelas de recurso para a ordem de bloqueio ser sempre User e depois recursos.
+LOCK TABLE "User" IN SHARE ROW EXCLUSIVE MODE;
+
 -- CreateEnum
 CREATE TYPE "AuditOutcome" AS ENUM ('allowed', 'denied');
 
@@ -127,32 +131,65 @@ $$;
 CREATE TRIGGER "User_company" AFTER INSERT ON "User"
 FOR EACH ROW EXECUTE FUNCTION plugway_company_for_user();
 
--- A versão anterior grava recursos sem companyId: o gatilho usa a company do dono.
+-- Todo recurso pertence à company do seu dono. A versão anterior grava sem companyId e o gatilho preenche;
+-- um companyId de outra conta, ou um dono sem company, é recusado, em INSERT e quando dono ou company mudam.
 CREATE FUNCTION plugway_resource_company() RETURNS trigger LANGUAGE plpgsql AS $$
+DECLARE
+  owner_company TEXT;
 BEGIN
+  SELECT c."id" INTO owner_company FROM "Company" c WHERE c."ownerId" = NEW."userId";
+  IF owner_company IS NULL THEN
+    RAISE EXCEPTION 'A conta % não tem company', NEW."userId" USING ERRCODE = '23514';
+  END IF;
   IF NEW."companyId" IS NULL THEN
-    SELECT c."id" INTO NEW."companyId" FROM "Company" c WHERE c."ownerId" = NEW."userId";
+    NEW."companyId" := owner_company;
+  ELSIF NEW."companyId" <> owner_company THEN
+    RAISE EXCEPTION 'O recurso pertence à conta %, cuja company é %, e não %', NEW."userId", owner_company, NEW."companyId" USING ERRCODE = '23514';
   END IF;
   RETURN NEW;
 END;
 $$;
 
-CREATE TRIGGER "Installation_company" BEFORE INSERT ON "Installation"
+-- Cada conta termina a transação com exatamente uma company (o índice único em ownerId garante o "no máximo uma").
+CREATE FUNCTION plugway_user_has_company() RETURNS trigger LANGUAGE plpgsql AS $$
+DECLARE
+  checked_user TEXT;
+BEGIN
+  IF TG_TABLE_NAME = 'User' THEN
+    checked_user := NEW."id";
+  ELSE
+    checked_user := OLD."ownerId";
+  END IF;
+  IF EXISTS (SELECT 1 FROM "User" u WHERE u."id" = checked_user)
+     AND NOT EXISTS (SELECT 1 FROM "Company" c WHERE c."ownerId" = checked_user) THEN
+    RAISE EXCEPTION 'A conta % ficaria sem company', checked_user USING ERRCODE = '23514';
+  END IF;
+  RETURN NULL;
+END;
+$$;
+
+CREATE CONSTRAINT TRIGGER "User_has_company" AFTER INSERT ON "User"
+DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION plugway_user_has_company();
+
+CREATE CONSTRAINT TRIGGER "Company_keeps_owner_company" AFTER DELETE OR UPDATE OF "ownerId" ON "Company"
+DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION plugway_user_has_company();
+
+CREATE TRIGGER "Installation_company" BEFORE INSERT OR UPDATE OF "userId", "companyId" ON "Installation"
 FOR EACH ROW EXECUTE FUNCTION plugway_resource_company();
 
-CREATE TRIGGER "RestService_company" BEFORE INSERT ON "RestService"
+CREATE TRIGGER "RestService_company" BEFORE INSERT OR UPDATE OF "userId", "companyId" ON "RestService"
 FOR EACH ROW EXECUTE FUNCTION plugway_resource_company();
 
-CREATE TRIGGER "RestEndpoint_company" BEFORE INSERT ON "RestEndpoint"
+CREATE TRIGGER "RestEndpoint_company" BEFORE INSERT OR UPDATE OF "userId", "companyId" ON "RestEndpoint"
 FOR EACH ROW EXECUTE FUNCTION plugway_resource_company();
 
-CREATE TRIGGER "SkillPackage_company" BEFORE INSERT ON "SkillPackage"
+CREATE TRIGGER "SkillPackage_company" BEFORE INSERT OR UPDATE OF "userId", "companyId" ON "SkillPackage"
 FOR EACH ROW EXECUTE FUNCTION plugway_resource_company();
 
-CREATE TRIGGER "StoredValue_company" BEFORE INSERT ON "StoredValue"
+CREATE TRIGGER "StoredValue_company" BEFORE INSERT OR UPDATE OF "userId", "companyId" ON "StoredValue"
 FOR EACH ROW EXECUTE FUNCTION plugway_resource_company();
 
-CREATE TRIGGER "AccessGrant_company" BEFORE INSERT ON "AccessGrant"
+CREATE TRIGGER "AccessGrant_company" BEFORE INSERT OR UPDATE OF "userId", "companyId" ON "AccessGrant"
 FOR EACH ROW EXECUTE FUNCTION plugway_resource_company();
 
 COMMIT;

@@ -1,13 +1,21 @@
-import { Body, Controller, ForbiddenException, Get, Header, HttpCode, HttpException, Patch, Post } from '@nestjs/common';
+import { Body, Controller, ForbiddenException, Get, Header, HttpException, InternalServerErrorException, Patch, Post } from '@nestjs/common';
 import { z } from 'zod';
-import { COMPANY_NAME_MAX, type CompanyView } from '@plugway/shared';
-import { CompanyExistsError, createCompany, manageCapabilities, renameCompany, resolveCompanyActor, type CompanyRecord, type User } from '@plugway/core';
+import { checkCompanyName, type CompanyView } from '@plugway/shared';
+import { manageCapabilities, recordAudit, renameCompany, resolveCompanyActor, type CompanyRecord, type User } from '@plugway/core';
 import { CurrentUser } from '../common/session';
 import { ZodPipe } from '../common/zod';
 
+/** A regra do nome é a de `checkCompanyName`, a mesma do core e da tela. */
 const body = z
   .object({
-    name: z.string().trim().min(1, 'Informe o nome da company').max(COMPANY_NAME_MAX, `Use até ${COMPANY_NAME_MAX} caracteres`),
+    name: z
+      .string({ required_error: 'Informe o nome da company', invalid_type_error: 'Informe o nome da company' })
+      .transform((value, ctx) => {
+        const checked = checkCompanyName(value);
+        if (checked.ok) return checked.name;
+        ctx.addIssue({ code: z.ZodIssueCode.custom, message: checked.message });
+        return z.NEVER;
+      }),
   })
   .strict();
 type Body = z.infer<typeof body>;
@@ -41,17 +49,16 @@ export class CompanyController {
     return view(result.company, found.actor.role);
   }
 
-  /** Toda conta já tem a sua company; uma segunda é recusada pelo índice único do banco. */
+  /**
+   * Toda conta nasce com a sua company (gatilho no banco) e só tem uma: criar outra é sempre recusado,
+   * sem tentar gravar nada, e a recusa fica na auditoria da company que a conta já tem.
+   */
   @Post()
-  @HttpCode(201)
   @Header('Cache-Control', 'no-store')
-  async create(@CurrentUser() user: User, @Body(new ZodPipe(body)) input: Body): Promise<CompanyView> {
-    try {
-      const company = await createCompany(user.id, input.name);
-      return view(company, 'owner');
-    } catch (error) {
-      if (error instanceof CompanyExistsError) throw new HttpException({ message: error.message, code: 'COMPANY_EXISTS' }, 409);
-      throw error;
-    }
+  async create(@CurrentUser() user: User, @Body(new ZodPipe(body)) _input: Body): Promise<never> {
+    const found = await resolveCompanyActor(user.id);
+    if (!found) throw new InternalServerErrorException('Conta sem company');
+    await recordAudit({ companyId: found.company.id, actorId: user.id, action: 'company.create', targetType: 'company', targetId: found.company.id, outcome: 'denied' });
+    throw new HttpException({ message: 'Esta conta já tem uma company', code: 'COMPANY_EXISTS' }, 409);
   }
 }

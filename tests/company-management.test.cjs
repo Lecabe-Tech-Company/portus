@@ -94,12 +94,30 @@ test('nome vazio, longo demais ou campo extra são recusados com 400 e a company
   for (const body of [{ name: '' }, { name: '   ' }, { name: 'x'.repeat(81) }, {}, { name: 42 },
     { name: 'Ok', ownerId: outra.user.id }, { name: 'Ok', id: outra.company.id }, { name: 'Ok', permissionVersion: 99 }]) {
     assert.equal((await api('PATCH', cookie, body)).status, 400, JSON.stringify(body));
+    assert.equal((await prisma.company.findUniqueOrThrow({ where: { id: company.id } })).name, 'Company de invalido', 'nome mudou com ' + JSON.stringify(body));
   }
+  assert.equal(await prisma.auditLog.count({ where: { companyId: company.id } }), 0, 'entrada inválida não é decisão de gestão');
   assert.equal((await api('PATCH', cookie, { name: 'x'.repeat(80) })).status, 200);
   const untouched = await prisma.company.findUniqueOrThrow({ where: { id: outra.company.id } });
   assert.equal(untouched.name, 'Company de invalido-outra');
   assert.equal(untouched.permissionVersion, 1);
   assert.equal((await prisma.company.findUniqueOrThrow({ where: { id: company.id } })).permissionVersion, 1);
+});
+
+test('o limite conta caracteres como o banco: 80 emojis passam, 81 não, e o erro vem no campo name', async () => {
+  const { cookie } = await newUser('caracteres');
+  const emojis = (n) => '😀'.repeat(n);
+  const ok = await api('PATCH', cookie, { name: emojis(80) });
+  assert.equal(ok.status, 200);
+  assert.equal((await ok.json()).name, emojis(80));
+  const tooLong = await api('PATCH', cookie, { name: emojis(81) });
+  assert.equal(tooLong.status, 400);
+  assert.deepEqual((await tooLong.json()).fields, { name: 'Use até 80 caracteres' });
+  const control = await api('PATCH', cookie, { name: 'a\u0001b' });
+  assert.equal(control.status, 400);
+  assert.equal((await control.json()).fields.name, 'Use só caracteres que podem ser impressos');
+  const empty = await api('PATCH', cookie, { name: '   ' });
+  assert.deepEqual((await empty.json()).fields, { name: 'Informe o nome da company' });
 });
 
 test('renomear a própria company não altera a company de outra conta', async () => {
