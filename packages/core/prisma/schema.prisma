@@ -44,6 +44,8 @@ model User {
   restApiDefinitions RestApiDefinition[]
   storedValues  StoredValue[]
   accountTokenTotal AccountTokenTotal?
+  company       Company?
+  auditLogs     AuditLog[]
 }
 
 model Session {
@@ -188,6 +190,9 @@ model Installation {
   id           String             @id @default(uuid())
   userId       String
   user         User               @relation(fields: [userId], references: [id], onDelete: Cascade)
+  /// Company dona do recurso (PERM-01). Aceita vazio no banco para a versão anterior; o gatilho preenche com a company do userId.
+  companyId    String?
+  company      Company? @relation(fields: [companyId], references: [id], onDelete: Cascade)
   templateId   String?
   template     Template?          @relation(fields: [templateId], references: [id], onDelete: Restrict)
   slug         String
@@ -215,6 +220,7 @@ model Installation {
 
   @@unique([userId, slug])
   statusEvents InstallationStatusEvent[]
+  @@index([companyId])
 }
 
 model ToolCache {
@@ -262,6 +268,9 @@ model AccessGrant {
   id               String    @id @default(uuid())
   userId           String
   user             User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  /// Company dona do recurso (PERM-01). Aceita vazio no banco para a versão anterior; o gatilho preenche com a company do userId.
+  companyId    String?
+  company      Company? @relation(fields: [companyId], references: [id], onDelete: Cascade)
   type             GrantType
   name             String
   /// Início do token para exibição (plw_ab12…).
@@ -285,6 +294,7 @@ model AccessGrant {
   logs          CallLog[]
 
   @@index([userId])
+  @@index([companyId])
 }
 
 model AccessGrantInstallation {
@@ -383,6 +393,9 @@ model RestService {
   id                 String              @id @default(uuid())
   userId             String
   user               User                @relation(fields: [userId], references: [id], onDelete: Cascade)
+  /// Company dona do recurso (PERM-01). Aceita vazio no banco para a versão anterior; o gatilho preenche com a company do userId.
+  companyId    String?
+  company      Company? @relation(fields: [companyId], references: [id], onDelete: Cascade)
   slug               String
   name               String
   description        String              @default("")
@@ -421,12 +434,16 @@ model RestService {
   @@unique([userId, id])
   @@index([userId])
   @@index([userId, definitionId])
+  @@index([companyId])
 }
 
 model RestEndpoint {
   id           String     @id @default(uuid())
   userId       String
   user         User       @relation(fields: [userId], references: [id], onDelete: Cascade)
+  /// Company dona do recurso (PERM-01). Aceita vazio no banco para a versão anterior; o gatilho preenche com a company do userId.
+  companyId    String?
+  company      Company? @relation(fields: [companyId], references: [id], onDelete: Cascade)
   serviceId    String?
   service      RestService? @relation(fields: [serviceId], references: [id], onDelete: SetNull)
   /// Quando true (padrão), herda automaticamente o token gerenciado do RestService pai.
@@ -460,6 +477,7 @@ model RestEndpoint {
   @@unique([userId, id])
   @@index([userId, enabled])
   @@index([userId, serviceId])
+  @@index([companyId])
 }
 
 /// Acumulado de tokens independente da retenção de CallLog (RN-14).
@@ -480,6 +498,9 @@ model StoredValue {
   id             String          @id @default(uuid())
   userId         String
   user           User            @relation(fields: [userId], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  /// Company dona do recurso (PERM-01). Aceita vazio no banco para a versão anterior; o gatilho preenche com a company do userId.
+  companyId    String?
+  company      Company? @relation(fields: [companyId], references: [id], onDelete: Cascade)
   name           String          @db.VarChar(64)
   kind           StoredValueKind
   description    String          @default("") @db.VarChar(500)
@@ -498,6 +519,7 @@ model StoredValue {
   @@unique([userId, name])
   @@unique([userId, id])
   @@index([userId, kind])
+  @@index([companyId])
 }
 
 /// Dependência deduplicada por endpoint/valor. AST e posições serão persistidas em E3.
@@ -517,6 +539,9 @@ model SkillPackage {
   id                  String @id @default(uuid())
   userId              String
   user                User @relation(fields: [userId], references: [id], onDelete: Cascade)
+  /// Company dona do recurso (PERM-01). Aceita vazio no banco para a versão anterior; o gatilho preenche com a company do userId.
+  companyId    String?
+  company      Company? @relation(fields: [companyId], references: [id], onDelete: Cascade)
   sourceKey           String
   source              String?
   name                String
@@ -529,6 +554,7 @@ model SkillPackage {
   updatedAt           DateTime @updatedAt
 
   @@unique([userId, sourceKey])
+  @@index([companyId])
 }
 
 model Skill {
@@ -601,4 +627,44 @@ model SkillCheck {
   createdAt     DateTime @default(now())
 
   @@index([revisionId])
+}
+
+/// Company da conta (PERM-01): exatamente uma por conta, criada por gatilho junto com o User.
+model Company {
+  id                String   @id @default(uuid())
+  ownerId           String   @unique
+  owner             User     @relation(fields: [ownerId], references: [id], onDelete: Cascade)
+  name              String   @db.VarChar(80)
+  /// Sobe em toda escrita que afeta permissões; reservado para a invalidação do cache.
+  permissionVersion Int      @default(1)
+  createdAt         DateTime @default(now())
+  updatedAt         DateTime @updatedAt
+
+  installations Installation[]
+  restServices  RestService[]
+  restEndpoints RestEndpoint[]
+  skillPackages SkillPackage[]
+  storedValues  StoredValue[]
+  grants        AccessGrant[]
+}
+
+enum AuditOutcome {
+  allowed
+  denied
+}
+
+/// Auditoria de gestão e de acessos negados. Lista fixa de campos: nunca recebe credenciais.
+model AuditLog {
+  id         String       @id @default(uuid())
+  /// Sem chave estrangeira: excluir a company não apaga a auditoria dela.
+  companyId  String
+  actorId    String?
+  actor      User?        @relation(fields: [actorId], references: [id], onDelete: SetNull)
+  action     String       @db.VarChar(64)
+  targetType String       @db.VarChar(32)
+  targetId   String?      @db.VarChar(64)
+  outcome    AuditOutcome
+  createdAt  DateTime     @default(now())
+
+  @@index([companyId, createdAt])
 }

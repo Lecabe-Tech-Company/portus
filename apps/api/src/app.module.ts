@@ -6,6 +6,7 @@ import { AdminController } from './admin/admin.controller';
 import { AuthController } from './auth/auth.controller';
 import { AuthService } from './auth/auth.service';
 import { CatalogController } from './catalog/catalog.controller';
+import { CompanyController } from './company/company.controller';
 import { MailerService } from './common/mailer.service';
 import { RedisService } from './common/redis.service';
 import { SessionGuard } from './common/session';
@@ -37,6 +38,7 @@ import { ToolRefreshService } from './tool-refresh.service';
     InstallationsController,
     UpstreamOAuthController,
     CatalogController,
+    CompanyController,
     GrantsController,
     LogsController,
     ConsentController,

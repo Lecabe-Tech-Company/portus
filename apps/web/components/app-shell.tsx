@@ -5,6 +5,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { usePathname, useRouter } from 'next/navigation';
 import {
   Activity,
+  Building2,
   Store,
   ChevronsUpDown,
   Coins,
@@ -62,6 +63,7 @@ function navGroups(user: Me): NavGroup[] {
     {
       label: 'Segurança & Acesso',
       items: [
+        { href: '/company', label: 'Company', icon: Building2 },
         { href: '/stored-values', label: 'Segredos e variáveis', icon: LockKeyhole },
         { href: '/credentials', label: 'Credenciais', icon: KeyRound },
       ],

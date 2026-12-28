@@ -12,6 +12,7 @@
   },
   "dependencies": {
     "@modelcontextprotocol/sdk": "^1.32.2",
+    "@plugway/shared": "^0.1.0",
     "@prisma/client": "^6.19.3",
     "gpt-tokenizer": "^3.4.0",
     "prisma": "^6.19.3",

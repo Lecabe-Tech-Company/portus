@@ -1,0 +1,158 @@
+-- PERM-01, entrega 1: company automática. Só acrescenta: tabelas, colunas e gatilhos novos.
+-- Nenhuma coluna existente muda; as colunas novas aceitam vazio para a versão anterior continuar gravando.
+BEGIN;
+
+-- CreateEnum
+CREATE TYPE "AuditOutcome" AS ENUM ('allowed', 'denied');
+
+-- CreateTable
+CREATE TABLE "Company" (
+    "id" TEXT NOT NULL,
+    "ownerId" TEXT NOT NULL,
+    "name" VARCHAR(80) NOT NULL,
+    "permissionVersion" INTEGER NOT NULL DEFAULT 1,
+    "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    "updatedAt" TIMESTAMP(3) NOT NULL,
+
+    CONSTRAINT "Company_pkey" PRIMARY KEY ("id")
+);
+
+-- CreateTable
+-- "companyId" fica sem chave estrangeira de propósito: excluir a company (ou a conta) não apaga a auditoria.
+CREATE TABLE "AuditLog" (
+    "id" TEXT NOT NULL,
+    "companyId" TEXT NOT NULL,
+    "actorId" TEXT,
+    "action" VARCHAR(64) NOT NULL,
+    "targetType" VARCHAR(32) NOT NULL,
+    "targetId" VARCHAR(64),
+    "outcome" "AuditOutcome" NOT NULL,
+    "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+
+    CONSTRAINT "AuditLog_pkey" PRIMARY KEY ("id")
+);
+
+ALTER TABLE "Company" ADD CONSTRAINT "Company_name_check" CHECK (length(btrim("name")) > 0);
+
+-- AlterTable
+ALTER TABLE "Installation" ADD COLUMN     "companyId" TEXT;
+
+-- AlterTable
+ALTER TABLE "AccessGrant" ADD COLUMN     "companyId" TEXT;
+
+-- AlterTable
+ALTER TABLE "RestService" ADD COLUMN     "companyId" TEXT;
+
+-- AlterTable
+ALTER TABLE "RestEndpoint" ADD COLUMN     "companyId" TEXT;
+
+-- AlterTable
+ALTER TABLE "StoredValue" ADD COLUMN     "companyId" TEXT;
+
+-- AlterTable
+ALTER TABLE "SkillPackage" ADD COLUMN     "companyId" TEXT;
+
+-- CreateIndex
+CREATE UNIQUE INDEX "Company_ownerId_key" ON "Company"("ownerId");
+
+-- CreateIndex
+CREATE INDEX "AuditLog_companyId_createdAt_idx" ON "AuditLog"("companyId", "createdAt");
+
+-- CreateIndex
+CREATE INDEX "Installation_companyId_idx" ON "Installation"("companyId");
+
+-- CreateIndex
+CREATE INDEX "AccessGrant_companyId_idx" ON "AccessGrant"("companyId");
+
+-- CreateIndex
+CREATE INDEX "RestService_companyId_idx" ON "RestService"("companyId");
+
+-- CreateIndex
+CREATE INDEX "RestEndpoint_companyId_idx" ON "RestEndpoint"("companyId");
+
+-- CreateIndex
+CREATE INDEX "StoredValue_companyId_idx" ON "StoredValue"("companyId");
+
+-- CreateIndex
+CREATE INDEX "SkillPackage_companyId_idx" ON "SkillPackage"("companyId");
+
+-- AddForeignKey
+ALTER TABLE "Installation" ADD CONSTRAINT "Installation_companyId_fkey" FOREIGN KEY ("companyId") REFERENCES "Company"("id") ON DELETE CASCADE ON UPDATE CASCADE;
+
+-- AddForeignKey
+ALTER TABLE "AccessGrant" ADD CONSTRAINT "AccessGrant_companyId_fkey" FOREIGN KEY ("companyId") REFERENCES "Company"("id") ON DELETE CASCADE ON UPDATE CASCADE;
+
+-- AddForeignKey
+ALTER TABLE "RestService" ADD CONSTRAINT "RestService_companyId_fkey" FOREIGN KEY ("companyId") REFERENCES "Company"("id") ON DELETE CASCADE ON UPDATE CASCADE;
+
+-- AddForeignKey
+ALTER TABLE "RestEndpoint" ADD CONSTRAINT "RestEndpoint_companyId_fkey" FOREIGN KEY ("companyId") REFERENCES "Company"("id") ON DELETE CASCADE ON UPDATE CASCADE;
+
+-- AddForeignKey
+ALTER TABLE "StoredValue" ADD CONSTRAINT "StoredValue_companyId_fkey" FOREIGN KEY ("companyId") REFERENCES "Company"("id") ON DELETE CASCADE ON UPDATE CASCADE;
+
+-- AddForeignKey
+ALTER TABLE "SkillPackage" ADD CONSTRAINT "SkillPackage_companyId_fkey" FOREIGN KEY ("companyId") REFERENCES "Company"("id") ON DELETE CASCADE ON UPDATE CASCADE;
+
+-- AddForeignKey
+ALTER TABLE "Company" ADD CONSTRAINT "Company_ownerId_fkey" FOREIGN KEY ("ownerId") REFERENCES "User"("id") ON DELETE CASCADE ON UPDATE CASCADE;
+
+-- AddForeignKey
+ALTER TABLE "AuditLog" ADD CONSTRAINT "AuditLog_actorId_fkey" FOREIGN KEY ("actorId") REFERENCES "User"("id") ON DELETE SET NULL ON UPDATE CASCADE;
+
+-- Uma company para cada conta existente (nome inicial: "Company de <nome>", no máximo 80 caracteres).
+INSERT INTO "Company" ("id", "ownerId", "name", "updatedAt")
+SELECT gen_random_uuid()::text, u."id", left(btrim('Company de ' || u."name"), 80), CURRENT_TIMESTAMP FROM "User" u;
+
+-- Cada recurso passa para a company do seu dono. StoredValue tem uma trava que exige avanço de revisão
+-- em todo UPDATE; ela é desligada só aqui, dentro desta transação, porque o preenchimento não altera nenhuma coluna antiga.
+ALTER TABLE "StoredValue" DISABLE TRIGGER "StoredValue_identity_revision_guard";
+UPDATE "Installation" r SET "companyId" = c."id" FROM "Company" c WHERE c."ownerId" = r."userId";
+UPDATE "RestService" r SET "companyId" = c."id" FROM "Company" c WHERE c."ownerId" = r."userId";
+UPDATE "RestEndpoint" r SET "companyId" = c."id" FROM "Company" c WHERE c."ownerId" = r."userId";
+UPDATE "SkillPackage" r SET "companyId" = c."id" FROM "Company" c WHERE c."ownerId" = r."userId";
+UPDATE "StoredValue" r SET "companyId" = c."id" FROM "Company" c WHERE c."ownerId" = r."userId";
+UPDATE "AccessGrant" r SET "companyId" = c."id" FROM "Company" c WHERE c."ownerId" = r."userId";
+ALTER TABLE "StoredValue" ENABLE TRIGGER "StoredValue_identity_revision_guard";
+
+-- Conta nova: a company nasce na mesma transação. Se ela falha, a conta não é criada, por qualquer caminho de criação.
+CREATE FUNCTION plugway_company_for_user() RETURNS trigger LANGUAGE plpgsql AS $$
+BEGIN
+  INSERT INTO "Company" ("id", "ownerId", "name", "updatedAt")
+  VALUES (gen_random_uuid()::text, NEW."id", left(btrim('Company de ' || NEW."name"), 80), CURRENT_TIMESTAMP);
+  RETURN NEW;
+END;
+$$;
+
+CREATE TRIGGER "User_company" AFTER INSERT ON "User"
+FOR EACH ROW EXECUTE FUNCTION plugway_company_for_user();
+
+-- A versão anterior grava recursos sem companyId: o gatilho usa a company do dono.
+CREATE FUNCTION plugway_resource_company() RETURNS trigger LANGUAGE plpgsql AS $$
+BEGIN
+  IF NEW."companyId" IS NULL THEN
+    SELECT c."id" INTO NEW."companyId" FROM "Company" c WHERE c."ownerId" = NEW."userId";
+  END IF;
+  RETURN NEW;
+END;
+$$;
+
+CREATE TRIGGER "Installation_company" BEFORE INSERT ON "Installation"
+FOR EACH ROW EXECUTE FUNCTION plugway_resource_company();
+
+CREATE TRIGGER "RestService_company" BEFORE INSERT ON "RestService"
+FOR EACH ROW EXECUTE FUNCTION plugway_resource_company();
+
+CREATE TRIGGER "RestEndpoint_company" BEFORE INSERT ON "RestEndpoint"
+FOR EACH ROW EXECUTE FUNCTION plugway_resource_company();
+
+CREATE TRIGGER "SkillPackage_company" BEFORE INSERT ON "SkillPackage"
+FOR EACH ROW EXECUTE FUNCTION plugway_resource_company();
+
+CREATE TRIGGER "StoredValue_company" BEFORE INSERT ON "StoredValue"
+FOR EACH ROW EXECUTE FUNCTION plugway_resource_company();
+
+CREATE TRIGGER "AccessGrant_company" BEFORE INSERT ON "AccessGrant"
+FOR EACH ROW EXECUTE FUNCTION plugway_resource_company();
+
+COMMIT;

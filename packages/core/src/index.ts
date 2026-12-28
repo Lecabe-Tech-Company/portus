@@ -28,3 +28,7 @@ export { compileRestReferences, replaceRestReferences, adminMappings, publicMapp
 export * from './skill-access';
 export * from './skill-files';
 export * from './skill-storage';
+export * from './permissions';
+export * from './management';
+export * from './audit';
+export * from './company';
