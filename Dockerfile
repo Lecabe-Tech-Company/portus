@@ -71,7 +71,9 @@ ENV MODEL_CACHE_DIR=/models
 WORKDIR /repo/apps/mcp
 USER node
 EXPOSE 3002
-CMD ["node", "dist/main.js"]
+# O hub lê companyId nas seis tabelas de recursos: não atende antes de a migração (feita pelo plugway-api ao subir) terminar.
+# Esperar o schema aqui, e não por depends_on do api saudável, evita que uma falha do Redis do api impeça o hub e o gateway de subir.
+CMD ["sh", "-c", "until npx prisma migrate status --schema ../../packages/core/prisma/schema.prisma >/dev/null 2>&1; do echo 'Aguardando o schema do banco'; sleep 3; done; exec node dist/main.js"]
 
 # ---------------------------------------------------------------- nsjail (compilado do fonte; não há pacote no Debian)
 FROM ${NODE_IMAGE} AS nsjail-build

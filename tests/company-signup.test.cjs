@@ -174,6 +174,24 @@ test('a conta conserva a company: apagá-la ou entregá-la a outra conta é recu
   assert.equal((await companiesOf(other.id))[0].id, otherCompany.id);
 });
 
+test('mudar o dono da company sem passar os recursos junto é recusado no commit', async () => {
+  const owner = await register('troca-dono');
+  const other = await register('troca-dono-outro');
+  const [company] = await companiesOf(owner.id);
+  await RESOURCES(owner.id).installation();
+  // Cada conta continua com uma company ao fim; o que muda é que a company da primeira passa a ter outro dono.
+  const rejected = await refusal(prisma.$transaction([
+    prisma.$executeRaw`DELETE FROM "Company" WHERE "ownerId" = ${other.id}`,
+    prisma.$executeRaw`UPDATE "Company" SET "ownerId" = ${other.id} WHERE "id" = ${company.id}`,
+    prisma.$executeRaw`INSERT INTO "Company" ("id","ownerId","name","updatedAt") VALUES (${randomUUID()}, ${owner.id}, 'Nova', now())`,
+  ]));
+  assert.match(rejected, /tem recursos que não pertencem ao seu dono/);
+  const [kept] = await companiesOf(owner.id);
+  assert.equal(kept.id, company.id, 'a company e o dono continuam os mesmos');
+  assert.equal(await prisma.installation.count({ where: { userId: owner.id, companyId: company.id } }), 1);
+  assert.equal((await companiesOf(other.id)).length, 1);
+});
+
 const RESOURCES = (userId, companyId) => {
   const company = companyId ? { companyId } : {};
   const slug = () => 'r-' + randomUUID().slice(0, 8);
@@ -206,8 +224,10 @@ test('os seis recursos recusam a company de outra conta, ao gravar e ao mudar do
     assert.match(await refusal(RESOURCES(owner.id, otherCompany.id)[kind]()), /O recurso pertence à conta/, kind + ': gravar com a company de outra conta');
     const row = await RESOURCES(owner.id, company.id)[kind]();
     assert.equal(row.companyId, company.id, kind);
-    assert.match(await refusal(prisma.$executeRawUnsafe(`UPDATE "${table}" SET "companyId" = $1 WHERE "id" = $2`, otherCompany.id, row.id)), /O recurso pertence à conta/, kind + ': mudar a company para a de outra conta');
-    assert.match(await refusal(prisma.$executeRawUnsafe(`UPDATE "${table}" SET "userId" = $1 WHERE "id" = $2`, other.id, row.id)), /O recurso pertence à conta/, kind + ': mudar o dono sem mudar a company');
+    // StoredValue tem trava própria que exige avanço de revisão em todo UPDATE; avançar a revisão deixa só a regra da company capaz de recusar.
+    const advance = table === 'StoredValue' ? ', "revision" = "revision" + 1' : '';
+    assert.match(await refusal(prisma.$executeRawUnsafe(`UPDATE "${table}" SET "companyId" = $1${advance} WHERE "id" = $2`, otherCompany.id, row.id)), /O recurso pertence à conta/, kind + ': mudar a company para a de outra conta');
+    assert.match(await refusal(prisma.$executeRawUnsafe(`UPDATE "${table}" SET "userId" = $1${advance} WHERE "id" = $2`, other.id, row.id)), /O recurso pertence à conta/, kind + ': mudar o dono sem mudar a company');
     const [current] = await prisma.$queryRawUnsafe(`SELECT "userId", "companyId" FROM "${table}" WHERE "id" = $1`, row.id);
     assert.deepEqual(current, { userId: owner.id, companyId: company.id }, kind + ' segue na company certa');
   }

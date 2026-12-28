@@ -27,14 +27,14 @@ Ainda não existem membros, admins, convites, transferência, teams, credenciais
 3. Acrescenta `companyId` (aceita vazio) nas seis tabelas de recursos e preenche com a company do `userId`.
 4. Cria o gatilho `User_company`: uma conta nova gera a company na mesma transação. Se a company falha, a conta não é criada.
 5. Cria gatilhos `BEFORE INSERT OR UPDATE OF userId, companyId` nas seis tabelas: sem `companyId`, ele recebe a company do dono (é o que mantém a versão anterior funcionando sobre o banco migrado); com um `companyId` que não é o da company do dono, ou com dono sem company, a gravação é recusada (erro 23514).
-6. Cria dois gatilhos de restrição adiados: `User_has_company` (conta nova termina a transação com company) e `Company_keeps_owner_company` (apagar a company ou mudar o dono é recusado no commit, salvo quando a conta foi excluída junto).
+6. Cria três gatilhos de restrição adiados (o terceiro, `Company_resources_follow_owner`, recusa no commit mudar o dono de uma company cujos recursos não passaram junto para o novo dono): `User_has_company` (conta nova termina a transação com company) e `Company_keeps_owner_company` (apagar a company ou mudar o dono é recusado no commit, salvo quando a conta foi excluída junto).
 
 `StoredValue` tem uma trava (`stored_value_guard`) que exige avanço de revisão em qualquer UPDATE. O preenchimento de `companyId` desliga a trava só dentro da transação da migração e a religa antes do commit, para não avançar a revisão nem alterar nenhuma linha antiga.
 
 ## Ordem de publicação
 
 1. O container `plugway-api` sobe e roda `prisma migrate deploy`; a migração espera as gravações em `User` em andamento e bloqueia as tabelas de recursos até o commit.
-2. `plugway-mcp` só inicia quando `plugway-api` está saudável (`depends_on` com `service_healthy`), porque o cliente novo lê `companyId` nas seis tabelas e falharia antes do schema novo.
+2. `plugway-mcp` sobe junto, mas o comando da imagem espera `prisma migrate status` indicar o schema em dia antes de iniciar o hub, porque o cliente novo lê `companyId` nas seis tabelas e falharia antes do schema novo. A espera é do próprio hub: uma falha do Redis do `plugway-api` não impede o hub nem o gateway de subir, e a página pública segue independente da saúde da API.
 3. O `plugway-web` não depende do schema.
 
 Remover essa ordem (por exemplo, subir só o hub com imagem nova sobre banco antigo) faz o hub falhar até a migração terminar. A versão anterior de cada serviço, sobre o banco já migrado, funciona sem alteração. Instâncias antigas ainda em andamento durante a migração esperam o bloqueio e continuam depois do commit; o comportamento do bloqueio sob carga real é conferido no gate com Postgres real.

@@ -168,6 +168,27 @@ BEGIN
 END;
 $$;
 
+-- Mudar o dono de uma company só vale no commit se todo recurso dela passou junto para o novo dono: o gatilho dos
+-- recursos protege o vínculo vindo do recurso, este protege o vindo da company.
+CREATE FUNCTION plugway_company_resources_follow_owner() RETURNS trigger LANGUAGE plpgsql AS $$
+BEGIN
+  IF EXISTS (
+    SELECT 1 FROM "Installation" r WHERE r."companyId" = NEW."id" AND r."userId" <> NEW."ownerId"
+    UNION ALL SELECT 1 FROM "RestService" r WHERE r."companyId" = NEW."id" AND r."userId" <> NEW."ownerId"
+    UNION ALL SELECT 1 FROM "RestEndpoint" r WHERE r."companyId" = NEW."id" AND r."userId" <> NEW."ownerId"
+    UNION ALL SELECT 1 FROM "SkillPackage" r WHERE r."companyId" = NEW."id" AND r."userId" <> NEW."ownerId"
+    UNION ALL SELECT 1 FROM "StoredValue" r WHERE r."companyId" = NEW."id" AND r."userId" <> NEW."ownerId"
+    UNION ALL SELECT 1 FROM "AccessGrant" r WHERE r."companyId" = NEW."id" AND r."userId" <> NEW."ownerId"
+  ) THEN
+    RAISE EXCEPTION 'A company % tem recursos que não pertencem ao seu dono %', NEW."id", NEW."ownerId" USING ERRCODE = '23514';
+  END IF;
+  RETURN NULL;
+END;
+$$;
+
+CREATE CONSTRAINT TRIGGER "Company_resources_follow_owner" AFTER UPDATE OF "ownerId" ON "Company"
+DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION plugway_company_resources_follow_owner();
+
 CREATE CONSTRAINT TRIGGER "User_has_company" AFTER INSERT ON "User"
 DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION plugway_user_has_company();
 

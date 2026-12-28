@@ -127,11 +127,8 @@ services:
     volumes:
       - mcp-models:/models
       - skill-artifacts:/var/lib/plugway/skills:ro
-    # O api aplica as migrações ao subir (prisma migrate deploy) e só fica saudável depois delas. O hub lê
-    # companyId em todos os recursos, então não pode atender antes do schema novo estar pronto.
     depends_on:
       plugway-runner: { condition: service_started }
-      plugway-api: { condition: service_healthy }
     healthcheck:
       test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3002/mcp/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
       interval: 15s

@@ -24,6 +24,7 @@ export default function CompanyPage() {
   const [name, setName] = useState('');
   const [saving, setSaving] = useState(false);
   const [errors, setErrors] = useState<Record<string, string>>({});
+  const [focusTick, setFocusTick] = useState(0);
   const draft = useRef('');
   const seeded = useRef(false);
 
@@ -36,15 +37,22 @@ export default function CompanyPage() {
     }
   }, [company]);
 
+  // O erro pertence ao texto que o gerou: qualquer edição o apaga, inclusive voltar ao nome salvo.
   function edit(value: string) {
     draft.current = value;
     setName(value);
+    setErrors({});
   }
 
   function showFieldError(message: string) {
     setErrors({ name: message });
-    document.getElementById('company-name')?.focus();
+    setFocusTick((n) => n + 1);
   }
+
+  // O foco vai depois da renderização, quando o erro já está no DOM e o leitor de tela o anuncia junto do campo.
+  useEffect(() => {
+    if (focusTick > 0) document.getElementById('company-name')?.focus();
+  }, [focusTick]);
 
   async function save(e: React.FormEvent) {
     e.preventDefault();
@@ -60,8 +68,8 @@ export default function CompanyPage() {
       toast.success('Nome da company salvo.');
     } catch (err) {
       const fields = fieldErrors(err);
-      if (fields.name) showFieldError(fields.name);
-      else toast.error(errorMessage(err));
+      if (!fields.name) toast.error(errorMessage(err));
+      else if (draft.current === sent) showFieldError(fields.name);
     }
     setSaving(false);
   }
@@ -83,7 +91,7 @@ export default function CompanyPage() {
           </PanelHead>
           {company.can.rename_company ? (
             <form onSubmit={save} className="grid max-w-xl gap-4 py-5" noValidate>
-              <FormField id="company-name" label="Nome da company" required error={errors.name} hint="De 1 a 80 caracteres. Só o dono altera.">
+              <FormField id="company-name" label="Nome da company" required error={errors.name} announce hint="De 1 a 80 caracteres. Só o dono altera.">
                 <Input value={name} onChange={(e) => edit(e.target.value)} autoComplete="off" />
               </FormField>
               <div className="flex justify-end">
