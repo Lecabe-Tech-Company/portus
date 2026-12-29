@@ -69,6 +69,7 @@ button.door:hover, a.door:hover { background: var(--surface-hover); }
   .top { row-gap: 16px; padding-block: 0; }
   /* Uma instância por vez: nome e casa cabem lado a lado. */
   .street[data-solo='true'] { --columns: repeat(2, minmax(0, 1fr)); }
+  .street[data-solo='true'][data-mode='state'] { --columns: minmax(0, 1fr) 144px; }
   .street[data-solo='true'] .row:not(.top) > :first-child { grid-column: auto; }
   .street[data-solo='true'] .top > * { grid-column: 1 / -1; }
   .door { padding: 32px 12px 12px; }

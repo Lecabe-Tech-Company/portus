@@ -132,7 +132,7 @@ export function ApiStreet({ apis, group, focusId }: { apis: RestApis; group: Api
       {rest.activateHref && !noInstance && <ConnectorNotice href={rest.activateHref} />}
 
       <div className="-mx-2 min-h-0 flex-1 overflow-auto pt-2 [scrollbar-width:thin] max-lg:flex-none max-lg:overflow-visible">
-        <div role="table" aria-label={`${group.name}, instância por instância`} data-crowded={crowded} data-solo={solo || (narrow && shown.length === 1)} data-lot={lotOnStreet && !noInstance} className={styles.street}
+        <div role="table" aria-label={`${group.name}, instância por instância`} data-mode={mode} data-crowded={crowded} data-solo={solo || (narrow && shown.length === 1)} data-lot={lotOnStreet && !noInstance} className={styles.street}
           style={{ '--shops': Math.max(1, shown.length) } as React.CSSProperties}>
           <div role="row" className={cn(styles.row, styles.top)}>
             <div role="columnheader" className="min-w-0">
