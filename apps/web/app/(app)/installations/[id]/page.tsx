@@ -65,7 +65,8 @@ function Connector({ inst, reload }: { inst: InstallationDetail; reload: () => P
   const [tab, setTab] = useState<ConnectorTab>('tools');
   const [toolView, setToolView] = useState<ToolView>('all');
   const [callView, setCallView] = useState<CallView>('all');
-  const [query, setQuery] = useState('');
+  // A busca da Visão geral abre o conector já com a ferramenta filtrada.
+  const [query, setQuery] = useState(useSearchParams().get('q') ?? '');
   const [detailOpen, setDetailOpen] = useMobileDetail();
 
   const toolNames = useMemo(() => new Set(inst.tools.map((tool) => tool.name)), [inst.tools]);
