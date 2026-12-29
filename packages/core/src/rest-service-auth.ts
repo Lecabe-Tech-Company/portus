@@ -4,11 +4,10 @@ import { decryptJson, encryptJson, randomToken, safeEqual } from './crypto';
 import { prisma, type HttpMethod, type RestService, type RestServiceAuthType } from './db';
 import { env } from './env';
 import { NetworkPolicyError, parsePublicUrl } from './net';
-import { isOmieCredentialField } from './omie-rest';
 import { assertRedirectOrigin, isSensitiveHeader, pinnedHttpRequest } from './pinned-http';
 import { prepareRestReferences } from './rest-references';
 import { abortable, containsSensitive, sensitiveVariants } from './rest-safety';
-import { applyInstanceHeaders, decryptEndpointHeaders, isInstanceDestination, parseUrlParams, type RestHeaderSecret } from './rest';
+import { applyInstanceHeaders, decryptEndpointHeaders, isInstanceDestination, mergeEndpointHeaders, parseUrlParams, type RestHeaderSecret } from './rest';
 
 export const REST_SERVICE_AUTH_TYPES = [
   'none',
@@ -631,7 +630,7 @@ async function fetchCustomEndpointToken(
 ): Promise<StoredServiceAuthToken> {
   let targetUrl: string;
   let method: string;
-  const headers: Record<string, string> = { Accept: 'application/json' };
+  let headers: Record<string, string> = { Accept: 'application/json' };
   let body: string | undefined;
   let instanceHeaders: RestHeaderSecret[] = [];
 
@@ -652,12 +651,10 @@ async function fetchCustomEndpointToken(
     const parsedUrl = parsePublicUrl(authEp.url);
     const resolved = await prepared.resolveHeaders(parsedUrl);
     if (svc.definitionId && svc.instanceHeaders && authEp.serviceId === svc.id && authEp.useServiceAuth !== false) {
-      // Os campos do Omie são marcadores internos que viram corpo da requisição; nunca saem como cabeçalho.
-      instanceHeaders = decryptEndpointHeaders(svc.instanceHeaders).filter((h) => !isOmieCredentialField(h.name));
+      instanceHeaders = decryptEndpointHeaders(svc.instanceHeaders);
     }
-    for (const h of applyInstanceHeaders(resolved.headers, instanceHeaders)) {
-      if (h.name.trim()) headers[h.name.trim()] = h.value;
-    }
+    const defaultAccept: RestHeaderSecret = { name: 'Accept', value: 'application/json', secret: false };
+    headers = mergeEndpointHeaders(applyInstanceHeaders([defaultAccept], applyInstanceHeaders(resolved.headers, instanceHeaders)));
     targetUrl = authEp.url;
     method = authEp.method;
     if (method !== 'GET' && cfg.requestBody?.trim()) {

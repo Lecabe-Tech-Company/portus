@@ -235,6 +235,8 @@ test('custom endpoint token fetch and renewal carry only the owning instance hea
       instanceHeaders: encryptEndpointHeaders([
         { name: 'X-Shared-Key', value: keys[shop], secret: true },
         { name: 'X-Plugway-Omie-App-Secret', value: 'fixture-omie-secret', secret: true },
+        { name: 'Proxy-Authorization', value: 'fixture-proxy-secret', secret: true },
+        { name: 'accept', value: 'application/vnd.fixture+json', secret: true },
       ]),
       authType: 'custom_token', authToken: null,
       authConfig: encryptServiceAuthConfig({
@@ -274,6 +276,8 @@ test('custom endpoint token fetch and renewal carry only the owning instance hea
   assert.equal(lastHeaders().get('x-trace'), 'from-endpoint');
   assert.equal(lastHeaders().get('content-type'), 'application/json');
   assert.equal(lastHeaders().get('x-plugway-omie-app-secret'), null);
+  assert.equal(lastHeaders().get('proxy-authorization'), null);
+  assert.equal(lastHeaders().get('accept'), 'application/vnd.fixture+json');
 
   for (const shop of ['a', 'b']) {
     const renewed = await resolveServiceAuthHeader(`svc-${shop}`, 'owner', { forceRefresh: true });
@@ -303,5 +307,6 @@ test('custom endpoint token fetch and renewal carry only the owning instance hea
     Object.assign(loginA, change);
     await refreshServiceAuthToken('svc-a', 'owner');
     assert.equal(lastHeaders().get('x-shared-key'), 'endpoint-placeholder');
+    assert.equal(lastHeaders().get('accept'), 'application/json');
   }
 });
