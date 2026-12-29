@@ -4,10 +4,11 @@ import { decryptJson, encryptJson, randomToken, safeEqual } from './crypto';
 import { prisma, type HttpMethod, type RestService, type RestServiceAuthType } from './db';
 import { env } from './env';
 import { NetworkPolicyError, parsePublicUrl } from './net';
+import { isOmieCredentialField } from './omie-rest';
 import { assertRedirectOrigin, isSensitiveHeader, pinnedHttpRequest } from './pinned-http';
 import { prepareRestReferences } from './rest-references';
-import { abortable } from './rest-safety';
-import { decryptEndpointHeaders, parseUrlParams } from './rest';
+import { abortable, containsSensitive, sensitiveVariants } from './rest-safety';
+import { applyInstanceHeaders, decryptEndpointHeaders, isInstanceDestination, parseUrlParams, type RestHeaderSecret } from './rest';
 
 export const REST_SERVICE_AUTH_TYPES = [
   'none',
@@ -410,11 +411,12 @@ async function readBoundedAuthResponse(res: Response, signal: AbortSignal): Prom
   }
 }
 
-/** Sanitiza erro do provedor de auth: extrai apenas código OAuth seguro (`error`) ou status HTTP, nunca segredos. */
-function safeProviderError(status: number, bodyText: string): { message: string; oauthError?: string } {
+/** Sanitiza erro do provedor de auth: extrai apenas código OAuth seguro (`error`) ou status HTTP, nunca segredos (nem os `secrets` enviados e ecoados). */
+function safeProviderError(status: number, bodyText: string, secrets: string[] = []): { message: string; oauthError?: string } {
   try {
     const parsed = JSON.parse(bodyText) as Record<string, unknown>;
-    if (typeof parsed.error === 'string' && /^[A-Za-z0-9_.\-]{1,64}$/.test(parsed.error)) {
+    if (typeof parsed.error === 'string' && /^[A-Za-z0-9_.\-]{1,64}$/.test(parsed.error)
+      && !containsSensitive(parsed.error, sensitiveVariants(secrets))) {
       return {
         oauthError: parsed.error,
         message: `Provedor retornou HTTP ${status} (${parsed.error}).`,
@@ -433,12 +435,14 @@ async function pinnedAuthRequest(
     headers: Record<string, string>;
     body?: string;
     signal?: AbortSignal;
+    assertDestination?: (url: URL) => void;
   },
 ): Promise<{ status: number; ok: boolean; text: string; parsedJson: unknown }> {
   const timer = AbortSignal.timeout(AUTH_FETCH_TIMEOUT_MS);
   const signal = opts.signal ? AbortSignal.any([timer, opts.signal]) : timer;
 
   let currentUrl = parsePublicUrl(rawUrl);
+  opts.assertDestination?.(currentUrl);
   let currentMethod = opts.method;
   let currentBody = opts.body;
   let res: Response | null = null;
@@ -464,6 +468,7 @@ async function pinnedAuthRequest(
       }
       const nextUrl = parsePublicUrl(new URL(location, currentUrl).toString());
       assertRedirectOrigin(currentUrl, nextUrl);
+      opts.assertDestination?.(nextUrl);
       if (res.status === 303) {
         currentMethod = 'GET';
         currentBody = undefined;
@@ -620,7 +625,7 @@ async function refreshAuthorizationCodeToken(
 }
 
 async function fetchCustomEndpointToken(
-  userId: string,
+  svc: RestService,
   cfg: CustomTokenAuthConfig,
   signal?: AbortSignal,
 ): Promise<StoredServiceAuthToken> {
@@ -628,13 +633,14 @@ async function fetchCustomEndpointToken(
   let method: string;
   const headers: Record<string, string> = { Accept: 'application/json' };
   let body: string | undefined;
+  let instanceHeaders: RestHeaderSecret[] = [];
 
   if (cfg.source === 'endpoint') {
     if (!cfg.authEndpointId) {
       throw new RestServiceAuthError('AUTH_CONFIG_INVALID', 'Nenhum endpoint de autenticação selecionado no serviço.');
     }
     const authEp = await prisma.restEndpoint.findFirst({
-      where: { id: cfg.authEndpointId, userId },
+      where: { id: cfg.authEndpointId, userId: svc.userId },
     });
     if (!authEp) {
       throw new RestServiceAuthError('AUTH_ENDPOINT_NOT_FOUND', 'O endpoint de autenticação configurado não foi encontrado.');
@@ -645,7 +651,11 @@ async function fetchCustomEndpointToken(
     const prepared = await prepareRestReferences(authEp, storedHeaders, mappings, refSignal);
     const parsedUrl = parsePublicUrl(authEp.url);
     const resolved = await prepared.resolveHeaders(parsedUrl);
-    for (const h of resolved.headers) {
+    if (svc.definitionId && svc.instanceHeaders && authEp.serviceId === svc.id && authEp.useServiceAuth !== false) {
+      // Os campos do Omie são marcadores internos que viram corpo da requisição; nunca saem como cabeçalho.
+      instanceHeaders = decryptEndpointHeaders(svc.instanceHeaders).filter((h) => !isOmieCredentialField(h.name));
+    }
+    for (const h of applyInstanceHeaders(resolved.headers, instanceHeaders)) {
       if (h.name.trim()) headers[h.name.trim()] = h.value;
     }
     targetUrl = authEp.url;
@@ -673,9 +683,17 @@ async function fetchCustomEndpointToken(
     }
   }
 
-  const resp = await pinnedAuthRequest(targetUrl, { method, headers, body, signal });
+  const assertDestination = (url: URL) => {
+    if (instanceHeaders.length && !isInstanceDestination(svc.baseUrl, url)) {
+      throw new RestServiceAuthError(
+        'AUTH_URL_INVALID',
+        'O endpoint de autenticação precisa usar a URL base da instância para enviar os cabeçalhos dela.',
+      );
+    }
+  };
+  const resp = await pinnedAuthRequest(targetUrl, { method, headers, body, signal, assertDestination });
   if (!resp.ok) {
-    const safe = safeProviderError(resp.status, resp.text);
+    const safe = safeProviderError(resp.status, resp.text, instanceHeaders.map((h) => h.value));
     throw new RestServiceAuthError('AUTH_TOKEN_FAILED', safe.message);
   }
 
@@ -757,7 +775,7 @@ export async function refreshServiceAuthToken(
       } else if (cfg.type === 'oauth2_authorization_code') {
         nextToken = await refreshAuthorizationCodeToken(cfg, currentToken, opts.signal);
       } else {
-        nextToken = await fetchCustomEndpointToken(userId, cfg, opts.signal);
+        nextToken = await fetchCustomEndpointToken(svc, cfg, opts.signal);
       }
 
       await prisma.restService.update({

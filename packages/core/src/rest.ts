@@ -347,6 +347,20 @@ export function decryptEndpointHeaders(encrypted: string): RestHeaderSecret[] {
   return Array.isArray(parsed.headers) ? parsed.headers : [];
 }
 
+/** Cabeçalhos do endpoint com os da instância por cima, comparando nomes sem diferenciar maiúsculas. */
+export function applyInstanceHeaders(headers: RestHeaderSecret[], instanceHeaders: RestHeaderSecret[]): RestHeaderSecret[] {
+  const names = new Set(instanceHeaders.map(h => h.name.toLowerCase()));
+  return [...headers.filter(h => !names.has(h.name.toLowerCase())), ...instanceHeaders];
+}
+
+/** Lojas podem dividir a mesma origem; por isso o caminho da URL base também delimita a instância. */
+export function isInstanceDestination(baseUrl: string | null, url: URL): boolean {
+  if (!baseUrl) return false;
+  const base = new URL(baseUrl);
+  const path = base.pathname.replace(/\/+$/, '');
+  return base.origin === url.origin && (url.pathname === path || url.pathname.startsWith(path + '/'));
+}
+
 export function maskEndpointHeaders(headers: RestHeaderSecret[]): MaskedRestHeader[] {
   return headers.map((h) => ({
     name: h.name,
@@ -1062,18 +1076,14 @@ export async function executeRestEndpoint(
         select: { baseUrl: true, instanceHeaders: true },
       }), signal)
       : null;
-    const instanceBase = instance?.baseUrl ? new URL(instance.baseUrl) : null;
-    const instancePath = instanceBase?.pathname.replace(/\/+$/, '') ?? '';
     const assertInstanceDestination = (url: URL) => {
-      if (instance && (!instanceBase || instanceBase.origin !== url.origin
-        || (url.pathname !== instancePath && !url.pathname.startsWith(instancePath + '/')))) {
+      if (instance && !isInstanceDestination(instance.baseUrl, url)) {
         throw new RestValidationError('O endpoint precisa usar a URL base da instância para herdar sua autenticação.');
       }
     };
     assertInstanceDestination(initialUrl);
     const instanceHeaders = instance?.instanceHeaders ? decryptEndpointHeaders(instance.instanceHeaders) : [];
-    const instanceHeaderNames = new Set(instanceHeaders.map(h => h.name.toLowerCase()));
-    const configuredHeaders = [...resolved.headers.filter(h => !instanceHeaderNames.has(h.name.toLowerCase())), ...instanceHeaders];
+    const configuredHeaders = applyInstanceHeaders(resolved.headers, instanceHeaders);
     const defaultHeaders = [...configuredHeaders];
 
     // Herança automática da autenticação gerenciada do serviço (OAuth 2.0 / Custom Token)
