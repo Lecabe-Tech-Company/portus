@@ -1,12 +1,9 @@
 'use client';
 
-import { useEffect, useMemo, useState } from 'react';
-import { CheckSquare, Search, Square } from 'lucide-react';
+import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import { HttpMethodBadge } from '@/components/status';
-import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
-import { Input } from '@/components/ui/input';
 import {
   Offcanvas,
   OffcanvasBody,
@@ -16,9 +13,9 @@ import {
   OffcanvasHeader,
   OffcanvasTitle,
 } from '@/components/ui/offcanvas';
+import { SearchField } from '@/components/ui/search-field';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import type { EndpointScopeSummary, GrantScopeEntry, ToolSummary, Transport } from '@/lib/types';
-import { cn } from '@/lib/utils';
 
 export interface OffcanvasConnectorItem {
   id: string;
@@ -30,9 +27,38 @@ export interface OffcanvasConnectorItem {
   endpoints?: EndpointScopeSummary[];
 }
 
+const EMPTY = 'py-8 text-center text-[13px] text-[var(--muted)]';
+
+function SelectionBar({ text, onAll, onNone }: { text: string; onAll: () => void; onNone: () => void }) {
+  return (
+    <div className="mb-2 flex flex-wrap items-center justify-between gap-2 text-[13px]">
+      <span role="status" className="text-[var(--muted)]">{text}</span>
+      <span className="flex gap-1">
+        <Button type="button" variant="ghost" className="max-lg:h-10" onClick={onAll}>Marcar todas</Button>
+        <Button type="button" variant="ghost" className="max-lg:h-10" onClick={onNone}>Limpar</Button>
+      </span>
+    </div>
+  );
+}
+
+function CheckRow({ checked, onToggle, title, text, aside }: { checked: boolean; onToggle: () => void; title: ReactNode; text?: string; aside?: ReactNode }) {
+  return (
+    <li className="border-t border-[var(--border)] first:border-t-0">
+      <label className="flex min-h-10 items-start gap-3 rounded-[var(--radius-control)] px-3 py-2 text-[13px] leading-5 hover:bg-[var(--surface-hover)]">
+        <Checkbox checked={checked} onCheckedChange={onToggle} className="mt-px" />
+        <span className="min-w-0 flex-1 [overflow-wrap:anywhere]">
+          <span className="block text-[var(--title)]">{title}</span>
+          {text && <span className="line-clamp-2 text-[var(--muted)]">{text}</span>}
+        </span>
+        {aside && <span className="shrink-0 text-[var(--muted)]">{aside}</span>}
+      </label>
+    </li>
+  );
+}
+
 /**
  * Offcanvas lateral (30% em telas grandes, 50% em telas médias, 100% no celular)
- * para gerenciar ferramentas e endpoints liberados de um conector em grid com checkboxes + botão Salvar.
+ * para escolher as ferramentas e os endpoints de um conector que uma conexão pode usar.
  */
 export function ConnectorToolsOffcanvas({
   open,
@@ -140,142 +166,51 @@ export function ConnectorToolsOffcanvas({
   const showBothTabs = isBuiltin && endpoints.length > 0 && tools.length > 0;
   const defaultTab = isBuiltin && endpoints.length > 0 ? 'endpoints' : 'tools';
 
-  const ToolsGrid = (
-    <div className="space-y-3">
-      <div className="flex flex-wrap items-center justify-between gap-2 text-[12px]">
-        <span className="text-[var(--muted)]">
-          <strong className="tabular text-[var(--title)]">{selectedTools.size}</strong> de {tools.length} ferramentas
-          liberadas
-        </span>
-        <div className="flex items-center gap-1.5">
-          <Button
-            type="button"
-            variant="ghost"
-            size="sm"
-            onClick={() => setSelectedTools(new Set(tools.map((t) => t.name)))}
-          >
-            <CheckSquare className="h-3.5 w-3.5" /> Todas
-          </Button>
-          <Button type="button" variant="ghost" size="sm" onClick={() => setSelectedTools(new Set())}>
-            <Square className="h-3.5 w-3.5" /> Limpar
-          </Button>
-        </div>
-      </div>
-
-      {filteredTools.length === 0 ? (
-        <p className="py-8 text-center text-[12.5px] text-[var(--muted)]">Nenhuma ferramenta encontrada.</p>
-      ) : (
-        <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
-          {filteredTools.map((t) => {
-            const checked = selectedTools.has(t.name);
-            return (
-              <label
-                key={t.name}
-                className={cn(
-                  'flex cursor-pointer items-start gap-2.5 rounded-[var(--radius-control)] border p-2.5 transition-colors',
-                  checked
-                    ? 'border-[var(--accent)] bg-[var(--accent-soft)]/70'
-                    : 'border-[var(--border)] bg-[var(--surface)] hover:bg-[var(--surface-muted)]',
-                )}
-              >
-                <Checkbox checked={checked} onCheckedChange={() => toggleTool(t.name)} className="mt-0.5" />
-                <span className="min-w-0 flex-1">
-                  <span className="code-block block break-all text-[12px] font-medium text-[var(--title)]">
-                    {t.name}
-                  </span>
-                  {t.readOnly && (
-                    <Badge variant="positive" className="mt-1">
-                      leitura
-                    </Badge>
-                  )}
-                  {t.description && (
-                    <span className="mt-1 line-clamp-2 block text-[11.5px] leading-4 text-[var(--muted)]">
-                      {t.description}
-                    </span>
-                  )}
-                </span>
-              </label>
-            );
-          })}
-        </div>
-      )}
-    </div>
+  const toolsPanel = (
+    <>
+      <SelectionBar
+        text={`${selectedTools.size} de ${tools.length} ferramentas`}
+        onAll={() => setSelectedTools(new Set(tools.map((t) => t.name)))}
+        onNone={() => setSelectedTools(new Set())}
+      />
+      {filteredTools.length === 0 && <p className={EMPTY}>Nenhuma ferramenta encontrada.</p>}
+      <ul>
+        {filteredTools.map((t) => (
+          <CheckRow key={t.name} checked={selectedTools.has(t.name)} onToggle={() => toggleTool(t.name)} title={<span className="font-mono">{t.name}</span>} text={t.description} aside={t.readOnly ? 'Só lê' : undefined} />
+        ))}
+      </ul>
+    </>
   );
 
-  const EndpointsGrid = (
-    <div className="space-y-4">
-      <div className="flex flex-wrap items-center justify-between gap-2 text-[12px]">
-        <span className="text-[var(--muted)]">
-          <strong className="tabular text-[var(--title)]">{selectedEndpoints.size}</strong> de {endpoints.length}{' '}
-          endpoints liberados
-        </span>
-        <div className="flex items-center gap-1.5">
-          <Button
-            type="button"
-            variant="ghost"
-            size="sm"
-            onClick={() => setSelectedEndpoints(new Set(endpoints.map((e) => e.id)))}
-          >
-            <CheckSquare className="h-3.5 w-3.5" /> Todos
-          </Button>
-          <Button type="button" variant="ghost" size="sm" onClick={() => setSelectedEndpoints(new Set())}>
-            <Square className="h-3.5 w-3.5" /> Limpar
-          </Button>
-        </div>
-      </div>
-
-      {groupedEndpoints.length === 0 ? (
-        <p className="py-8 text-center text-[12.5px] text-[var(--muted)]">Nenhum endpoint encontrado.</p>
-      ) : (
-        groupedEndpoints.map((group) => {
-          const checkedInGroup = group.items.filter((e) => selectedEndpoints.has(e.id)).length;
-          const allChecked = checkedInGroup === group.items.length;
-          return (
-            <div key={group.key} className="space-y-2 border-t border-[var(--border)] pt-3 first:border-t-0 first:pt-0">
-              <div className="flex items-center justify-between gap-2">
-                <label className="flex cursor-pointer items-center gap-2 text-[12.5px] font-semibold text-[var(--title)]">
-                  <Checkbox
-                    checked={allChecked}
-                    onCheckedChange={(v) => toggleApiGroup(group.items, Boolean(v))}
-                  />
-                  <span>{group.name}</span>
-                  <span className="tabular text-[11.5px] font-normal text-[var(--muted)]">
-                    ({checkedInGroup}/{group.items.length})
-                  </span>
-                </label>
-              </div>
-              <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
-                {group.items.map((ep) => {
-                  const checked = selectedEndpoints.has(ep.id);
-                  return (
-                    <label
-                      key={ep.id}
-                      className={cn(
-                        'flex cursor-pointer items-start gap-2 rounded-[var(--radius-control)] border p-2.5 transition-colors',
-                        checked
-                          ? 'border-[var(--accent)] bg-[var(--accent-soft)]/70'
-                          : 'border-[var(--border)] bg-[var(--surface)] hover:bg-[var(--surface-muted)]',
-                      )}
-                    >
-                      <Checkbox checked={checked} onCheckedChange={() => toggleEndpoint(ep.id)} className="mt-0.5" />
-                      <span className="min-w-0 flex-1">
-                        <span className="flex items-center gap-1.5">
-                          <HttpMethodBadge method={ep.method} />
-                          <span className="truncate text-[12px] font-medium text-[var(--title)]">{ep.name}</span>
-                        </span>
-                        <span className="code-block mt-0.5 block truncate text-[11px] text-[var(--muted)]">
-                          {ep.slug}
-                        </span>
-                      </span>
-                    </label>
-                  );
-                })}
-              </div>
-            </div>
-          );
-        })
-      )}
-    </div>
+  const endpointsPanel = (
+    <>
+      <SelectionBar
+        text={`${selectedEndpoints.size} de ${endpoints.length} endpoints`}
+        onAll={() => setSelectedEndpoints(new Set(endpoints.map((e) => e.id)))}
+        onNone={() => setSelectedEndpoints(new Set())}
+      />
+      {groupedEndpoints.length === 0 && <p className={EMPTY}>Nenhum endpoint encontrado.</p>}
+      {groupedEndpoints.map((group) => {
+        const checkedInGroup = group.items.filter((e) => selectedEndpoints.has(e.id)).length;
+        return (
+          <section key={group.key} aria-label={group.name} className="mt-4">
+            <label className="flex min-h-10 items-center gap-3 px-3 text-[13px] font-semibold text-[var(--title)]">
+              <Checkbox
+                checked={checkedInGroup === 0 ? false : checkedInGroup === group.items.length ? true : 'indeterminate'}
+                onCheckedChange={(v) => toggleApiGroup(group.items, v === true)}
+              />
+              <span className="min-w-0 flex-1 [overflow-wrap:anywhere]">{group.name}</span>
+              <span className="tabular font-normal text-[var(--muted)]">{checkedInGroup} de {group.items.length}</span>
+            </label>
+            <ul>
+              {group.items.map((ep) => (
+                <CheckRow key={ep.id} checked={selectedEndpoints.has(ep.id)} onToggle={() => toggleEndpoint(ep.id)} title={ep.name} text={ep.slug} aside={<HttpMethodBadge method={ep.method} />} />
+              ))}
+            </ul>
+          </section>
+        );
+      })}
+    </>
   );
 
   return (
@@ -284,45 +219,32 @@ export function ConnectorToolsOffcanvas({
         <OffcanvasHeader>
           <OffcanvasTitle>{connector.name}</OffcanvasTitle>
           <OffcanvasDescription>
-            Selecione as ferramentas{isBuiltin ? ' e endpoints' : ''} que esta credencial pode acessar neste conector.
+            Escolha as ferramentas{isBuiltin ? ' e os endpoints' : ''} que esta conexão pode usar.
           </OffcanvasDescription>
         </OffcanvasHeader>
 
         <div className="shrink-0 border-b border-[var(--border)] px-5 py-3">
-          <div className="relative">
-            <Search
-              className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-[var(--placeholder)]"
-              aria-hidden="true"
-            />
-            <Input
-              type="search"
-              aria-label="Buscar ferramentas ou endpoints"
-              placeholder={isBuiltin ? 'Buscar endpoint, API ou ferramenta…' : 'Buscar ferramenta…'}
-              className="pl-8"
-              value={query}
-              onChange={(e) => setQuery(e.target.value)}
-            />
-          </div>
+          <SearchField label={isBuiltin ? 'Buscar endpoint, API ou ferramenta' : 'Buscar ferramenta'} value={query} onChange={setQuery} />
         </div>
 
         <OffcanvasBody>
           {showBothTabs ? (
             <Tabs defaultValue={defaultTab}>
-              <TabsList className="mb-4">
+              <TabsList className="mb-4" aria-label="O que liberar">
                 <TabsTrigger value="endpoints">
-                  Endpoints ({selectedEndpoints.size}/{endpoints.length})
+                  Endpoints <span className="tabular font-normal text-[var(--muted)]">{selectedEndpoints.size}</span>
                 </TabsTrigger>
                 <TabsTrigger value="tools">
-                  Ferramentas ({selectedTools.size}/{tools.length})
+                  Ferramentas <span className="tabular font-normal text-[var(--muted)]">{selectedTools.size}</span>
                 </TabsTrigger>
               </TabsList>
-              <TabsContent value="endpoints">{EndpointsGrid}</TabsContent>
-              <TabsContent value="tools">{ToolsGrid}</TabsContent>
+              <TabsContent value="endpoints">{endpointsPanel}</TabsContent>
+              <TabsContent value="tools">{toolsPanel}</TabsContent>
             </Tabs>
           ) : isBuiltin && endpoints.length > 0 ? (
-            EndpointsGrid
+            endpointsPanel
           ) : (
-            ToolsGrid
+            toolsPanel
           )}
         </OffcanvasBody>
 
