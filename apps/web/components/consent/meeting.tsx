@@ -1,6 +1,6 @@
-import { Fragment } from 'react';
 import { Bot, Check, Lock, X } from 'lucide-react';
 import { LogoMark } from '@/components/brand';
+import { Breakable } from '@/components/breakable';
 import { cn } from '@/lib/utils';
 
 export type Outcome = 'asking' | 'approved' | 'denied';
@@ -22,16 +22,8 @@ const WIRE = {
 
 const SIDE = 'flex min-h-36 min-w-0 flex-col justify-between gap-3 rounded-3xl p-3 sm:min-h-[160px] sm:p-6';
 const NAME = 'display line-clamp-2 text-[18px] leading-6 [overflow-wrap:anywhere] sm:text-[28px] sm:leading-8';
+const ADDRESS = 'block text-[12px] leading-4 [overflow-wrap:anywhere] sm:text-[13px] sm:leading-5';
 const MARK = 'grid size-12 shrink-0 place-items-center rounded-2xl sm:size-12';
-
-/** Endereço longo quebra depois de ponto, arroba ou hífen, e não no meio de uma palavra. */
-function Address({ value }: { value: string }) {
-  return (
-    <span className="block text-[12px] leading-4 [overflow-wrap:anywhere] sm:text-[13px] sm:leading-5">
-      {value.split(/(?<=[@.-])/).map((part, index) => <Fragment key={index}>{part}<wbr /></Fragment>)}
-    </span>
-  );
-}
 
 /** O agente de um lado, a pessoa do outro, e o cadeado no meio mostrando em que pé está o pedido. */
 export function Meeting({ clientName, redirectHost, email, outcome }: { clientName: string; redirectHost: string; email: string; outcome: Outcome }) {
@@ -46,7 +38,7 @@ export function Meeting({ clientName, redirectHost, email, outcome }: { clientNa
         </span>
         <span className="min-w-0">
           <span className={NAME}>{clientName}</span>
-          <Address value={redirectHost} />
+          <span className={ADDRESS}><Breakable text={redirectHost} /></span>
         </span>
       </div>
       <div aria-hidden="true" className={cn('relative -mx-1 h-1 self-center transition-colors duration-300', line)}>
@@ -58,7 +50,7 @@ export function Meeting({ clientName, redirectHost, email, outcome }: { clientNa
         <span className={cn(MARK, 'bg-white/10')}><LogoMark /></span>
         <span className="min-w-0 max-w-full">
           <span className={NAME}>Você</span>
-          <Address value={email} />
+          <span className={ADDRESS}><Breakable text={email} /></span>
         </span>
       </div>
     </div>
