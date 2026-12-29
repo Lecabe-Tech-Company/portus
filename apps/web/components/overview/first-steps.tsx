@@ -72,6 +72,7 @@ export function FirstSteps({ step, installed, available }: { step: number; insta
           );
         })}
       </ol>
+      <p className="text-[14px]">Prefere ler antes? <Link href="/guides/primeira-chamada" className="font-[475] text-[var(--accent-strong)] underline-offset-4 hover:underline">Veja o passo a passo</Link></p>
     </section>
   );
 }
