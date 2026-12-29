@@ -838,7 +838,7 @@ export default function InstallationDetailPage({ params }: { params: Promise<{ i
         )}
         {inst.newerVersion && (
           <div className="flex flex-wrap items-center gap-3 rounded-[var(--radius-control)] border border-[var(--info-border)] bg-[var(--info-soft)] px-4 py-3 text-[13px]">
-            <ArrowUpCircle className="h-4 w-4 text-[var(--accent)]" aria-hidden="true" />
+            <ArrowUpCircle className="h-4 w-4 text-[var(--accent-strong)]" aria-hidden="true" />
             <span className="flex-1">
               {inst.newerVersion.official ? (
                 <>Há um <strong>conector oficial</strong> para este MCP, com o app OAuth do Plugway. Ao atualizar, você autoriza de novo.</>
@@ -857,7 +857,7 @@ export default function InstallationDetailPage({ params }: { params: Promise<{ i
       </div>
 
       <Tabs className="flex min-h-[320px] flex-1 flex-col" value={currentTab} onValueChange={(v) => setActiveTab(v as 'tools' | 'config' | 'calls' | 'guide')}>
-        <TabsList aria-label="Seções do conector" className={`mb-3 grid h-auto w-full shrink-0 ${showGuide ? 'grid-cols-2' : 'grid-cols-3'} rounded-lg p-1 sm:inline-flex sm:w-fit [&>button]:h-11 [&>button]:rounded-md [&>button]:px-1 sm:[&>button]:h-8 sm:[&>button]:px-3`}>
+        <TabsList aria-label="Seções do conector" className="mb-3 shrink-0">
           <TabsTrigger value="tools">Ferramentas</TabsTrigger>
           <TabsTrigger value="config">Configuração</TabsTrigger>
           <TabsTrigger value="calls">Chamadas</TabsTrigger>
@@ -929,7 +929,7 @@ export default function InstallationDetailPage({ params }: { params: Promise<{ i
             <p className="text-[12.5px] text-[var(--muted)]">Últimas chamadas recebidas por este conector.</p>
             <Link
               href={`/logs?installationId=${inst.id}`}
-              className="inline-flex items-center gap-1 text-[12.5px] font-medium text-[var(--accent)] hover:underline"
+              className="inline-flex items-center gap-1 text-[12.5px] font-medium text-[var(--accent-strong)] hover:underline"
             >
               Ver histórico completo <ExternalLink className="h-3 w-3" aria-hidden="true" />
             </Link>

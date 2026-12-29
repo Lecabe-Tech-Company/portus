@@ -77,7 +77,7 @@ function LoginForm() {
         onChange={(e) => setPassword(e.target.value)}
         error={fields.password}
         aside={
-          <Link href="/forgot-password" className="text-[12.5px] font-medium text-[var(--accent)] hover:underline">
+          <Link href="/forgot-password" className="text-[12.5px] font-medium text-[var(--accent-strong)] hover:underline">
             Esqueci a senha
           </Link>
         }
@@ -94,7 +94,7 @@ export default function LoginPage() {
       footer={
         <>
           Novo no Plugway?{' '}
-          <Link href="/register" className="font-medium text-[var(--accent)] hover:underline">
+          <Link href="/register" className="font-medium text-[var(--accent-strong)] hover:underline">
             Criar conta
           </Link>
         </>

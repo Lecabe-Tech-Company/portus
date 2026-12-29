@@ -363,7 +363,7 @@ export default function StoredValuesPage() {
                   <TableCell className="md:min-w-[180px]">
                     <div className="flex items-start gap-2.5">
                       {v.kind === 'secret' ? (
-                        <LockKeyhole className="mt-0.5 h-4 w-4 shrink-0 text-[var(--accent)]" aria-hidden="true" />
+                        <LockKeyhole className="mt-0.5 h-4 w-4 shrink-0 text-[var(--accent-strong)]" aria-hidden="true" />
                       ) : (
                         <Braces className="mt-0.5 h-4 w-4 shrink-0 text-[var(--muted)]" aria-hidden="true" />
                       )}
@@ -409,7 +409,7 @@ export default function StoredValuesPage() {
                     <button
                       type="button"
                       onClick={() => setUsage(v)}
-                      className="cursor-pointer text-[12.5px] font-medium text-[var(--accent)] underline-offset-4 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--focus-ring)]"
+                      className="cursor-pointer text-[12.5px] font-medium text-[var(--accent-strong)] underline-offset-4 hover:underline"
                     >
                       Ver endpoints
                     </button>

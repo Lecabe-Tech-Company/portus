@@ -10,29 +10,26 @@ import { cn } from '@/lib/utils';
  */
 const buttonVariants = cva(
   [
-    'relative inline-flex cursor-pointer select-none items-center justify-center gap-1.5 whitespace-nowrap rounded-[var(--radius-control)] font-medium',
-    'transition-[background-color,color,border-color,translate] duration-150 motion-safe:hover:-translate-y-px motion-safe:active:translate-y-0',
-    'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--focus-ring)] focus-visible:ring-offset-1 focus-visible:ring-offset-[var(--surface)]',
+    'relative inline-flex cursor-pointer select-none items-center justify-center gap-1.5 whitespace-nowrap rounded-[var(--radius-control)] font-[475]',
     'disabled:pointer-events-none disabled:opacity-50 aria-busy:pointer-events-none',
     "[&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-3.5",
   ].join(' '),
   {
     variants: {
       variant: {
-        default: 'bg-[var(--accent)] text-[var(--on-accent)] hover:bg-[var(--accent-hover)]',
-        primary: 'bg-[var(--accent)] text-[var(--on-accent)] hover:bg-[var(--accent-hover)]',
-        golden: 'bg-[#F4B13B] text-[#0F3D3A] hover:bg-[#E5A02A]',
-        outline: 'border border-[var(--border-strong)] bg-[var(--surface)] text-[var(--title)] hover:bg-[var(--surface-muted)]',
-        secondary: 'bg-[var(--surface-warm)] text-[var(--title)] hover:bg-[var(--surface-muted)]',
-        ghost: 'text-[var(--text)] hover:bg-[var(--surface-muted)] hover:text-[var(--title)]',
-        destructive: 'bg-[var(--danger)] text-white hover:bg-[var(--danger-hover)]',
-        'destructive-outline': 'border border-[var(--danger-border)] bg-[var(--surface)] text-[var(--danger)] hover:bg-[var(--danger-soft)]',
-        link: 'h-auto px-0 text-[var(--accent)] underline-offset-4 hover:underline',
+        default: 'bg-[var(--accent)] font-semibold text-[var(--on-accent)] hover:bg-[var(--accent-hover)]',
+        primary: 'bg-[var(--accent)] font-semibold text-[var(--on-accent)] hover:bg-[var(--accent-hover)]',
+        outline: 'border border-[var(--accent)] bg-[var(--accent-soft)] text-[var(--title)] hover:bg-[var(--accent-soft-hover)]',
+        secondary: 'bg-[var(--tile)] text-[var(--title)] hover:bg-[var(--surface-hover)]',
+        ghost: 'text-[var(--text)] hover:bg-[var(--surface-hover)] hover:text-[var(--title)]',
+        destructive: 'bg-[var(--danger)] font-semibold text-[var(--surface)] hover:bg-[var(--danger-hover)]',
+        'destructive-outline': 'border border-[var(--danger-border)] bg-[var(--danger-soft)] text-[var(--danger)] hover:border-[var(--danger)]',
+        link: 'h-auto px-0 text-[var(--accent-strong)] underline-offset-4 hover:underline',
       },
       size: {
-        default: 'h-8 px-3 text-[13px]',
-        sm: 'h-7 px-2.5 text-[12px]',
-        lg: 'h-9 px-4 text-[13px]',
+        default: 'h-8 px-4 text-[13px]',
+        sm: 'h-7 px-3 text-[12px]',
+        lg: 'h-10 px-6 text-[14px]',
         icon: 'size-8 text-[13px]',
         'icon-sm': 'size-7 text-[12px]',
       },

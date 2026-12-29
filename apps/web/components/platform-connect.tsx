@@ -203,7 +203,7 @@ export function PlatformConnect({
             <a
               href={deepUrl}
               style={{ backgroundColor: current.bg, color: current.fg }}
-              className="inline-flex min-h-11 items-center gap-2 rounded-[var(--radius-control)] px-3.5 text-[13px] font-medium transition-opacity hover:underline underline-offset-4 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--focus-ring)] focus-visible:ring-offset-1 focus-visible:ring-offset-[var(--surface)]"
+              className="inline-flex min-h-11 items-center gap-2 rounded-[var(--radius-control)] px-3.5 text-[13px] font-medium transition-opacity hover:underline underline-offset-4"
             >
               <PlatformIcon platform={current} />
               <span>{current.deepLinkLabel}</span>
@@ -227,7 +227,7 @@ export function PlatformConnect({
                   aria-checked={scope === s}
                   onClick={() => setScope(s)}
                   className={cn(
-                    'h-7 cursor-pointer rounded-[6px] px-3 text-[12px] font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--focus-ring)]',
+                    'h-7 cursor-pointer rounded-[6px] px-3 text-[12px] font-medium transition-colors',
                     scope === s ? 'bg-[var(--surface)] text-[var(--title)]' : 'text-[var(--muted)] hover:text-[var(--title)]',
                   )}
                 >
@@ -273,7 +273,7 @@ export function PlatformConnect({
                 color: p.fg,
               }}
               className={cn(
-                'group inline-flex min-h-11 border border-[var(--border-strong)] cursor-pointer items-center gap-2.5 rounded-[var(--radius-control)] px-3.5 text-[13px] font-medium transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--focus-ring)] focus-visible:ring-offset-1 focus-visible:ring-offset-[var(--surface)]',
+                'group inline-flex min-h-11 border border-[var(--border-strong)] cursor-pointer items-center gap-2.5 rounded-[var(--radius-control)] px-3.5 text-[13px] font-medium transition-all',
                 'hover:underline underline-offset-4',
                 !popover && active && 'ring-2 ring-[var(--title)] ring-offset-2 ring-offset-[var(--background)]',
               )}

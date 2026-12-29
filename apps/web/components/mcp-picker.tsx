@@ -120,11 +120,11 @@ export function McpPicker({
       <button
         type="button"
         onClick={() => setEditingId(item.id)}
-        className="inline-flex cursor-pointer items-center gap-1.5 rounded-[var(--radius-control)] border border-[var(--border)] bg-[var(--surface)] px-2.5 py-1 text-[12.5px] font-medium text-[var(--title)] transition-colors hover:border-[var(--accent)] hover:bg-[var(--surface-warm)]/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--focus-ring)]"
+        className="inline-flex cursor-pointer items-center gap-1.5 rounded-[var(--radius-control)] border border-[var(--border)] bg-[var(--surface)] px-2.5 py-1 text-[12.5px] font-medium text-[var(--title)] transition-colors hover:border-[var(--accent)] hover:bg-[var(--surface-warm)]/60"
       >
-        <SlidersHorizontal className="h-3.5 w-3.5 text-[var(--accent)]" aria-hidden="true" />
+        <SlidersHorizontal className="h-3.5 w-3.5 text-[var(--accent-strong)]" aria-hidden="true" />
         <span className="tabular">{parts.join(' · ')}</span>
-        {restricted && <Badge variant="golden">Filtrado</Badge>}
+        {restricted && <Badge variant="highlight">Filtrado</Badge>}
       </button>
     );
   }

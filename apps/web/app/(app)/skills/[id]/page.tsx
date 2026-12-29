@@ -136,7 +136,7 @@ function RevisionView({pkg, revision, reload}: {pkg: PackageDetail; revision: Sk
     {conflict && <Button variant="outline" className="justify-self-start" onClick={() => void reload()}>Recarregar seleção publicada</Button>}
     <div className="grid gap-2">
       <Button loading={busy} disabled={!ids.length || conflict || unresolved.length > 0 || missing.length > 0} onClick={() => void publish()}>Publicar seleção</Button>
-      <Link href="/credentials" className="text-center text-[12.5px] text-[var(--accent)] underline underline-offset-4">Depois, liberar por credencial</Link>
+      <Link href="/credentials" className="text-center text-[12.5px] text-[var(--accent-strong)] underline underline-offset-4">Depois, liberar por credencial</Link>
     </div>
     <Evidence revision={revision} reload={reload} />
     <details>
@@ -147,7 +147,7 @@ function RevisionView({pkg, revision, reload}: {pkg: PackageDetail; revision: Sk
         <p>{a.client === 'any' ? 'Ambos os clientes' : clients[a.client as keyof typeof clients] ?? a.client} · {a.platform === 'any' ? 'Independente do sistema' : a.platform === 'win32-x64' ? 'Windows x64' : a.platform} · {(a.size / 1048576).toLocaleString('pt-BR', {maximumFractionDigits: 2})} MiB</p>
         <p>{plugins ? 'Plugin nativo' : a.requiresInstaller ? 'Executa instalador no projeto' : 'Pronto para uso após extração'} · {a.skillKeys.map(key => byKey.get(key)?.sourcePath ?? byKey.get(key)?.name ?? key).join(', ')}</p>
         <p className="whitespace-pre-wrap break-words text-[var(--muted)]">{a.instructions}</p>
-        <a href={`/api/skills/revisions/${revision.id}/artifacts/${a.sha256}`} download className="mt-1 inline-block font-medium text-[var(--accent)] underline underline-offset-4">Baixar ZIP completo</a>
+        <a href={`/api/skills/revisions/${revision.id}/artifacts/${a.sha256}`} download className="mt-1 inline-block font-medium text-[var(--accent-strong)] underline underline-offset-4">Baixar ZIP completo</a>
       </li>)}</ul>
     </details>
     </aside>

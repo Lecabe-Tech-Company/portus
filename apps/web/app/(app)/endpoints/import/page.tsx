@@ -56,7 +56,7 @@ const SUPPORTED_BADGES = [
 
 const METHODS: (HttpMethod | 'all')[] = ['all', 'GET', 'POST', 'PUT', 'PATCH', 'DELETE'];
 const SELECT_CLS =
-  'h-9 w-full rounded-[var(--radius-control)] border border-[var(--border)] bg-[var(--surface)] px-2.5 text-[13px] text-[var(--title)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--focus-ring)] focus-visible:ring-offset-1 focus-visible:ring-offset-[var(--surface)]';
+  'h-9 w-full rounded-[var(--radius-control)] border border-[var(--border)] bg-[var(--surface)] px-2.5 text-[13px] text-[var(--title)]';
 
 export default function ImportApiPage() {
   return <Suspense fallback={<PageHeader title="Importar API" />}><ImportApiRoute /></Suspense>;
@@ -456,7 +456,7 @@ function ImportApiFlow({ preset }: { preset: string }) {
                   {officialSlug && officialApis.data && !officialApi && <ErrorState message="Esta API não foi encontrada no catálogo. Escolha outra API." />}
                   {officialApi && <div className="grid gap-2 text-sm text-[var(--muted)]">
                     <p>{officialApi.setup}</p>
-                    <a href={officialApi.docsUrl} target="_blank" rel="noreferrer" className="w-fit text-[var(--accent)] underline">Documentação do fornecedor</a>
+                    <a href={officialApi.docsUrl} target="_blank" rel="noreferrer" className="w-fit text-[var(--accent-strong)] underline">Documentação do fornecedor</a>
                   </div>}
                 </div>
               ) : sourceMode === 'url' ? (

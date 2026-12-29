@@ -34,7 +34,7 @@ export default function ForgotPasswordPage() {
       title="Redefinir senha"
       description={sent ? undefined : "Informe o email da conta para receber um link de redefinição."}
       footer={
-        <Link href="/login" className="font-medium text-[var(--accent)] hover:underline">
+        <Link href="/login" className="font-medium text-[var(--accent-strong)] hover:underline">
           Voltar para o login
         </Link>
       }

@@ -182,9 +182,9 @@ export default function TokensPage() {
           </Panel>
 
           <Tabs defaultValue="connectors" className={`min-w-0 ${sections.hiddenUnless('detalhe')}`}>
-            <TabsList aria-label="Detalhamento dos tokens" className="mb-3 h-10">
-              <TabsTrigger value="connectors" className="h-9 text-sm">Por conector</TabsTrigger>
-              <TabsTrigger value="tools" className="h-9 text-sm">Por ferramenta</TabsTrigger>
+            <TabsList aria-label="Detalhamento dos tokens" className="mb-3">
+              <TabsTrigger value="connectors">Por conector</TabsTrigger>
+              <TabsTrigger value="tools">Por ferramenta</TabsTrigger>
             </TabsList>
             <TabsContent value="connectors">
           <Panel className="overflow-hidden rounded-[var(--radius-card)] border bg-[var(--surface)]">

@@ -173,7 +173,7 @@ export function GroupedPicker({
             {visible.length > 0 && (
               <button
                 type="button"
-                className="shrink-0 rounded px-2 py-1 text-[12px] font-medium text-[var(--accent)] hover:bg-[var(--surface-muted)]"
+                className="shrink-0 rounded px-2 py-1 text-[12px] font-medium text-[var(--accent-strong)] hover:bg-[var(--surface-muted)]"
                 onClick={() => setMany(visibleIds, triState(visibleIds, sel) !== true)}
               >
                 {triState(visibleIds, sel) === true ? 'Desmarcar estes' : `Marcar estes (${visible.length})`}

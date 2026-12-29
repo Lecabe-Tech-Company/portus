@@ -25,7 +25,7 @@ export function RestServiceAuthDialog({
       <DialogContent size="lg">
         <DialogHeader>
           <DialogTitle className="flex items-center gap-2">
-            <KeyRound className="h-4 w-4 text-[var(--accent)]" />
+            <KeyRound className="h-4 w-4 text-[var(--accent-strong)]" />
             Autenticação da API — {service.name}
           </DialogTitle>
           <DialogDescription>

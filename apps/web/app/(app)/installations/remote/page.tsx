@@ -195,7 +195,7 @@ export default function CustomRemoteConnectorPage() {
                 aria-checked={auth === val}
                 onClick={() => setAuth(val)}
                 className={cn(
-                  'flex cursor-pointer flex-col items-start rounded-[var(--radius-control)] border p-3 text-left max-sm:justify-center max-sm:p-2 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--focus-ring)]',
+                  'flex cursor-pointer flex-col items-start rounded-[var(--radius-control)] border p-3 text-left max-sm:justify-center max-sm:p-2 transition-colors',
                   auth === val
                     ? 'border-[var(--accent)] bg-[var(--accent-soft)]'
                     : 'border-[var(--border)] bg-[var(--surface)] hover:bg-[var(--surface-muted)]',

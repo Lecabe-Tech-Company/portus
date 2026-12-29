@@ -69,7 +69,7 @@ export function OAuthClientFields({
                 href={guide.consoleUrl}
                 target="_blank"
                 rel="noopener noreferrer"
-                className="mt-2 inline-flex items-center gap-1 font-medium text-[var(--accent)] hover:underline"
+                className="mt-2 inline-flex items-center gap-1 font-medium text-[var(--accent-strong)] hover:underline"
               >
                 Abrir console do {guide.name} <ExternalLink className="h-3 w-3" aria-hidden="true" />
               </a>

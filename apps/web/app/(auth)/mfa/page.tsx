@@ -45,7 +45,7 @@ function MfaForm() {
         onChange={(e) => setCode(e.target.value)}
         className="code-block tracking-[0.2em]"
         aside={
-          <button type="button" onClick={() => { setRecovery((v) => !v); setCode(''); setError(null); }} className="cursor-pointer text-[12.5px] font-medium text-[var(--accent)] hover:underline">
+          <button type="button" onClick={() => { setRecovery((v) => !v); setCode(''); setError(null); }} className="cursor-pointer text-[12.5px] font-medium text-[var(--accent-strong)] hover:underline">
             {recovery ? 'Usar o app autenticador' : 'Usar código de recuperação'}
           </button>
         }

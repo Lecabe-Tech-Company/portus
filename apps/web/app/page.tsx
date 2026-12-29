@@ -5,7 +5,7 @@ import { ClientSnippets } from '@/components/client-snippets';
 import { AgentTerminal, CredentialsMockup, InstallationMockup, OAuthMockup, ObservabilityMockup, SandboxMockup } from '@/components/landing/mockups';
 
 const cta =
-  'inline-flex h-11 cursor-pointer items-center justify-center gap-2 rounded-[10px] px-5 text-[14px] font-medium transition-colors duration-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--focus-ring)] focus-visible:ring-offset-1 focus-visible:ring-offset-[var(--surface)]';
+  'inline-flex h-11 cursor-pointer items-center justify-center gap-2 rounded-[10px] px-5 text-[14px] font-medium transition-colors duration-200';
 
 function Section({
   id,
@@ -28,14 +28,14 @@ function Section({
     <section id={id} className="border-t border-[var(--border)] py-20 sm:py-24">
       <div className={`mx-auto grid max-w-6xl grid-cols-1 items-center gap-12 px-4 sm:px-6 lg:grid-cols-2 lg:gap-16 ${reverse ? 'lg:[&>div:first-child]:order-2' : ''}`}>
         <div>
-          <p className="eyebrow text-[var(--accent)]">{eyebrow}</p>
+          <p className="eyebrow text-[var(--accent-strong)]">{eyebrow}</p>
           <h2 className="section-title mt-3">{title}</h2>
           <p className="mt-4 max-w-lg text-[16px] leading-7 text-[var(--muted)]">{sub}</p>
           {bullets && (
             <ul className="mt-6 grid gap-2.5">
               {bullets.map((b) => (
                 <li key={b} className="flex gap-2.5 text-[14.5px] text-[var(--text)]">
-                  <Check className="mt-0.5 h-4 w-4 shrink-0 text-[var(--accent)]" aria-hidden="true" />
+                  <Check className="mt-0.5 h-4 w-4 shrink-0 text-[var(--accent-strong)]" aria-hidden="true" />
                   {b}
                 </li>
               ))}
@@ -72,7 +72,7 @@ export default function Landing() {
             <Link href="/login" className="inline-flex h-10 items-center rounded-[10px] px-3 text-[13.5px] text-white/80 transition-colors hover:text-white">
               Entrar
             </Link>
-            <Link href="/register" className="inline-flex h-10 items-center rounded-[10px] bg-white px-3.5 text-[13.5px] font-medium text-[#0B0A1A] transition-colors hover:bg-white/90">
+            <Link href="/register" className="inline-flex h-10 items-center rounded-[10px] bg-white px-3.5 text-[13.5px] font-medium text-[var(--graphite)] transition-colors hover:bg-white/90">
               Começar
             </Link>
           </div>
@@ -93,7 +93,7 @@ export default function Landing() {
               Use um único endereço MCP. Escolha quais conectores, endpoints e skills cada credencial libera e acompanhe as chamadas pelo painel.
             </p>
             <div className="mt-8 flex flex-wrap gap-3">
-              <Link href="/register" className={`${cta} bg-[var(--golden)] text-[#191711] hover:bg-[#ffd185]`}>
+              <Link href="/register" className={`${cta} bg-[var(--copper)] text-[var(--graphite)] hover:bg-[#EE8F63]`}>
                 Criar meu hub <ArrowRight className="h-4 w-4" aria-hidden="true" />
               </Link>
               <a href="#clientes" className={`${cta} border border-white/30 text-white hover:bg-white/10`}>
@@ -119,7 +119,7 @@ export default function Landing() {
           const I = Icon as typeof Layers;
           return (
             <div key={t as string} className="p-4">
-              <I className="h-5 w-5 text-[var(--accent)]" aria-hidden="true" strokeWidth={1.75} />
+              <I className="h-5 w-5 text-[var(--accent-strong)]" aria-hidden="true" strokeWidth={1.75} />
               <p className="mt-3 text-[14px] font-semibold text-[var(--title)]">{t as string}</p>
               <p className="mt-1 text-[13px] leading-5 text-[var(--muted)]">{d as string}</p>
             </div>
@@ -175,7 +175,7 @@ export default function Landing() {
       <section id="clientes" className="border-t border-[var(--border)] bg-[var(--surface-footer)] py-20 sm:py-24">
         <div className="mx-auto max-w-4xl px-4 sm:px-6">
           <div className="text-center">
-            <p className="eyebrow text-[var(--accent)]">Clientes</p>
+            <p className="eyebrow text-[var(--accent-strong)]">Clientes</p>
             <h2 className="section-title mt-3">Conecte o cliente que você já usa.</h2>
             <p className="mx-auto mt-4 max-w-lg text-[16px] leading-7 text-[var(--muted)]">
               Copie a configuração do seu cliente. Com OAuth, nem precisa de token: o cliente abre o Plugway e você escolhe os MCPs.
@@ -189,12 +189,12 @@ export default function Landing() {
 
       <section id="faq" className="border-t border-[var(--border)] py-20 sm:py-24">
         <div className="mx-auto max-w-3xl px-4 sm:px-6">
-          <p className="eyebrow text-[var(--accent)]">FAQ</p>
+          <p className="eyebrow text-[var(--accent-strong)]">FAQ</p>
           <h2 className="section-title mt-3">Perguntas frequentes.</h2>
           <div className="mt-8 divide-y divide-[var(--border)] border-y border-[var(--border)]">
             {FAQ.map(([q, a]) => (
               <details key={q} className="group py-4">
-                <summary className="flex cursor-pointer list-none items-center justify-between gap-4 text-[15px] font-medium text-[var(--title)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--focus-ring)] focus-visible:ring-offset-1 focus-visible:ring-offset-[var(--surface)]">
+                <summary className="flex cursor-pointer list-none items-center justify-between gap-4 text-[15px] font-medium text-[var(--title)]">
                   {q}
                   <span className="grid h-6 w-6 shrink-0 place-items-center rounded-full border border-[var(--border)] text-[var(--muted)] transition-transform duration-200 group-open:rotate-45" aria-hidden="true">
                     +
@@ -210,10 +210,10 @@ export default function Landing() {
       <section className="px-4 pb-20 sm:px-6">
         <div className="ink relative mx-auto max-w-6xl overflow-hidden rounded-[20px] px-6 py-16 text-center">
           <div className="relative">
-            <Boxes className="mx-auto h-8 w-8 text-[var(--golden)]" aria-hidden="true" strokeWidth={1.5} />
+            <Boxes className="mx-auto h-8 w-8 text-[var(--copper)]" aria-hidden="true" strokeWidth={1.5} />
             <h2 className="mt-4 text-[clamp(26px,3.4vw,38px)] font-semibold tracking-[-0.03em] text-white">Qual ferramenta seu agente precisa acessar primeiro?</h2>
             <p className="mx-auto mt-3 max-w-md text-[15px] text-white/65">Crie a conta, instale o primeiro MCP e conecte seu agente.</p>
-            <Link href="/register" className={`${cta} mt-8 bg-white text-[#0B0A1A] hover:bg-white/90`}>
+            <Link href="/register" className={`${cta} mt-8 bg-white text-[var(--graphite)] hover:bg-white/90`}>
               Criar minha conta <ArrowRight className="h-4 w-4" aria-hidden="true" />
             </Link>
           </div>

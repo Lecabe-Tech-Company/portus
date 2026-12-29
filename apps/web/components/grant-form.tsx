@@ -246,9 +246,9 @@ export function GrantForm({ installations, grant }: { installations: Installatio
                   <Checkbox checked={allowAdminTools} onCheckedChange={(v) => setAllowAdminTools(Boolean(v))} className="mt-0.5" />
                   <div className="min-w-0 flex-1">
                     <div className="flex flex-wrap items-center gap-2">
-                      <ShieldCheck className="h-4 w-4 text-[var(--accent)]" aria-hidden="true" />
+                      <ShieldCheck className="h-4 w-4 text-[var(--accent-strong)]" aria-hidden="true" />
                       <span className="text-[13.5px] font-semibold text-[var(--title)]">Administração do Plugway via MCP</span>
-                      <Badge variant="golden">Somente admins</Badge>
+                      <Badge variant="highlight">Somente admins</Badge>
                     </div>
                     <p className="mt-1 text-[12.5px] leading-5 text-[var(--muted)]">
                       Libera o MCP <code className="code-block text-[var(--title)]">plugway-admin</code> nesta credencial para publicar e moderar
@@ -260,7 +260,7 @@ export function GrantForm({ installations, grant }: { installations: Installatio
 
               {!grant && (
                 <p className="text-[12.5px] text-[var(--muted)]">
-                  Próximo passo: escolha em <button type="button" className="font-medium text-[var(--accent)] underline" onClick={() => setSection('conectores')}>Conectores e tools</button> o que esta credencial pode usar.
+                  Próximo passo: escolha em <button type="button" className="font-medium text-[var(--accent-strong)] underline" onClick={() => setSection('conectores')}>Conectores e tools</button> o que esta credencial pode usar.
                 </p>
               )}
             </div>

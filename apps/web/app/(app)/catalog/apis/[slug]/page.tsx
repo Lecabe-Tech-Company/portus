@@ -55,13 +55,13 @@ export default function RestApiCatalogDetail({ params }: { params: Promise<{ slu
             <div className="grid min-w-0 gap-3 px-4 pb-4 text-sm">
               <div className="flex flex-wrap gap-1.5">
                 <Badge variant="secondary">API REST</Badge>
-                <Badge variant="golden">Oficial do Plugway</Badge>
+                <Badge variant="highlight">Oficial do Plugway</Badge>
                 <Badge variant="outline">{api.category}</Badge>
                 <Badge variant="outline">{officialApiAuthLabels[api.authentication]}</Badge>
               </div>
               <p className="leading-relaxed text-[var(--muted)]">{api.setup}</p>
               {api.baseUrl && <div className="grid gap-1 text-xs"><span className="font-medium text-[var(--title)]">URL base</span><code className="break-all text-[var(--muted)]">{api.baseUrl}</code></div>}
-              <a href={api.docsUrl} target="_blank" rel="noreferrer" className="inline-flex w-fit items-center gap-1.5 font-medium text-[var(--accent)] underline underline-offset-4">
+              <a href={api.docsUrl} target="_blank" rel="noreferrer" className="inline-flex w-fit items-center gap-1.5 font-medium text-[var(--accent-strong)] underline underline-offset-4">
                 Documentação oficial <ArrowUpRight className="size-3.5" aria-hidden />
               </a>
             </div>

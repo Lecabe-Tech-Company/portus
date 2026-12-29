@@ -517,7 +517,7 @@ export function RestEndpointHooksCard({
     <section className="overflow-hidden rounded-[var(--radius-card)] border border-[var(--border)] bg-[var(--surface)]">
       <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[var(--border)] bg-[var(--surface-muted)]/45 px-5 py-3.5">
         <div className="flex items-start gap-2.5">
-          <GitBranch className="mt-0.5 h-4 w-4 shrink-0 text-[var(--accent)]" aria-hidden="true" />
+          <GitBranch className="mt-0.5 h-4 w-4 shrink-0 text-[var(--accent-strong)]" aria-hidden="true" />
           <div>
             <h2 className="text-[14.5px] font-semibold text-[var(--title)]">
               Fluxo de execução — Pré-chamadas e Pós-chamadas
@@ -529,7 +529,7 @@ export function RestEndpointHooksCard({
           </div>
         </div>
         <div className="flex items-center gap-1.5">
-          <Badge variant={preHooks.length > 0 || (hasConfiguredApiAuth && useServiceAuth) ? 'golden' : 'neutral'}>
+          <Badge variant={preHooks.length > 0 || (hasConfiguredApiAuth && useServiceAuth) ? 'highlight' : 'neutral'}>
             {preHooks.length + (hasConfiguredApiAuth && useServiceAuth && !isOwnServiceAuthEndpoint ? 1 : 0)} pré
           </Badge>
           <Badge variant={postHooks.length > 0 ? 'info' : 'neutral'}>{postHooks.length} pós</Badge>
@@ -541,7 +541,7 @@ export function RestEndpointHooksCard({
         {selectedService && (
           <div className="flex flex-wrap items-center justify-between gap-3 rounded-[var(--radius-control)] border border-[var(--border)] bg-[var(--surface-warm)]/45 px-4 py-3 text-[12.5px]">
             <div className="flex items-start gap-2.5">
-              <KeyRound className="mt-0.5 h-4 w-4 shrink-0 text-[var(--accent)]" aria-hidden="true" />
+              <KeyRound className="mt-0.5 h-4 w-4 shrink-0 text-[var(--accent-strong)]" aria-hidden="true" />
               <div>
                 <p className="font-semibold text-[var(--title)]">
                   Pré-chamada automática · Autenticação da API ({selectedService.name})

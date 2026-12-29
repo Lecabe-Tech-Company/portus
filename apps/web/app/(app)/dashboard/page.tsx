@@ -83,13 +83,13 @@ function CallsByGrantChart({
               disabled={!g.grantId}
               onClick={() => g.grantId && onSelectGrant(active ? '' : g.grantId)}
               className={cn(
-                'group block w-full text-left transition-opacity focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--focus-ring)]',
+                'group block w-full text-left transition-opacity',
                 g.grantId ? 'cursor-pointer' : 'cursor-default',
               )}
               title={g.grantId ? 'Clique para filtrar por esta credencial' : undefined}
             >
               <div className="mb-1 flex items-baseline justify-between gap-2 text-[12.5px]">
-                <span className={cn('truncate font-medium', active ? 'text-[var(--accent)]' : 'text-[var(--title)]')}>
+                <span className={cn('truncate font-medium', active ? 'text-[var(--accent-strong)]' : 'text-[var(--title)]')}>
                   {g.grantName}
                 </span>
                 <span className="tabular shrink-0 text-[12px] text-[var(--muted)]">
@@ -102,7 +102,7 @@ function CallsByGrantChart({
                 <div
                   className={cn(
                     'h-full rounded-full transition-all',
-                    active ? 'bg-[#F4B13B]' : 'bg-[var(--chart-1)] group-hover:bg-[var(--accent-light)]',
+                    active ? 'bg-[var(--accent)]' : 'bg-[var(--chart-1)] group-hover:bg-[var(--accent)]',
                   )}
                   style={{ width: `${pct}%` }}
                 />
@@ -143,7 +143,7 @@ function OnboardingStrip({ installs, grants }: { installs: number; grants: numbe
             {!s.done && (
               <Link
                 href={s.href}
-                className="shrink-0 text-[12px] font-medium text-[var(--accent)] underline-offset-4 hover:underline"
+                className="shrink-0 text-[12px] font-medium text-[var(--accent-strong)] underline-offset-4 hover:underline"
               >
                 {s.cta}
               </Link>
@@ -237,7 +237,7 @@ export default function DashboardPage() {
               aria-pressed={preset === val}
               onClick={() => setPreset(val)}
               className={cn(
-                'h-7 cursor-pointer rounded-[6px] px-2.5 text-[12px] font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--focus-ring)]',
+                'h-7 cursor-pointer rounded-[6px] px-2.5 text-[12px] font-medium transition-colors',
                 preset === val
                   ? 'bg-[var(--accent)] text-[var(--on-accent)]'
                   : 'text-[var(--muted)] hover:text-[var(--title)]',
@@ -358,7 +358,7 @@ export default function DashboardPage() {
                   <h2 className="text-base font-semibold text-[var(--title)]">Chamadas totais por dia</h2>
                   <p className="text-[12.5px] text-[var(--muted)]">Volume diário de execuções e erros no período selecionado.</p>
                 </div>
-                <Link href={logFilters.size ? `/logs?${logFilters}` : "/logs"} className="shrink-0 text-[12px] font-medium text-[var(--accent)] hover:underline">
+                <Link href={logFilters.size ? `/logs?${logFilters}` : "/logs"} className="shrink-0 text-[12px] font-medium text-[var(--accent-strong)] hover:underline">
                   Histórico de 30 dias
                 </Link>
               </div>
@@ -371,7 +371,7 @@ export default function DashboardPage() {
                   <h2 className="text-base font-semibold text-[var(--title)]">Chamadas por credencial</h2>
                   <p className="text-[12.5px] text-[var(--muted)]">Distribuição por chave/OAuth. Clique em uma barra para filtrar.</p>
                 </div>
-                <Link href="/credentials" className="shrink-0 text-[12px] font-medium text-[var(--accent)] hover:underline">
+                <Link href="/credentials" className="shrink-0 text-[12px] font-medium text-[var(--accent-strong)] hover:underline">
                   Credenciais
                 </Link>
               </div>

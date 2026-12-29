@@ -32,7 +32,7 @@ import { cn } from '@/lib/utils';
 import type { HttpMethod, RestEndpointSummary, RestServiceAuthType, RestServiceSummary } from '@/lib/types';
 
 const SELECT_CLS =
-  'h-9 w-full rounded-[var(--radius-control)] border border-[var(--border)] bg-[var(--surface)] px-2.5 text-[13px] text-[var(--title)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--focus-ring)] focus-visible:ring-offset-1 focus-visible:ring-offset-[var(--surface)]';
+  'h-9 w-full rounded-[var(--radius-control)] border border-[var(--border)] bg-[var(--surface)] px-2.5 text-[13px] text-[var(--title)]';
 
 const AUTH_MODES: { value: RestServiceAuthType; label: string; hint: string }[] = [
   { value: 'none', label: 'Nenhuma', hint: 'Cada endpoint usa apenas os próprios headers.' },
@@ -420,7 +420,7 @@ export function RestServiceAuthForm({
           className={cn(
             'flex flex-wrap items-center justify-between gap-3 rounded-[var(--radius-card)] border px-5 py-4',
             auth.status === 'active'
-              ? 'border-[var(--success)]/40 bg-[var(--success)]/5'
+              ? 'border-[var(--positive)]/40 bg-[var(--positive)]/5'
               : auth.status === 'error'
                 ? 'border-[var(--danger-border)] bg-[var(--danger-soft)]/50'
                 : 'border-[var(--border)] bg-[var(--surface)]',
@@ -429,7 +429,7 @@ export function RestServiceAuthForm({
           <div className="min-w-0 flex-1">
             <div className="flex flex-wrap items-center gap-2">
               {auth.status === 'active' ? (
-                <CheckCircle2 className="h-4 w-4 text-[var(--success)]" />
+                <CheckCircle2 className="h-4 w-4 text-[var(--positive)]" />
               ) : auth.status === 'error' ? (
                 <AlertTriangle className="h-4 w-4 text-[var(--danger)]" />
               ) : (
@@ -486,7 +486,7 @@ export function RestServiceAuthForm({
       <SectionCard
         title="Método de autenticação"
         description="Defina como o Plugway obtém e renova tokens automaticamente para todos os endpoints desta API."
-        icon={<KeyRound className="h-4 w-4 text-[var(--accent)]" aria-hidden="true" />}
+        icon={<KeyRound className="h-4 w-4 text-[var(--accent-strong)]" aria-hidden="true" />}
       >
         <div className="grid gap-2.5 sm:grid-cols-2" role="radiogroup" aria-label="Método de autenticação da API">
           {AUTH_MODES.map((m) => (
@@ -497,7 +497,7 @@ export function RestServiceAuthForm({
               aria-checked={authType === m.value}
               onClick={() => setAuthType(m.value)}
               className={cn(
-                'flex cursor-pointer flex-col gap-0.5 rounded-[var(--radius-control)] border p-3.5 text-left transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--focus-ring)]',
+                'flex cursor-pointer flex-col gap-0.5 rounded-[var(--radius-control)] border p-3.5 text-left transition-colors',
                 authType === m.value
                   ? 'border-[var(--accent)] bg-[var(--accent-soft)]/50'
                   : 'border-[var(--border)] bg-[var(--surface)] hover:bg-[var(--surface-muted)]',
@@ -917,7 +917,7 @@ export function RestServiceAuthForm({
         <SectionCard
           title="Injeção nos endpoints e renovação inteligente"
           description="Como o token obtido é enviado nas chamadas dos endpoints desta API e quando renovar automaticamente."
-          icon={<ShieldCheck className="h-4 w-4 text-[var(--accent)]" aria-hidden="true" />}
+          icon={<ShieldCheck className="h-4 w-4 text-[var(--accent-strong)]" aria-hidden="true" />}
         >
           <div className="grid gap-4 sm:grid-cols-3">
             <FormField id="inj-header" label="Cabeçalho de destino" error={errors.headerName}>

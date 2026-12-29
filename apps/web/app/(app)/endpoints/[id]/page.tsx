@@ -199,7 +199,7 @@ export default function EndpointInspectAndTestPage({ params }: { params: Promise
       <div className="grid min-h-0 flex-1 grid-cols-[minmax(0,1fr)] gap-3 lg:grid-cols-2">
         <section aria-label="Requisição" className={cn('relative min-h-0 flex-col rounded-[var(--radius-control)] border border-[var(--border)] bg-[var(--surface)]', view === 'request' ? 'flex' : 'hidden lg:flex')}>
           <Tabs defaultValue="params" className="flex min-h-0 flex-1 flex-col">
-            <TabsList aria-label="Partes da requisição" className="m-2 mb-0 flex h-auto w-auto flex-wrap justify-start rounded-xl">
+            <TabsList aria-label="Partes da requisição" className="shrink-0 px-4">
               <TabsTrigger value="params">Params ({editableParams.length})</TabsTrigger>
               <TabsTrigger value="headers">Headers ({ep.headers.length})</TabsTrigger>
               {ep.method !== 'GET' && <TabsTrigger value="body">Body</TabsTrigger>}
@@ -269,7 +269,7 @@ export default function EndpointInspectAndTestPage({ params }: { params: Promise
                   <li className="flex items-center gap-2"><HttpMethodBadge method={ep.method} /><strong>{ep.name}</strong></li>
                   {postHooks.map((h) => <li key={h.id} className="flex items-center gap-2">{h.endpointMethod && <HttpMethodBadge method={h.endpointMethod} />}Depois: <Link className="font-medium hover:underline" href={`/endpoints/${h.endpointId}`}>{h.label || h.endpointName || h.endpointSlug}</Link></li>)}
                 </ol>
-                <Link href={`/endpoints/${ep.id}/edit`} className="mt-3 inline-block text-[12px] font-medium text-[var(--accent)] hover:underline">Gerenciar pré e pós-chamadas</Link>
+                <Link href={`/endpoints/${ep.id}/edit`} className="mt-3 inline-block text-[12px] font-medium text-[var(--accent-strong)] hover:underline">Gerenciar pré e pós-chamadas</Link>
               </TabsContent>
               <TabsContent value="config" className="mt-0 grid gap-3 text-[12.5px]">
                 <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1.5">
@@ -381,5 +381,5 @@ function paramsFor(ep: RestEndpointDetail): EditableParam[] {
 /** URL com os marcadores {x} destacados. */
 function UrlWithParams({ url }: { url: string }) {
   const parts = url.split(/(\{[^}]+\})/g);
-  return <>{parts.map((part, i) => (/^\{[^}]+\}$/.test(part) ? <mark key={i} className="rounded bg-[var(--highlight)]/30 px-0.5 text-[var(--title)]">{part}</mark> : <span key={i}>{part}</span>))}</>;
+  return <>{parts.map((part, i) => (/^\{[^}]+\}$/.test(part) ? <mark key={i} className="rounded bg-[var(--accent-soft)] px-0.5 text-[var(--title)]">{part}</mark> : <span key={i}>{part}</span>))}</>;
 }

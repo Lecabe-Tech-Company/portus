@@ -64,7 +64,7 @@ export function SearchSelect({ children, value, onValueChange, disabled, classNa
                   className="flex min-h-11 cursor-pointer items-center justify-between gap-3 rounded-[var(--radius-control)] px-3 py-2 text-sm data-[selected=true]:bg-[var(--selection)] data-[disabled=true]:opacity-50 sm:min-h-9"
                 >
                   <span className="min-w-0 break-words [overflow-wrap:anywhere]">{option.label}</span>
-                  {option.value === value && <Check aria-label="Opção atual" className="size-4 shrink-0 text-[var(--accent)]" />}
+                  {option.value === value && <Check aria-label="Opção atual" className="size-4 shrink-0 text-[var(--accent-strong)]" />}
                 </Command.Item>
               ))}
             </Command.List>

@@ -9,9 +9,9 @@ function Frame({ children, className, url }: { children: React.ReactNode; classN
       {url && (
         <div className="flex items-center gap-2 border-b border-[var(--border)] bg-[var(--surface-footer)] px-3 py-2">
           <span className="flex gap-1" aria-hidden="true">
-            <i className="h-2 w-2 rounded-full bg-[#e4e4e7]" />
-            <i className="h-2 w-2 rounded-full bg-[#e4e4e7]" />
-            <i className="h-2 w-2 rounded-full bg-[#e4e4e7]" />
+            <i className="h-2 w-2 rounded-full bg-[#D0C5B4]" />
+            <i className="h-2 w-2 rounded-full bg-[#D0C5B4]" />
+            <i className="h-2 w-2 rounded-full bg-[#D0C5B4]" />
           </span>
           <span className="truncate rounded-md bg-[var(--surface)] px-2 py-0.5 text-[11px] text-[var(--muted)] ring-1 ring-[var(--border)]">{url}</span>
         </div>
@@ -39,7 +39,7 @@ function Pill({ tone, children }: { tone: 'ok' | 'warn' | 'violet' | 'muted'; ch
 /** Hero: conversa do agente com o hub. */
 export function AgentTerminal() {
   return (
-    <div className="overflow-hidden rounded-[16px] border border-white/10 bg-[#121415] text-left backdrop-blur">
+    <div className="overflow-hidden rounded-[16px] border border-white/10 bg-[#1B1A18] text-left backdrop-blur">
       <div className="flex items-center justify-between border-b border-white/10 px-4 py-2.5">
         <span className="flex gap-1.5" aria-hidden="true">
           <i className="h-2.5 w-2.5 rounded-full bg-white/15" />
@@ -47,26 +47,26 @@ export function AgentTerminal() {
           <i className="h-2.5 w-2.5 rounded-full bg-white/15" />
         </span>
         <span className="code-block text-[11px] text-white/65">agente → plugway.lecabe.com.br/mcp</span>
-        <span className="inline-flex items-center gap-1 text-[11px] text-emerald-300">
+        <span className="inline-flex items-center gap-1 text-[11px] text-[#C4CC97]">
           <span className="h-1.5 w-1.5 rounded-full bg-emerald-300" aria-hidden="true" /> conectado
         </span>
       </div>
       <pre className="code-block whitespace-pre-wrap [overflow-wrap:anywhere] px-5 py-4 text-[12px] leading-[1.75] text-white/80">
-        <span className="text-[#f5c77e]">→ list_mcp_tools</span>()
+        <span className="text-[#F2A17B]">→ list_mcp_tools</span>()
         {'\n'}
         <span className="text-white/65">{'{'} mcps: [</span>
         {'\n'}
-        <span className="text-white/65">{'  { '}</span>mcp: <span className="text-[#7ee7f5]">&quot;github&quot;</span>, tools: [create_issue, search_code, …] <span className="text-white/65">{'},'}</span>
+        <span className="text-white/65">{'  { '}</span>mcp: <span className="text-[#C4CC97]">&quot;github&quot;</span>, tools: [create_issue, search_code, …] <span className="text-white/65">{'},'}</span>
         {'\n'}
-        <span className="text-white/65">{'  { '}</span>mcp: <span className="text-[#7ee7f5]">&quot;postgres&quot;</span>, tools: [query, list_tables] <span className="text-white/65">{'},'}</span>
+        <span className="text-white/65">{'  { '}</span>mcp: <span className="text-[#C4CC97]">&quot;postgres&quot;</span>, tools: [query, list_tables] <span className="text-white/65">{'},'}</span>
         {'\n'}
-        <span className="text-white/65">{'  { '}</span>mcp: <span className="text-[#7ee7f5]">&quot;notion&quot;</span>, tools: [search, create_page, …] <span className="text-white/65">{'}'}</span>
+        <span className="text-white/65">{'  { '}</span>mcp: <span className="text-[#C4CC97]">&quot;notion&quot;</span>, tools: [search, create_page, …] <span className="text-white/65">{'}'}</span>
         {'\n'}
         <span className="text-white/65">{'] }'}</span>
         {'\n\n'}
-        <span className="text-[#f5c77e]">→ call_mcp_tool</span>({'{'} mcp: <span className="text-[#7ee7f5]">&quot;github&quot;</span>, tool: <span className="text-[#7ee7f5]">&quot;create_issue&quot;</span>, arguments: {'{ … }'} {'}'})
+        <span className="text-[#F2A17B]">→ call_mcp_tool</span>({'{'} mcp: <span className="text-[#C4CC97]">&quot;github&quot;</span>, tool: <span className="text-[#C4CC97]">&quot;create_issue&quot;</span>, arguments: {'{ … }'} {'}'})
         {'\n'}
-        <span className="text-emerald-300">✓ issue #482 criada</span> <span className="text-white/65">· 412 ms</span>
+        <span className="text-[#C4CC97]">✓ issue #482 criada</span> <span className="text-white/65">· 412 ms</span>
       </pre>
     </div>
   );
@@ -234,7 +234,7 @@ export function SandboxMockup() {
         const I = Icon as typeof ShieldCheck;
         return (
           <div key={t as string} className="rounded-[12px] border border-[var(--border)] bg-[var(--surface)] p-4">
-            <I className="h-4 w-4 text-[var(--accent)]" aria-hidden="true" />
+            <I className="h-4 w-4 text-[var(--accent-strong)]" aria-hidden="true" />
             <p className="mt-3 text-[13.5px] font-semibold text-[var(--title)]">{t as string}</p>
             <p className="mt-1 text-[12.5px] leading-5 text-[var(--muted)]">{d as string}</p>
           </div>

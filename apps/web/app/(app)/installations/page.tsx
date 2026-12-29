@@ -298,7 +298,7 @@ export default function ConnectorsPage() {
 
       <Tabs value={tab} onValueChange={(v) => { setTab(v as TabKey); setCategory(null); }}>
         <div className="mb-4 flex flex-col items-start gap-2">
-          <TabsList aria-label="Visualização de conectores" className="grid h-auto w-full grid-cols-3 rounded-lg p-1 max-sm:[&>button]:px-1 max-sm:[&>button]:text-[12px] max-sm:[&>button]:whitespace-normal max-sm:[&>button]:leading-tight sm:flex sm:w-fit sm:rounded-full [&>button]:h-11 sm:[&>button]:h-8 [&>button]:rounded-md sm:[&>button]:rounded-full">
+          <TabsList aria-label="Visualização de conectores">
             <TabsTrigger value="all">Catálogo ({catalogWithInstall.length})</TabsTrigger>
             <TabsTrigger value="installed">Instalados ({installedList.length})</TabsTrigger>
             <TabsTrigger value="available">Não instalados ({availableCount})</TabsTrigger>
@@ -346,7 +346,7 @@ export default function ConnectorsPage() {
                 aria-pressed={statusFilter === f}
                 onClick={() => setStatusFilter(f)}
                 className={cn(
-                  'min-h-11 sm:min-h-8 cursor-pointer rounded-md border px-2.5 text-[12px] font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--focus-ring)]',
+                  'min-h-11 sm:min-h-8 cursor-pointer rounded-md border px-2.5 text-[12px] font-medium transition-colors',
                   statusFilter === f
                     ? 'border-[var(--accent)] bg-[var(--accent)] text-[var(--on-accent)]'
                     : 'border-[var(--border)] bg-[var(--surface)] text-[var(--text)] hover:bg-[var(--surface-muted)]',
@@ -443,7 +443,7 @@ export default function ConnectorsPage() {
 
                             <div className="mt-2.5 flex flex-wrap items-center gap-1.5 max-sm:hidden">
                               {t.official && (
-                                <Badge variant="golden" title="Conector oficial do Plugway: o app OAuth já está configurado, é só autorizar.">
+                                <Badge variant="highlight" title="Conector oficial do Plugway: o app OAuth já está configurado, é só autorizar.">
                                   Oficial
                                 </Badge>
                               )}
@@ -453,7 +453,7 @@ export default function ConnectorsPage() {
                                   <Check className="h-3 w-3" aria-hidden="true" strokeWidth={2.5} /> Instalado
                                 </Badge>
                               )}
-                              {t.upstreamAuth === 'oauth' && <Badge variant="golden">OAuth</Badge>}
+                              {t.upstreamAuth === 'oauth' && <Badge variant="highlight">OAuth</Badge>}
                               {t.visibility === 'private' && <Badge variant="neutral">Privado</Badge>}
                               {required > 0 && (
                                 <Badge variant="warning">

@@ -206,7 +206,7 @@ export function ConnectorLogo({
       className={cn(
         'grid shrink-0 place-items-center rounded-[var(--radius-control)]',
         dims.box,
-        builtin ? 'bg-[var(--accent-soft)] text-[var(--accent)]' : 'bg-[var(--surface-warm)] text-[var(--title)]',
+        builtin ? 'bg-[var(--accent-soft)] text-[var(--accent-strong)]' : 'bg-[var(--surface-warm)] text-[var(--title)]',
         className,
       )}
     >
@@ -313,7 +313,7 @@ export function ConnectorLogoField({
           <p className="mt-0.5 text-[11.5px] text-[var(--muted)]">
             {hint ?? 'JPG, PNG, SVG, WebP ou AVIF · até 512 KB (raster maior é otimizado automaticamente).'}
           </p>
-          {infoNote && <p className="mt-1 text-[11.5px] text-[var(--accent)]">{infoNote}</p>}
+          {infoNote && <p className="mt-1 text-[11.5px] text-[var(--accent-strong)]">{infoNote}</p>}
         </div>
 
         <input

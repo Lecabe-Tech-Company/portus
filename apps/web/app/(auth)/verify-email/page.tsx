@@ -30,7 +30,7 @@ function Verify() {
   return (
     <div className="grid gap-4">
       <FormAlert>{error}</FormAlert>
-      <Link href="/login" className="text-[13.5px] font-medium text-[var(--accent)] hover:underline">
+      <Link href="/login" className="text-[13.5px] font-medium text-[var(--accent-strong)] hover:underline">
         Entrar e pedir um novo link
       </Link>
     </div>

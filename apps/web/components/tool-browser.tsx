@@ -75,7 +75,7 @@ export function ToolBrowser({ tools }: { tools: Tool[] }) {
         </ul>
 
         <section aria-label="Detalhe da ferramenta" className={cn('relative min-h-0 overflow-y-auto rounded-[var(--radius-control)] border border-[var(--border)] bg-[var(--surface)] p-4 md:block', mobileDetail ? 'max-md:block' : 'max-md:hidden')}>
-          <button type="button" onClick={() => setMobileDetail(false)} className="mb-3 inline-flex items-center gap-1 rounded text-[12.5px] font-medium text-[var(--accent)] hover:underline md:hidden">
+          <button type="button" onClick={() => setMobileDetail(false)} className="mb-3 inline-flex items-center gap-1 rounded text-[12.5px] font-medium text-[var(--accent-strong)] hover:underline md:hidden">
             <ChevronLeft className="size-3.5" aria-hidden="true" /> Voltar à lista
           </button>
           {selected ? (

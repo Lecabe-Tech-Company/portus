@@ -108,7 +108,7 @@ export default function SkillsPage() {
                   <Link href={'/skills/' + pkg.id} className="flex h-full flex-col gap-2 rounded-xl border border-[var(--border)] bg-[var(--surface)] p-4 hover:border-[var(--border-strong)]">
                     <span className="flex items-start justify-between gap-2">
                       <span className="flex min-w-0 items-center gap-2.5">
-                        <span className="grid size-9 shrink-0 place-items-center rounded-lg bg-[var(--surface-warm)] text-[var(--accent)]"><Library className="size-4" aria-hidden /></span>
+                        <span className="grid size-9 shrink-0 place-items-center rounded-lg bg-[var(--surface-warm)] text-[var(--accent-strong)]"><Library className="size-4" aria-hidden /></span>
                         <span className="min-w-0">
                           <strong className="block truncate text-[14px] text-[var(--title)]">{pkg.name.split('/').pop()}</strong>
                           <span className="block truncate text-[12px] text-[var(--muted)]">{pkg.name.includes('/') ? pkg.name.split('/')[0] : pkg.sourceKey}</span>

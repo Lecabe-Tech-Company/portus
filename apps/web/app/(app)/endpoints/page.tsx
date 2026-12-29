@@ -71,7 +71,7 @@ function authBadge(svc: RestServiceSummary) {
     return <Badge variant="warning">Token expirado</Badge>;
   }
   if (auth.status === 'needs_auth') {
-    return <Badge variant="golden">Autorizar OAuth</Badge>;
+    return <Badge variant="highlight">Autorizar OAuth</Badge>;
   }
   if (auth.status === 'error') {
     return <Badge variant="destructive">Erro na auth</Badge>;
@@ -513,9 +513,9 @@ export default function ApisPage() {
                             disabled={isToggling || bulkLoading}
                             onClick={() => toggleEndpointEnabled(e)}
                             className={cn(
-                              'relative inline-flex h-5 w-9 shrink-0 cursor-pointer items-center rounded-full border transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--focus-ring)] disabled:cursor-not-allowed disabled:opacity-50',
+                              'relative inline-flex h-5 w-9 shrink-0 cursor-pointer items-center rounded-full border transition-colors disabled:cursor-not-allowed disabled:opacity-50',
                               e.enabled
-                                ? 'border-[var(--success)] bg-[var(--success)]'
+                                ? 'border-[var(--positive)] bg-[var(--positive)]'
                                 : 'border-[var(--border-strong)] bg-[var(--surface-muted)]',
                             )}
                           >

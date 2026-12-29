@@ -171,6 +171,7 @@ with sync_playwright() as runtime:
     page.get_by_label('Repositório ou comando de instalação').fill('https://github.com/example/design')
     with page.expect_request('**/api/skills/imports'):
         page.get_by_role('button', name='Importar pacote').click()
+    page.get_by_role('button', name='Conectores', exact=True).click()
     page.get_by_role('link', name='Credenciais', exact=True).click()
     page.wait_for_url('**/credentials')
     delayed[0].fulfill(status=202, json={'id': 'later', 'status': 'queued'})

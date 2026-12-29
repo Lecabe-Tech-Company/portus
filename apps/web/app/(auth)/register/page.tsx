@@ -36,9 +36,9 @@ export default function RegisterPage() {
     return (
       <AuthLayout title="Confira seu email" description={<>Enviamos um link de confirmação para <strong className="text-[var(--title)]">{form.email}</strong>. Ele vale por 24 horas.</>}>
         <div role="status" className="grid place-items-center rounded-[var(--radius-card)] border border-[var(--border)] px-6 py-8 text-center">
-          <MailCheck className="h-8 w-8 text-[var(--accent)]" aria-hidden="true" />
+          <MailCheck className="h-8 w-8 text-[var(--accent-strong)]" aria-hidden="true" />
           <p className="mt-3 text-[13.5px] text-[var(--muted)]">Não chegou? Veja o spam ou tente entrar para reenviar o link.</p>
-          <Link href="/login" className="mt-4 text-[13.5px] font-medium text-[var(--accent)] hover:underline">
+          <Link href="/login" className="mt-4 text-[13.5px] font-medium text-[var(--accent-strong)] hover:underline">
             Ir para o login
           </Link>
         </div>
@@ -52,7 +52,7 @@ export default function RegisterPage() {
       footer={
         <>
           Já tem conta?{' '}
-          <Link href="/login" className="font-medium text-[var(--accent)] hover:underline">
+          <Link href="/login" className="font-medium text-[var(--accent-strong)] hover:underline">
             Entrar
           </Link>
         </>

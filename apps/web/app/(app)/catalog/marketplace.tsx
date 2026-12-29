@@ -63,7 +63,7 @@ export function Marketplace({ defaultKind = 'all' }: { defaultKind?: Kind }) {
     source: 'oficial', kind: 'API REST', auth: officialApiAuthLabels[item.authentication],
     installed: definitions.data?.some(({ slug, sourceFormat, docsUrl }) => slug === item.slug && sourceFormat === 'official-rest' && docsUrl === item.docsUrl),
     count: item.operations.length,
-    logo: <span className="grid size-10 shrink-0 place-items-center rounded-lg border border-[var(--border)] bg-[var(--surface-muted)] text-[var(--accent)]"><Braces size={19} aria-hidden /></span>,
+    logo: <span className="grid size-10 shrink-0 place-items-center rounded-lg border border-[var(--border)] bg-[var(--surface-muted)] text-[var(--accent-strong)]"><Braces size={19} aria-hidden /></span>,
     search: [item.slug, ...item.operations.flatMap(({ name, path }) => [name, path])].join(' '),
     href: `/catalog/apis/${item.slug}`, action: 'Ver endpoints',
   }));
@@ -145,7 +145,7 @@ export function Marketplace({ defaultKind = 'all' }: { defaultKind?: Kind }) {
                     </div>
                     <div className="flex flex-wrap gap-1.5">
                       <Badge variant="outline">{item.kind}</Badge>
-                      <Badge variant={item.source === 'oficial' ? 'golden' : 'neutral'}>{sourceLabels[item.source]}</Badge>
+                      <Badge variant={item.source === 'oficial' ? 'highlight' : 'neutral'}>{sourceLabels[item.source]}</Badge>
                       {item.installed && <Badge variant="positive">{item.kind === 'MCP' ? 'Adicionado' : 'Importada'}</Badge>}
                     </div>
                     <p className="flex-1 text-sm text-[var(--muted)]">{item.summary}</p>

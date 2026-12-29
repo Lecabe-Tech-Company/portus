@@ -1,3 +1,4 @@
+import { Check, Circle, CircleAlert, TriangleAlert, type LucideIcon } from 'lucide-react';
 import { cva, type VariantProps } from 'class-variance-authority';
 import { cn } from '@/lib/utils';
 
@@ -9,7 +10,7 @@ export const badgeVariants = cva(
       variant: {
         default: 'bg-[var(--surface-warm)] text-[var(--title)]',
         info: 'bg-[var(--info-soft)] text-[var(--info)]',
-        golden: 'bg-[#F4B13B] text-[#0F3D3A]',
+        highlight: 'bg-[var(--supporting)] text-[var(--on-supporting)]',
         secondary: 'bg-[var(--surface-muted)] text-[var(--muted)]',
         neutral: 'bg-[var(--surface-muted)] text-[var(--muted)]',
         outline: 'border border-[var(--border)] text-[var(--text)]',
@@ -32,12 +33,20 @@ export function Badge({
   return <span className={cn(badgeVariants({ variant }), className)} {...props} />;
 }
 
-/** Ponto + rótulo por extenso: estado legível sem depender de cor. */
+const STATUS_ICON: Partial<Record<StatusTone, LucideIcon>> = { positive: Check, warning: TriangleAlert, destructive: CircleAlert };
+const STATUS_COLOR: Partial<Record<StatusTone, string>> = {
+  positive: 'text-[var(--positive)]',
+  warning: 'text-[var(--warning)]',
+  destructive: 'text-[var(--danger)]',
+};
+
+/** Estado discreto: ícone e texto, sem fundo. A cor só reforça o rótulo. */
 export function StatusBadge({ tone = 'neutral', label, className }: { tone?: StatusTone; label: string; className?: string }) {
+  const Icon = STATUS_ICON[tone] ?? Circle;
   return (
-    <Badge variant={tone} className={className}>
-      <span aria-hidden="true" className="size-1.5 rounded-full bg-current" />
+    <span className={cn('inline-flex min-h-5 items-center gap-1 whitespace-nowrap text-[13px] font-[475] leading-5', STATUS_COLOR[tone] ?? 'text-[var(--muted)]', className)}>
+      <Icon className="size-3.5 shrink-0" strokeWidth={2} aria-hidden="true" />
       {label}
-    </Badge>
+    </span>
   );
 }

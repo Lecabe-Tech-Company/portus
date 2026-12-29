@@ -110,7 +110,7 @@ function ConsentRequest({ id }: { id: string }) {
     <div className="grid gap-6">
       <div className="border-b border-[var(--border)] pb-4">
         <h1 className="text-[22px] font-semibold tracking-[-0.02em] text-[var(--title)]">
-          <span className="text-[var(--accent)]">{req.clientName}</span> quer acessar seus recursos do Plugway
+          <span className="text-[var(--accent-strong)]">{req.clientName}</span> quer acessar seus recursos do Plugway
         </h1>
         <p className="mt-1.5 text-[13.5px] text-[var(--muted)]">
           Depois de autorizar, você volta para <strong className="code-block text-[var(--title)]">{req.redirectHost}</strong>. O cliente só vê os conectores, ferramentas, endpoints e skills liberados abaixo.

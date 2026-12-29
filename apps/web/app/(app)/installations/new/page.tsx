@@ -144,7 +144,7 @@ function ConfigureCatalogConnector() {
       />
       <div className="mb-6 flex max-w-3xl flex-wrap items-center gap-2">
         <Badge variant="outline">{TRANSPORT_LABEL[template.transport]}</Badge>
-        {template.upstreamAuth === 'oauth' && <Badge variant="golden">OAuth</Badge>}
+        {template.upstreamAuth === 'oauth' && <Badge variant="highlight">OAuth</Badge>}
         <span className="code-block min-w-0 break-all text-xs text-[var(--muted)]">
           {isBuiltin ? 'APIs REST do Plugway' : (template.packageRef ?? template.url)}
         </span>
@@ -192,7 +192,7 @@ function ConfigureCatalogConnector() {
         {template.upstreamAuth === 'oauth' && (
           <section className="border-t border-[var(--border)] pt-5">
             <div className="mb-3 flex items-center gap-2">
-              <ShieldCheck className="h-4 w-4 text-[var(--accent)]" aria-hidden="true" />
+              <ShieldCheck className="h-4 w-4 text-[var(--accent-strong)]" aria-hidden="true" />
               <h2 className="text-base leading-6 font-semibold text-[var(--title)]">Autenticação OAuth</h2>
             </div>
             <p className="mb-4 text-sm leading-5 text-[var(--muted)]">
@@ -246,7 +246,7 @@ function ConfigureCatalogConnector() {
               ) : (
                 <p className="text-sm leading-5 text-[var(--muted)]">
                   Nenhum endpoint cadastrado ainda.{' '}
-                  <Link href="/endpoints" className="text-[var(--accent)] underline">
+                  <Link href="/endpoints" className="text-[var(--accent-strong)] underline">
                     Ir para APIs
                   </Link>
                 </p>

@@ -110,7 +110,8 @@ function Logs() {
   const narrow = typeof window !== 'undefined' && window.innerWidth < 640;
   const perPage = Math.min(10, useFitCount(listRef, narrow ? 70 : 49, { min: 3 }) ?? 10);
   const visible = items?.slice(pageIndex * perPage, pageIndex * perPage + perPage) ?? [];
-  const cachedNext = Boolean(items && items.length > (pageIndex + 1) * perPage);
+  // Só avança sem buscar quando a próxima página já está completa; senão ela apareceria pela metade.
+  const cachedNext = Boolean(items && (next ? items.length >= (pageIndex + 2) * perPage : items.length > (pageIndex + 1) * perPage));
   const ok = visible.filter((call) => call.status === "ok").length;
 
   return (

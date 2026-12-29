@@ -40,7 +40,7 @@ export function UsageOverview({ days, compact }: { days: number; compact?: boole
       ]} />
       <div className={cn("grid items-start gap-4", !compact && "lg:grid-cols-2")}>
       <Panel>
-        <PanelHead title="Chamadas por dia"><Link href="/logs" className="text-sm text-[var(--accent)] hover:underline">Abrir histórico</Link></PanelHead>
+        <PanelHead title="Chamadas por dia"><Link href="/logs" className="text-sm text-[var(--accent-strong)] hover:underline">Abrir histórico</Link></PanelHead>
         <DailyCallsChart data={data.byDay} />
       </Panel>
 
@@ -48,7 +48,7 @@ export function UsageOverview({ days, compact }: { days: number; compact?: boole
         <Tabs defaultValue="tools" className="min-w-0 overflow-hidden rounded-[var(--radius-card)] border border-[var(--border)] bg-[var(--surface)]">
           <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--border)] px-4 py-2">
             <h2 className="font-semibold">Volume de chamadas</h2>
-            <TabsList aria-label="Agrupar chamadas por" className="h-10"><TabsTrigger value="tools" className="h-9">Ferramentas</TabsTrigger><TabsTrigger value="mcps" className="h-9">Conectores</TabsTrigger></TabsList>
+            <TabsList aria-label="Agrupar chamadas por" className="w-fit border-b-0"><TabsTrigger value="tools">Ferramentas</TabsTrigger><TabsTrigger value="mcps">Conectores</TabsTrigger></TabsList>
           </div>
           <TabsContent value="tools">
             {data.topTools.length ? (
