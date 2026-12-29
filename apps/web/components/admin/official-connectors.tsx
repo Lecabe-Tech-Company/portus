@@ -64,7 +64,7 @@ export function OfficialConnectors({ query }: { query: string }) {
               <h2 className="flex items-center gap-2 text-[14px] leading-5 text-[var(--title)]"><TriangleAlert className="size-4 shrink-0 text-[var(--warning)]" aria-hidden="true" /> Variáveis que faltam neste ambiente</h2>
               <CopyButton value={missing.join('\n')} label="Copiar nomes" />
             </div>
-            <p className="code-block mt-2 flex flex-wrap gap-x-4 gap-y-1 text-[var(--text)]">{missing.map((name) => <span key={name} className="[overflow-wrap:anywhere]"><Breakable value={name} /></span>)}</p>
+            <p className="code-block mt-2 flex flex-wrap gap-x-4 gap-y-1 text-[var(--text)]">{missing.map((name) => <span key={name} className="[overflow-wrap:anywhere]"><Breakable text={name} /></span>)}</p>
           </section>
         )}
         {rows.length ? <ul className="divide-y divide-[var(--border)]">{rows.map((c) => <OfficialRow key={c.slug} connector={c} />)}</ul>

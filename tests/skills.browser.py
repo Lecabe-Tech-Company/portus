@@ -210,6 +210,9 @@ with sync_playwright() as runtime:
     expect(page).to_have_url(args.origin + '/credentials')
     # A new token and the OAuth consent grant only the selected IDs, including when names repeat.
     page.goto(args.origin + "/oauth/consent?req=qa")
+    # Consent starts with no skill granted; the list opens on demand.
+    expect(page.get_by_text("Nenhuma das 11 liberada.", exact=True)).to_be_visible()
+    page.get_by_role("button", name="Escolher skills").click()
     expect(select_all).to_have_count(0)
     search.fill("audit")
     page.get_by_role("button", name="Marcar estes (1)").click()

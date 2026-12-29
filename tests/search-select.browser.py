@@ -1,4 +1,4 @@
-"""Exercises a searchable select inside the new-token form and settings disclosures."""
+"""Exercises a searchable select inside the new-token form and settings sections."""
 import argparse
 from urllib.parse import urlsplit
 from playwright.sync_api import expect, sync_playwright
@@ -42,8 +42,14 @@ with sync_playwright() as pw:
         expect(form).to_be_visible()
         page.get_by_role("button", name="Cancelar").click()
         page.goto(args.origin + "/settings#mfa", wait_until="domcontentloaded")
-        expect(page.locator("#mfa")).to_have_attribute("open", "")
-        password = page.locator("summary").filter(has_text="Senha")
+        # The deep link lands on the MFA setting, ready to be turned on, with keyboard focus there.
+        mfa = page.locator("#mfa")
+        expect(mfa).to_be_focused()
+        expect(mfa).to_be_in_viewport()
+        expect(mfa.get_by_role("button", name="Ativar")).to_be_in_viewport()
+        expect(page.get_by_role("navigation", name="Nesta página").get_by_role("link", name="Segurança")).to_have_attribute("aria-current", "true")
+        expect(page.get_by_label("Senha atual")).to_have_count(0)
+        password = page.get_by_role("button", name="Trocar senha")
         password.focus()
         page.keyboard.press("Enter")
         expect(page.get_by_label("Senha atual")).to_be_visible()
@@ -57,4 +63,4 @@ with sync_playwright() as pw:
         assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
         page.close()
     browser.close()
-    print("PASS searchable form field, accent folding, no results, selection, Escape, focus, MFA link and settings disclosures")
+    print("PASS searchable form field, accent folding, no results, selection, Escape, focus, MFA link and settings sections")
