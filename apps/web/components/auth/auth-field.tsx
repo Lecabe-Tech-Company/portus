@@ -1,10 +1,11 @@
 'use client';
 
-import { useEffect, useRef, useState, type InputHTMLAttributes, type ReactNode } from 'react';
+import { useState, type InputHTMLAttributes, type ReactNode } from 'react';
 import { Check, CircleAlert, Info } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { FormField } from '@/components/ui/form-field';
 import { controlClasses } from '@/components/ui/input';
+import { useInitialFocus } from '@/lib/use-initial-focus';
 import { cn } from '@/lib/utils';
 
 export const linkButton = 'text-[13px] font-[475] text-[var(--accent-strong)] underline-offset-4 hover:underline disabled:opacity-50';
@@ -21,14 +22,10 @@ type AuthFieldProps = InputHTMLAttributes<HTMLInputElement> & {
 };
 
 /** Campo das telas de entrada: alto o bastante para o toque, com ajuda e erro logo abaixo. */
-export function AuthField({ id, label, hint, error, aside, focusFirst, type, className, ...props }: AuthFieldProps) {
-  const ref = useRef<HTMLInputElement>(null);
+export function AuthField({ id, label, hint, error, aside, focusFirst = false, type, className, ...props }: AuthFieldProps) {
+  const ref = useInitialFocus<HTMLInputElement>(focusFirst);
   const [visible, setVisible] = useState(false);
   const isPassword = type === 'password';
-
-  useEffect(() => {
-    if (focusFirst && window.matchMedia('(pointer: fine)').matches) ref.current?.focus({ preventScroll: true });
-  }, [focusFirst]);
 
   const toggle = (
     <button type="button" aria-label={visible ? 'Ocultar senha' : 'Mostrar senha'} aria-controls={id} onClick={() => setVisible((v) => !v)} className={cn(linkButton, 'min-h-0! pointer-coarse:-my-2.5 pointer-coarse:py-2.5')}>

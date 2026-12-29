@@ -6,6 +6,17 @@ import { useCallback, useEffect, useState, type RefObject } from 'react';
 const LINE = 120;
 
 /**
+ * Leva a seção ao topo da área que rola. `scrollIntoView` não serve com `root`: ele também desloca os
+ * contêineres de fora, como o fundo do painel, que tem um desenho maior que a janela.
+ */
+export function revealSection(id: string, root: HTMLElement | null, behavior: ScrollBehavior = 'auto') {
+  const section = document.getElementById(id);
+  if (!section) return;
+  if (!root) return section.scrollIntoView({ behavior, block: 'start' });
+  root.scrollTo({ top: root.scrollTop + section.getBoundingClientRect().top - root.getBoundingClientRect().top, behavior });
+}
+
+/**
  * Diz qual seção está sendo lida e leva até outra. `root` é a área que rola; sem ele, vale a janela.
  * Cada rolagem custa O(seções), no máximo uma vez por quadro.
  */
@@ -39,9 +50,9 @@ export function useScrollSpy(ids: readonly string[], root?: RefObject<HTMLElemen
 
   const go = useCallback((id: string) => {
     const still = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-    document.getElementById(id)?.scrollIntoView({ behavior: still ? 'auto' : 'smooth', block: 'start' });
+    revealSection(id, root?.current ?? null, still ? 'auto' : 'smooth');
     window.history.replaceState(window.history.state, '', `#${id}`);
-  }, []);
+  }, [root]);
 
   return { active, go };
 }

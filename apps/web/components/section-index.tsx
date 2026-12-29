@@ -1,5 +1,6 @@
 'use client';
 
+import { useEffect, useRef } from 'react';
 import type { LucideIcon } from 'lucide-react';
 import { cn } from '@/lib/utils';
 
@@ -16,8 +17,17 @@ export function SectionIndex({ items, active, onPick, className }: {
   onPick: (id: string) => void;
   className?: string;
 }) {
+  const ref = useRef<HTMLElement>(null);
+
+  // Na faixa do celular, o item atual pode estar fora da vista. Mexe só na faixa, nunca na página.
+  useEffect(() => {
+    const nav = ref.current;
+    const current = nav?.querySelector<HTMLElement>('[aria-current=true]');
+    if (nav && current) nav.scrollTo({ left: current.offsetLeft - nav.offsetLeft - 16 });
+  }, [active]);
+
   return (
-    <nav aria-label="Nesta página" className={cn('flex gap-1 max-lg:overflow-x-auto max-lg:[scrollbar-width:none] lg:flex-col', className)}>
+    <nav ref={ref} aria-label="Nesta página" className={cn('flex gap-1 max-lg:overflow-x-auto max-lg:[scrollbar-width:none] lg:flex-col', className)}>
       {items.map(({ id, label, icon: Icon }) => (
         <a key={id} href={`#${id}`} aria-current={id === active ? 'true' : undefined}
           onClick={(event) => { event.preventDefault(); onPick(id); }}
