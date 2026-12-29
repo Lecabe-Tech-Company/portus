@@ -182,7 +182,7 @@ export function ConnectorLogo({
     return (
       <span
         className={cn(
-          'grid shrink-0 place-items-center overflow-hidden rounded-[var(--radius-control)] border border-[var(--border)] bg-[var(--surface)]',
+          'grid shrink-0 place-items-center overflow-hidden rounded-[var(--radius-control)] border border-[var(--logo-line)] bg-[var(--logo-tile)]',
           dims.box,
           dims.pad,
           className,
