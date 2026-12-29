@@ -5,9 +5,9 @@ const { join } = require('node:path');
 const { test } = require('node:test');
 const { RunnerSandboxUnavailableError } = require('@plugway/shared');
 
-test('RN-SBX-01: production refuses both new and existing package installations without sandbox preparation', (t) => {
+test('RN-SBX-01: production refuses new and existing package installations when the process limit is disabled', (t) => {
   const root = mkdtempSync(join(tmpdir(), 'plugway-runner-'));
-  const envKeys = ['RUNNER_INSTALL_ROOT', 'RUNNER_SANDBOX_PREPARED', 'NODE_ENV'];
+  const envKeys = ['RUNNER_INSTALL_ROOT', 'RUNNER_JAIL_PIDS', 'NODE_ENV'];
   const previousEnv = envKeys.map((key) => [key, process.env[key]]);
   t.after(() => {
     for (const [key, value] of previousEnv) {
@@ -18,7 +18,7 @@ test('RN-SBX-01: production refuses both new and existing package installations 
   });
   process.env.RUNNER_INSTALL_ROOT = root;
   process.env.NODE_ENV = 'production';
-  delete process.env.RUNNER_SANDBOX_PREPARED;
+  process.env.RUNNER_JAIL_PIDS = '0';
 
   const { jailArgs, JAIL_UID_MIN } = require('../apps/runner/dist/jail.js');
   const existing = 'ae9fb8f8-b884-4d99-a275-8df622ef017a';

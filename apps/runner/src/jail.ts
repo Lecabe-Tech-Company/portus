@@ -1,4 +1,4 @@
-import { spawn, type ChildProcess } from 'node:child_process';
+import { execFile, spawn, spawnSync, type ChildProcess } from 'node:child_process';
 import { once } from 'node:events';
 import { mkdirSync, chownSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -34,6 +34,10 @@ export const LIMITS = Object.freeze({
 });
 
 const CGROUP_JAILS = '/sys/fs/cgroup/jails';
+const PRODUCTION = process.env.NODE_ENV === 'production';
+const FIREWALL_CHECK = '/usr/local/bin/runner-entrypoint';
+const FIREWALL_ARGS = ['--check-sandbox'];
+const FIREWALL_OPTIONS = { timeout: 1500, windowsHide: true, env: { PATH: '/usr/sbin:/usr/bin:/sbin:/bin' } };
 const MEMORY_BYTES = LIMITS.memMb * 1024 * 1024;
 const LIMITS_VALID = Object.values(LIMITS).every((limit) => Number.isSafeInteger(limit) && limit > 0)
   && Number.isSafeInteger(MEMORY_BYTES)
@@ -54,19 +58,22 @@ function limitsReady(): boolean {
   return LIMITS_VALID && cgroupReady();
 }
 
-function sandboxPrepared(): boolean {
-  return process.env.RUNNER_SANDBOX_PREPARED === '1' && limitsReady();
-}
-
-export function assertSandboxReady(probePassed = true): void {
-  if (process.env.NODE_ENV === 'production' && (!probePassed || !sandboxPrepared())) {
-    throw new RunnerSandboxUnavailableError();
-  }
+function checkProtection(): Promise<boolean> {
+  if (!limitsReady()) return Promise.resolve(false);
+  return new Promise((resolve) => {
+    execFile(FIREWALL_CHECK, FIREWALL_ARGS, FIREWALL_OPTIONS, (err) => resolve(!err && limitsReady()));
+  });
 }
 
 function cgroupArgs(): string[] {
-  if (process.env.NODE_ENV === 'production') assertSandboxReady();
-  else if (!limitsReady()) return [];
+  const limited = limitsReady();
+  if (PRODUCTION) {
+    if (!limited || spawnSync(FIREWALL_CHECK, FIREWALL_ARGS, { ...FIREWALL_OPTIONS, stdio: 'ignore' }).status !== 0) {
+      throw new RunnerSandboxUnavailableError();
+    }
+  } else if (!limited) {
+    return [];
+  }
   return [
     '--use_cgroupv2',
     '--cgroupv2_mount', CGROUP_JAILS,
@@ -139,8 +146,8 @@ export function spawnJailed(spec: JailSpec): ChildProcess {
   return spawn(NSJAIL_BIN, nsArgs, { stdio: ['pipe', 'pipe', 'pipe'], env: {} });
 }
 
-export async function probeSandbox(): Promise<boolean> {
-  if (!sandboxPrepared()) return false;
+async function probeSandbox(): Promise<boolean> {
+  if (!(await checkProtection())) return false;
   try {
     const child = spawnJailed({
       installId: 'healthcheck',
@@ -163,4 +170,36 @@ export async function probeSandbox(): Promise<boolean> {
   } catch {
     return false;
   }
+}
+
+export function startSandboxMonitor() {
+  let bootPassed = false;
+  let ready = false;
+  let checking: Promise<boolean> | undefined;
+
+  function refresh(): Promise<boolean> {
+    if (!bootPassed) return Promise.resolve(false);
+    checking ??= checkProtection().then((ok) => {
+      ready = ok;
+      return ok;
+    }).finally(() => {
+      checking = undefined;
+    });
+    return checking;
+  }
+
+  void probeSandbox().then((ok) => {
+    bootPassed = ok;
+    if (ok) void refresh();
+    else if (PRODUCTION) console.warn('runner: verificação do sandbox não passou');
+  });
+  setInterval(() => void refresh(), 5000).unref();
+
+  return {
+    get ready() { return ready; },
+    async assertReady() {
+      if (PRODUCTION && !(await refresh())) throw new RunnerSandboxUnavailableError();
+    },
+    markUnavailable() { ready = false; },
+  };
 }

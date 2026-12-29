@@ -1,7 +1,7 @@
 import { timingSafeEqual } from 'node:crypto';
 import express from 'express';
 import { healthReport, RunnerSandboxUnavailableError, RUNNER_SANDBOX_UNAVAILABLE } from '@plugway/shared';
-import { assertSandboxReady, probeSandbox, JAIL_UID_MIN, JAIL_UID_MAX } from './jail';
+import { startSandboxMonitor, JAIL_UID_MIN, JAIL_UID_MAX } from './jail';
 import { CALL_TIMEOUT_MS, StdioPool, type StdioSpec } from './pool';
 
 const SECRET = process.env.RUNNER_SHARED_SECRET ?? '';
@@ -14,14 +14,10 @@ const pool = new StdioPool();
 const app = express();
 app.disable('x-powered-by');
 
-let sandboxOk = false;
-void probeSandbox().then((ok) => {
-  sandboxOk = ok;
-  if (!ok && process.env.NODE_ENV === 'production') console.warn('runner: verificação do sandbox não passou');
-});
+const sandbox = startSandboxMonitor();
 
 app.get('/health', (_req, res) => {
-  res.json({ ...healthReport('runner'), sandbox: { ok: sandboxOk }, processes: pool.size });
+  res.json({ ...healthReport('runner'), sandbox: { ok: sandbox.ready }, processes: pool.size });
 });
 
 // API interna (SPEC §9.1). Só a rede sandbox alcança o runner; o segredo é uma segunda barreira.
@@ -62,7 +58,7 @@ app.post('/rpc', auth, express.json({ limit: '4mb' }), async (req, res) => {
     return;
   }
   try {
-    assertSandboxReady(sandboxOk);
+    await sandbox.assertReady();
     const client = await pool.get(body.installationId, body.uid, body.spec);
     if (body.method === 'tools/list') {
       const tools = [];
@@ -83,6 +79,7 @@ app.post('/rpc', auth, express.json({ limit: '4mb' }), async (req, res) => {
     }
   } catch (err) {
     if (err instanceof RunnerSandboxUnavailableError) {
+      sandbox.markUnavailable();
       res.status(503).json({ code: RUNNER_SANDBOX_UNAVAILABLE.code, error: err.message });
       return;
     }

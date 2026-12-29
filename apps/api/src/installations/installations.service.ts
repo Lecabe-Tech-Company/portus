@@ -37,7 +37,7 @@ import {
 } from '@plugway/core';
 
 const UID_MIN = 20000;
-const UID_MAX = 29899; // 29900+ reservado ao selftest/healthcheck do runner
+const UID_MAX = 29899;
 
 export type CreateInstallation =
   | {

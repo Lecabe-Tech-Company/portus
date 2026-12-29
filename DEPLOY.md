@@ -99,7 +99,7 @@ Se o `selftest` falhar por falta de permissão no host:
 
 - **Gateway devolve 502 ou a api não resolve hosts**: verificar primeiro se *Connect to Predefined Network* mudou a resolução dos nomes `plugway-api`, `plugway-web`, `plugway-mcp` e `plugway-runner` entre os serviços do compose (ou se há containers órfãos com nomes antigos).
 - **Runner aparece em outras redes**: o Coolify pode anexar a própria rede a todos os serviços, desfazendo a separação `edge`/`sandbox`. O firewall por uid continua valendo; confirmar com o `selftest`.
-- **`sandbox.ok = false` e runner respondendo**: em produção, os conectores de pacote ficam indisponíveis, mas o restante do site continua atendendo. Veja os logs de inicialização do runner, confirme firewall IPv4/IPv6, cgroup v2 delegável, valores dos três limites e permissões do nsjail. Reinicie o runner após corrigir a causa: a sonda de sandbox é executada ao iniciar, não a cada consulta de saúde.
+- **`sandbox.ok = false` e runner respondendo**: em produção, os conectores de pacote ficam indisponíveis, mas o restante do site continua atendendo. Veja os logs de inicialização do runner, confirme firewall IPv4/IPv6, cgroup v2 delegável, valores dos três limites e permissões do nsjail. Se a sonda inicial falhou, reinicie o runner após corrigir a causa. Se a sonda passou, o estado do firewall e dos limites é atualizado em segundo plano, sem executar uma nova sonda por consulta de saúde.
 
 ## Desenvolvimento local
 

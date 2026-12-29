@@ -4,6 +4,26 @@
 set -efu
 
 UIDS="19996-29999"
+FIREWALL_STATE=/run/plugway-firewall
+
+firewall_state() {
+  for save in iptables-save ip6tables-save; do
+    table=$("$save" -t filter) || return 1
+    printf '%s\n' "$save"
+    printf '%s\n' "$table" | awk -v jump="-A OUTPUT -m owner --uid-owner $UIDS -j PLUGWAY_JAIL" '
+      /^-A OUTPUT / && !output_seen++ { correct_jump = ($0 == jump) }
+      /^-A PLUGWAY_JAIL / { print; chain_seen = 1 }
+      END { if (!correct_jump || !chain_seen) exit 1 }
+    ' || return 1
+  done
+}
+
+if [ "${1:-}" = --check-sandbox ]; then
+  expected=$(cat "$FIREWALL_STATE") || exit 1
+  current=$(firewall_state) || exit 1
+  [ "$current" = "$expected" ] && exit 0
+  exit 1
+fi
 
 apply_v4() {
   iptables -N PLUGWAY_JAIL 2>/dev/null || iptables -F PLUGWAY_JAIL || return 1
@@ -12,8 +32,8 @@ apply_v4() {
   for net in 0.0.0.0/8 10.0.0.0/8 100.64.0.0/10 127.0.0.0/8 169.254.0.0/16 172.16.0.0/12 192.168.0.0/16 224.0.0.0/4 240.0.0.0/4; do
     iptables -A PLUGWAY_JAIL -d "$net" -j REJECT || return 1
   done
-  iptables -C OUTPUT -m owner --uid-owner "$UIDS" -j PLUGWAY_JAIL 2>/dev/null \
-    || iptables -I OUTPUT 1 -m owner --uid-owner "$UIDS" -j PLUGWAY_JAIL
+  iptables -D OUTPUT -m owner --uid-owner "$UIDS" -j PLUGWAY_JAIL 2>/dev/null || :
+  iptables -I OUTPUT 1 -m owner --uid-owner "$UIDS" -j PLUGWAY_JAIL
 }
 
 apply_v6() {
@@ -21,8 +41,8 @@ apply_v6() {
   for net in ::1/128 ::/128 ::ffff:0:0/96 fc00::/7 fe80::/10 ff00::/8; do
     ip6tables -A PLUGWAY_JAIL -d "$net" -j REJECT || return 1
   done
-  ip6tables -C OUTPUT -m owner --uid-owner "$UIDS" -j PLUGWAY_JAIL 2>/dev/null \
-    || ip6tables -I OUTPUT 1 -m owner --uid-owner "$UIDS" -j PLUGWAY_JAIL
+  ip6tables -D OUTPUT -m owner --uid-owner "$UIDS" -j PLUGWAY_JAIL 2>/dev/null || :
+  ip6tables -I OUTPUT 1 -m owner --uid-owner "$UIDS" -j PLUGWAY_JAIL
 }
 
 apply_extra() {
@@ -50,15 +70,33 @@ setup_cgroup() {
   echo "runner: cgroup v2 pronto em $cg/jails"
 }
 
-firewall_ready=1
-apply_v4 || firewall_ready=0
-apply_v6 || firewall_ready=0
-apply_extra || firewall_ready=0
-[ "$firewall_ready" = 1 ] || echo "runner: firewall do sandbox indisponível" >&2
+prepare_firewall() {
+  apply_v4 || return 1
+  if [ "${NODE_ENV:-}" = production ] || ip6tables -L OUTPUT >/dev/null 2>&1; then
+    apply_v6 || return 1
+  else
+    echo "runner: ip6tables indisponível, IPv6 não filtrado" >&2
+  fi
+  apply_extra
+}
 
-export RUNNER_SANDBOX_PREPARED=0
+record_firewall() {
+  snapshot=$(firewall_state) || return 1
+  (umask 077; printf '%s\n' "$snapshot" > "$FIREWALL_STATE")
+}
+
+firewall_ready=0
+if rm -f "$FIREWALL_STATE" && prepare_firewall; then
+  firewall_ready=1
+elif [ "${NODE_ENV:-}" = production ]; then
+  echo "runner: firewall do sandbox indisponível" >&2
+else
+  exit 1
+fi
 if setup_cgroup; then
-  RUNNER_SANDBOX_PREPARED=$firewall_ready
+  if [ "$firewall_ready" = 1 ]; then
+    record_firewall || echo "runner: firewall do sandbox não confirmado" >&2
+  fi
 else
   echo "runner: limites por processo indisponíveis" >&2
 fi
