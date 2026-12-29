@@ -4,7 +4,7 @@ import { useMemo, useState, type FormEvent } from 'react';
 import { CircleAlert, Save } from 'lucide-react';
 import { toast } from 'react-toastify';
 import { ErrorState } from '@/components/empty-state';
-import { draftFrom, FIELD, METHODS, payloadFrom, schemaProblem, SELECT, type EndpointDraft } from '@/components/rest-endpoint/draft';
+import { draftFrom, METHODS, payloadFrom, schemaProblem, type EndpointDraft } from '@/components/rest-endpoint/draft';
 import { FlowTab } from '@/components/rest-endpoint/flow-tab';
 import { GeneralTab } from '@/components/rest-endpoint/general-tab';
 import { HeadersTab } from '@/components/rest-endpoint/headers-tab';

@@ -15,6 +15,8 @@ export type StreetMode = 'usage' | 'state';
 
 export interface StreetContext {
   mode: StreetMode;
+  /** Muitas instâncias: colunas estreitas, então o método desce para a linha do caminho. */
+  crowded: boolean;
   instances: ApiInstance[];
   usage: UsageMap;
   /** Maior número de chamadas entre todas as barras: a escala é a mesma em toda a rua. */
@@ -40,9 +42,9 @@ function UsageCell({ context, instance, endpoint }: { context: StreetContext; in
 }
 
 function StateCell({ context, instance, endpoint }: { context: StreetContext; instance: ApiInstance; endpoint: RestEndpointSummary }) {
-  const { actions } = context;
+  const { actions, crowded } = context;
   return (
-    <span className="flex min-h-10 min-w-0 items-center gap-3">
+    <span className={cn('flex min-h-10 min-w-0 items-center', crowded ? 'gap-1' : 'gap-3')}>
       <Switch checked={endpoint.enabled} disabled={actions.busy.has(endpoint.id)} onCheckedChange={(on) => void actions.setEnabled([endpoint], on)}
         aria-label={`${endpoint.enabled ? 'Desativar' : 'Ativar'} ${endpoint.name} em ${instance.label}`} />
       <button type="button" onClick={() => context.onOpen(instance, endpoint)} aria-label={`Abrir ${endpoint.name} em ${instance.label}`}
@@ -60,10 +62,10 @@ export function EndpointRow({ row, context, selected, onSelect }: { row: StreetR
     <motion.div role="row" exit={{ opacity: 0 }} transition={{ duration: 0.15 }} className={styles.row}>
       <div role="rowheader" className="flex min-w-0 items-center gap-2">
         {onSelect && <Checkbox aria-label={`Escolher ${row.name}`} checked={selected} onCheckedChange={(value) => onSelect(value === true)} />}
-        <span className="w-12 shrink-0 font-mono text-[12px] text-[var(--muted)]">{row.method}</span>
+        {!context.crowded && <span className="w-12 shrink-0 font-mono text-[12px] text-[var(--muted)]">{row.method}</span>}
         <span className="min-w-0 flex-1">
           <span className="line-clamp-2 text-[14px] font-[475] leading-5 text-[var(--title)] [overflow-wrap:anywhere]">{row.name}</span>
-          <span className="block truncate font-mono text-[11px] leading-4 text-[var(--muted)]" title={row.path}>{row.path}</span>
+          <span className="block truncate font-mono text-[11px] leading-4 text-[var(--muted)]" title={row.path}>{context.crowded && `${row.method} `}{row.path}</span>
         </span>
       </div>
       {context.instances.map((instance) => {
@@ -89,7 +91,7 @@ export function BandRow({ label, rows, context, leading, removable }: {
   leading?: React.ReactNode;
   removable?: boolean;
 }) {
-  const { actions, instances, mode, usage } = context;
+  const { actions, crowded, instances, mode, usage } = context;
   return (
     <div role="row" className={cn(styles.row, styles.band)}>
       <div role="rowheader" className="flex min-w-0 items-center gap-2 text-[13px] font-semibold text-[var(--title)]">{leading}{label}</div>
@@ -102,12 +104,12 @@ export function BandRow({ label, rows, context, leading, removable }: {
         const active = targets.filter((endpoint) => endpoint.enabled).length;
         const busy = targets.some((endpoint) => actions.busy.has(endpoint.id));
         return (
-          <div role="cell" key={instance.id} className="flex min-h-10 min-w-0 items-center gap-3">
+          <div role="cell" key={instance.id} className={cn('flex min-h-10 min-w-0 items-center', crowded ? 'gap-1' : 'gap-3')}>
             {targets.length > 0 && (
               <>
                 <Switch checked={active === targets.length ? true : active ? 'mixed' : false} disabled={busy} onCheckedChange={(on) => void actions.setEnabled(targets, on)}
                   aria-label={`${plural(targets.length, 'endpoint', 'endpoints')} em ${instance.label}, ${active} ativos`} />
-                <span className="tabular min-w-0 flex-1 px-2 text-[13px] text-[var(--muted)]">{active} de {targets.length}</span>
+                <span className={cn('tabular min-w-0 flex-1 whitespace-nowrap text-[var(--muted)]', crowded ? 'pl-1 text-[12px]' : 'px-2 text-[13px]')}>{active} de {targets.length}</span>
                 {removable && (
                   <IconButton variant="ghost" size="sm" disabled={busy} className="text-[var(--danger)] max-lg:size-10" aria-label={`Excluir ${plural(targets.length, 'escolhido', 'escolhidos')} de ${instance.label}`}
                     onClick={() => void actions.remove(targets, instance.label)}><Trash2 aria-hidden="true" /></IconButton>

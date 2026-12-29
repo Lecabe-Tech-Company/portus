@@ -38,8 +38,8 @@
 .street[data-lot='true'] { --columns: var(--name) repeat(var(--shops), minmax(var(--shop), 640px)) 128px; }
 .street[data-crowded='true'] {
   --gap: 8px;
-  --name: 176px;
-  --shop: 108px;
+  --name: 168px;
+  --shop: 112px;
   --columns: var(--name) repeat(var(--shops), minmax(var(--shop), 1fr));
   min-width: calc(var(--name) + var(--shops) * (var(--shop) + var(--gap)) + 2 * var(--edge));
 }
@@ -59,7 +59,7 @@ button.door:hover, a.door:hover { background: var(--surface-hover); }
 /* Muitas instâncias: fachadas estreitas e o nome do endpoint preso à esquerda quando a rua rola de lado. */
 .street[data-crowded='true'] .row > :first-child { position: sticky; left: 0; z-index: 2; align-self: stretch; background: var(--background); }
 .street[data-crowded='true'] .band > :first-child { background: var(--surface-muted); }
-.street[data-crowded='true'] .door { padding: 24px 8px 12px 12px; }
+.street[data-crowded='true'] .door { padding: 24px 8px 12px; }
 .street[data-crowded='true'] .awning { margin-inline: -2px; }
 
 @media (max-width: 1023px) {

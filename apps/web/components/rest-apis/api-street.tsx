@@ -94,7 +94,7 @@ export function ApiStreet({ apis, group, focusId }: { apis: RestApis; group: Api
 
   const picked = found.filter((row) => chosen.has(row.key));
   const drafts = rows.flatMap((row) => [...row.cells.values()].filter((endpoint) => !endpoint.enabled));
-  const context: StreetContext = { mode, instances: shown, usage, peak, actions, onOpen: (instance, endpoint) => setOpened({ kind: 'endpoint', id: endpoint.id, instanceId: instance.id }) };
+  const context: StreetContext = { mode, crowded, instances: shown, usage, peak, actions, onOpen: (instance, endpoint) => setOpened({ kind: 'endpoint', id: endpoint.id, instanceId: instance.id }) };
 
   const openedInstance = instances.find((instance) => instance.id === (opened?.kind === 'instance' ? opened.id : opened?.instanceId));
   const openedEndpoint = opened?.kind === 'endpoint' ? openedInstance?.endpoints.find((endpoint) => endpoint.id === opened.id) ?? null : null;
