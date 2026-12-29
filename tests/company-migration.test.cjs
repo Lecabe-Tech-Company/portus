@@ -1,13 +1,15 @@
 // PORT-24 entrega 1, aceite 1: a migração da company só acrescenta, cada conta existente ganha exatamente 1 company,
 // cada recurso passa para a company do dono, nenhuma linha antiga muda e uma chave de agente antiga continua
-// usando os mesmos recursos. O schema de teste recebe as migrações anteriores, é populado e só então recebe a nova.
+// usando os mesmos recursos, nas duas versões: o mesmo token passa pela autenticação e pelo hub da versão anterior real
+// (outro processo, com o próprio cliente Prisma) antes da migração, depois dela, e pela versão atual. O schema de teste
+// recebe as migrações anteriores, é populado e só então recebe a nova.
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
 const { randomBytes, randomUUID } = require('node:crypto');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
-const { spawnSync } = require('node:child_process');
+const { spawn, spawnSync } = require('node:child_process');
 
 const baseUrl = 'postgresql://plugway_test:plugway_test@127.0.0.1:55432/plugway_test';
 assert.equal(process.env.PLUGWAY_TEST_DISPOSABLE, '1', 'Use o banco descartável');
@@ -18,18 +20,21 @@ process.env.SEMANTIC_SEARCH = 'off';
 process.env.ALLOW_PRIVATE_UPSTREAMS = '1';
 const { PrismaClient } = require('@prisma/client');
 const { startFixture } = require('./fixtures/http.cjs');
+const { previousBuild, removePreviousBuild } = require('./support/previous-build.cjs');
 
 const root = path.resolve(__dirname, '..');
 const source = path.join(root, 'packages/core/prisma');
 const COMPANY_MIGRATION = '20261228120000_company';
 const CONFIGURED_SECRET = 'segredo-de-fixture-' + randomBytes(8).toString('hex');
+const PROBE = path.join(__dirname, 'support/legacy-key-probe.cjs');
 const RESOURCE_TABLES = ['Installation', 'RestService', 'RestEndpoint', 'SkillPackage', 'StoredValue', 'AccessGrant'];
 
-test('migração da company: só acrescenta, preenche cada conta e recurso, e a chave antiga usa os mesmos recursos', { timeout: 180000 }, async () => {
+test('migração da company: só acrescenta, preenche cada conta e recurso, e a chave antiga usa os mesmos recursos', { timeout: 1200000 }, async () => {
   const temp = fs.mkdtempSync(path.join(os.tmpdir(), 'plugway-company-migration-'));
   const schemaName = 'company_migration_' + randomUUID().replaceAll('-', '');
   const url = baseUrl + '?schema=' + schemaName;
-  const fixture = await startFixture();
+  // A chamada ao destino só dá certo com a credencial configurada no endpoint.
+  const fixture = await startFixture({ requiredToken: CONFIGURED_SECRET });
   const allowed = new Set([fixture.origin]);
   const realFetch = globalThis.fetch;
   globalThis.fetch = (input, init) => {
@@ -41,7 +46,6 @@ test('migração da company: só acrescenta, preenche cada conta e recurso, e a 
   const db = new PrismaClient({ datasourceUrl: url });
   globalThis.__plugwayPrisma = db; // o core e o hub usam este mesmo cliente
   const core = require('../packages/core/dist');
-  let hub, hubServer;
   try {
     const dir = path.join(temp, 'migrations');
     fs.mkdirSync(dir);
@@ -64,6 +68,25 @@ test('migração da company: só acrescenta, preenche cada conta e recurso, e a 
       assert.equal(p.status, 0, 'migrate deploy falhou: ' + (p.error?.message ?? p.stdout + p.stderr));
     };
     await deploy();
+
+    // O hub de cada versão roda em um processo próprio e conversa com a fixture por HTTP, então o processo de teste
+    // fica livre (nada de spawnSync) e solta a conexão com o banco antes, porque o Postgres em memória tem uma sessão só.
+    const probe = async (root, env) => {
+      await db.$executeRawUnsafe('DEALLOCATE ALL').catch(() => {});
+      await db.$disconnect();
+      const child = spawn(process.execPath, [PROBE], {
+        cwd: root, env: { ...process.env, DATABASE_URL: url, PROBE_ROOT: root, PROBE_REJECT: JSON.stringify([revokedToken, unknownToken]), ...env }, stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true,
+      });
+      let out = '', err = '';
+      child.stdout.on('data', (d) => (out += d));
+      child.stderr.on('data', (d) => (err += d));
+      const timer = setTimeout(() => child.kill(), 120000);
+      const [code] = await require('node:events').once(child, 'close');
+      clearTimeout(timer);
+      const line = out.split('\n').find((l) => l.startsWith('PROBE_RESULT:'));
+      assert.ok(code === 0 && line, 'a sonda da versão em ' + root + ' falhou: ' + err.slice(-1500) + out.slice(-500));
+      return JSON.parse(line.slice('PROBE_RESULT:'.length));
+    };
 
     const insert = async (table, row) => {
       const keys = Object.keys(row);
@@ -93,10 +116,11 @@ test('migração da company: só acrescenta, preenche cada conta e recurso, e a 
     await insert('SkillPackage', pack);
     await insert('Skill', { id: randomUUID(), packageId: pack.id, key: 'skill-um' });
     const anaToken = 'plw_' + randomBytes(24).toString('hex');
+    const revokedToken = 'plw_' + randomBytes(24).toString('hex');
+    const unknownToken = 'plw_' + randomBytes(24).toString('hex');
     const brunoToken = 'plw_' + randomBytes(24).toString('hex');
     const anaKey = { id: randomUUID(), userId: ids.ana, type: 'token', name: 'chave antiga', tokenPrefix: anaToken.slice(0, 10), tokenHash: core.sha256(anaToken) };
     const brunoKey = { id: randomUUID(), userId: ids.bruno, type: 'token', name: 'chave do bruno', tokenPrefix: brunoToken.slice(0, 10), tokenHash: core.sha256(brunoToken) };
-    const revokedToken = 'plw_' + randomBytes(24).toString('hex');
     await insert('AccessGrant', { id: randomUUID(), userId: ids.ana, type: 'token', name: 'chave revogada', tokenPrefix: revokedToken.slice(0, 10), tokenHash: core.sha256(revokedToken), revokedAt: now });
     await insert('AccessGrant', anaKey);
     await insert('AccessGrant', brunoKey);
@@ -119,17 +143,21 @@ test('migração da company: só acrescenta, preenche cada conta e recurso, e a 
       }
       return out;
     };
+    // Versão anterior real, sobre o banco antigo: a mesma chave autentica, enxerga os recursos e chama o destino com a credencial.
+    // Roda antes do retrato porque atualizar o cache de tools da instalação REST grava na linha dela.
+    const oldRoot = previousBuild();
+    const legacyBefore = await probe(oldRoot, { PROBE_TOKEN: anaToken, PROBE_REFRESH_INSTALLATION: anaRest.id });
+    assert.deepEqual(legacyBefore.mcps, ['github', 'plugway-rest']);
+    assert.deepEqual(legacyBefore.sees, { own: true, other: false });
+    assert.deepEqual(legacyBefore.call, { isError: false, reachedDestination: true });
+    assert.equal(legacyBefore.rejected.length, 2);
+    assert.ok(legacyBefore.rejected.every((m) => /inválido ou revogado/.test(m)), 'tokens revogado e desconhecido devem ser rejeitados: ' + legacyBefore.rejected);
     const before = await snapshot();
     assert.ok(before.User.n === 3 && before.Installation.n === 3 && before.StoredValue.n === 2 && before.AccessGrantInstallation.n === 3);
     const legacyKeyScope = async (grantId) => (await db.$queryRawUnsafe(
       `SELECT i."slug" AS s FROM "AccessGrantInstallation" a JOIN "Installation" i ON i."id" = a."installationId" WHERE a."grantId" = $1 ORDER BY 1`, grantId)).map((r) => r.s);
     const scopeBefore = await legacyKeyScope(anaKey.id);
     assert.deepEqual(scopeBefore, ['github', 'plugway-rest']);
-    // O que a chave identifica no banco antigo, lido por SQL: o cliente novo já lê companyId, então a fronteira
-    // real de autenticação só pode ser exercida depois da migração (a versão anterior sobre o banco migrado fica na prova ao vivo).
-    const identityBefore = await db.$queryRawUnsafe(`SELECT g."id" AS "grantId", g."userId", u."role"::text AS role FROM "AccessGrant" g JOIN "User" u ON u."id" = g."userId" WHERE g."tokenHash" = $1`, anaKey.tokenHash);
-    assert.equal(identityBefore.length, 1);
-
     fs.cpSync(path.join(source, 'migrations', COMPANY_MIGRATION), path.join(dir, COMPANY_MIGRATION), { recursive: true });
     await deploy();
 
@@ -166,51 +194,26 @@ test('migração da company: só acrescenta, preenche cada conta e recurso, e a 
     for (const name of later) fs.cpSync(path.join(source, 'migrations', name), path.join(dir, name), { recursive: true });
     if (later.length) await deploy();
 
-    // Chave antiga: o mesmo token passa pela fronteira real de autenticação do hub e chega aos mesmos recursos.
-    const { PlugwayOAuthProvider } = require('../apps/mcp/dist/oauth-provider');
-    const provider = new PlugwayOAuthProvider(null);
-    const authInfo = await provider.verifyAccessToken(anaToken);
-    assert.deepEqual({ grantId: authInfo.extra.grantId, userId: authInfo.extra.userId, role: authInfo.extra.role }, identityBefore[0]);
-    assert.equal(authInfo.extra.allowAdminTools, false);
-    await assert.rejects(provider.verifyAccessToken(revokedToken), /inválido ou revogado/);
-    await assert.rejects(provider.verifyAccessToken('plw_' + randomBytes(24).toString('hex')), /inválido ou revogado/);
-    const { buildHubServer } = require('../apps/mcp/dist/hub');
-    const { Client } = require('@modelcontextprotocol/sdk/client/index.js');
-    const { InMemoryTransport } = require('@modelcontextprotocol/sdk/inMemory.js');
-    await core.refreshToolCache(anaRest.id);
-    const connect = async (grant) => {
-      const [client, server] = InMemoryTransport.createLinkedPair();
-      const built = buildHubServer({ userId: grant.userId, grantId: grant.id });
-      const c = new Client({ name: 'company-migration', version: '1.0.0' });
-      await built.connect(server);
-      await c.connect(client);
-      return { c, built };
-    };
-    const asJson = (r) => JSON.parse(r.content[0].text);
-    const ana = await connect({ id: authInfo.extra.grantId, userId: authInfo.extra.userId });
-    hub = ana.c; hubServer = ana.built;
-    const overview = asJson(await hub.callTool({ name: 'list_mcp_tools', arguments: {} }));
-    assert.deepEqual(overview.mcps.map((m) => m.mcp).sort(), scopeBefore);
-    const listed = asJson(await hub.callTool({ name: 'call_mcp_tool', arguments: { mcp: 'plugway-rest', tool: 'list_api_endpoints' } }));
-    assert.ok(JSON.stringify(listed).includes('clientes'), 'o endpoint antigo continua visível para a chave antiga');
-    assert.ok(!JSON.stringify(listed).includes('Clientes do Bruno'), 'endpoint de outra conta não pode aparecer');
-    const called = await hub.callTool({ name: 'call_mcp_tool', arguments: { mcp: 'plugway-rest', tool: 'call_api_endpoint', arguments: { slug: 'clientes' } } });
-    assert.notEqual(called.isError, true, JSON.stringify(called.content));
-    assert.ok(fixture.hits.some((h) => h.pathname === '/echo' && h.protectedHeader === CONFIGURED_SECRET), 'a chamada antiga deve chegar ao destino com a credencial configurada');
-    const bruno = await connect(brunoKey);
-    const brunoView = asJson(await bruno.c.callTool({ name: 'list_mcp_tools', arguments: {} }));
-    assert.deepEqual(brunoView.mcps.map((m) => m.mcp), ['github']);
-    await bruno.c.close(); await bruno.built.close();
+    // Chave antiga depois da migração: a versão atual e a versão anterior (a volta) dão exatamente o que deram antes.
+    const hitsBefore = fixture.hits.filter((h) => h.pathname === '/echo' && h.protectedHeader === CONFIGURED_SECRET).length;
+    const current = await probe(root, { PROBE_TOKEN: anaToken });
+    assert.deepEqual(current, legacyBefore, 'a versão atual deve dar à chave antiga o mesmo que a anterior dava');
+    const rolledBack = await probe(oldRoot, { PROBE_TOKEN: anaToken });
+    assert.deepEqual(rolledBack, legacyBefore, 'a versão anterior sobre o banco migrado deve dar à chave antiga o mesmo que dava antes');
+    assert.equal(fixture.hits.filter((h) => h.pathname === '/echo' && h.protectedHeader === CONFIGURED_SECRET).length, hitsBefore + 2, 'as duas chamadas chegam ao destino com a credencial configurada');
+    assert.ok(!fixture.hits.some((h) => h.pathname === '/echo' && h.protectedHeader !== CONFIGURED_SECRET), 'nenhuma chamada chega sem a credencial');
+    const brunoNow = await probe(root, { PROBE_TOKEN: brunoToken });
+    assert.deepEqual(brunoNow.mcps, ['github']);
+    assert.deepEqual(brunoNow.sees.other, false);
     assert.deepEqual(await legacyKeyScope(anaKey.id), scopeBefore, 'o escopo gravado da chave antiga não pode mudar');
     const [kept] = await db.$queryRawUnsafe(`SELECT "tokenHash" AS h FROM "AccessGrant" WHERE "id" = $1`, anaKey.id);
     assert.equal(kept.h, anaKey.tokenHash);
   } finally {
-    if (hub) await hub.close().catch(() => {});
-    if (hubServer) await hubServer.close().catch(() => {});
     await db.$executeRawUnsafe(`DROP SCHEMA IF EXISTS "${schemaName}" CASCADE`).catch(() => {});
     await db.$disconnect();
     await fixture.close();
     globalThis.fetch = realFetch;
     fs.rmSync(temp, { recursive: true, force: true });
+    removePreviousBuild();
   }
 });

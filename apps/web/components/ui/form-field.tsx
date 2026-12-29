@@ -34,7 +34,7 @@ export function FormField({
   error?: string | null;
   required?: boolean;
   optional?: boolean;
-  /** O erro entra como alerta, anunciado por leitor de tela mesmo quando o foco já está no campo. */
+  /** O erro entra como alerta: o leitor de tela o anuncia mesmo com o foco já no campo, onde nenhuma mudança de foco o leria. */
   announce?: boolean;
   /** Ação curta alinhada à direita do rótulo (ex.: "Enviar arquivo"). */
   aside?: React.ReactNode;

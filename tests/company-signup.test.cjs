@@ -224,7 +224,10 @@ test('os seis recursos recusam a company de outra conta, ao gravar e ao mudar do
     assert.match(await refusal(RESOURCES(owner.id, otherCompany.id)[kind]()), /O recurso pertence à conta/, kind + ': gravar com a company de outra conta');
     const row = await RESOURCES(owner.id, company.id)[kind]();
     assert.equal(row.companyId, company.id, kind);
-    // StoredValue tem trava própria que exige avanço de revisão em todo UPDATE; avançar a revisão deixa só a regra da company capaz de recusar.
+    // StoredValue tem uma trava própria (stored_value_guard) que exige avanço de revisão em todo UPDATE e proíbe mudar userId.
+    // Mudar companyId com a revisão avançada só pode ser recusado pela regra da company. Mudar userId também seria recusado
+    // pela trava antiga, mas com outra mensagem ("identity is immutable"): o gatilho da company dispara antes dela (ordem alfabética
+    // dos nomes), então a mensagem esperada abaixo é a da company e a falta do gatilho faria a asserção falhar.
     const advance = table === 'StoredValue' ? ', "revision" = "revision" + 1' : '';
     assert.match(await refusal(prisma.$executeRawUnsafe(`UPDATE "${table}" SET "companyId" = $1${advance} WHERE "id" = $2`, otherCompany.id, row.id)), /O recurso pertence à conta/, kind + ': mudar a company para a de outra conta');
     assert.match(await refusal(prisma.$executeRawUnsafe(`UPDATE "${table}" SET "userId" = $1${advance} WHERE "id" = $2`, other.id, row.id)), /O recurso pertence à conta/, kind + ': mudar o dono sem mudar a company');

@@ -104,10 +104,11 @@ def wait_until(condition, what):
     raise AssertionError("não aconteceu: " + what)
 
 
-def field_error_is_announced(page, message):
+def field_error_is_announced(page, message, alert):
     field = page.get_by_label("Nome da company")
     expect(page.get_by_text(message)).to_have_count(1)  # só no campo, sem repetir em aviso
-    expect(page.get_by_role("alert").filter(has_text=message)).to_have_count(1)  # anunciado como alerta, junto do campo
+    # um só anúncio: alerta quando o foco já estava no campo (Enter); vindo do botão, o foco volta e lê a descrição
+    expect(page.get_by_role("alert").filter(has_text=message)).to_have_count(1 if alert else 0)
     expect(field).to_be_focused()
     expect(field).to_have_attribute("aria-invalid", "true")
     described = field.get_attribute("aria-describedby").split()
@@ -140,18 +141,18 @@ with sync_playwright() as runtime:
         # o limite é conferido no envio, em caracteres, e não por maxLength
         field.fill("😀" * 81)
         page.get_by_role("button", name="Salvar nome").click()
-        field_error_is_announced(page, "Use até 80 caracteres")
+        field_error_is_announced(page, "Use até 80 caracteres", alert=False)
         # o erro pertence ao texto que o gerou: voltar ao nome salvo o apaga
         field.fill(INITIAL)
         expect(field).not_to_have_attribute("aria-invalid", "true")
         expect(page.get_by_text("Use até 80 caracteres")).to_have_count(0)
         field.fill("😀" * 81)
-        page.get_by_role("button", name="Salvar nome").click()
-        field_error_is_announced(page, "Use até 80 caracteres")
+        field.press("Enter")
+        field_error_is_announced(page, "Use até 80 caracteres", alert=True)
 
         field.fill("")
         page.get_by_role("button", name="Salvar nome").click()
-        field_error_is_announced(page, "Informe o nome da company")
+        field_error_is_announced(page, "Informe o nome da company", alert=False)
         shot(page, f"company-error-{label}.png")
         page.reload(wait_until="networkidle")
         expect(page.get_by_label("Nome da company")).to_have_value(INITIAL)
@@ -163,7 +164,7 @@ with sync_playwright() as runtime:
             expect(page.get_by_label("Nome da company")).to_have_attribute("aria-invalid", "true")
             # o aviso, se houvesse, aparece no mesmo instante do erro e some em menos de um segundo: olhar logo
             assert "Dados inválidos" not in page.locator("body").inner_text(), "erro de campo virou aviso geral"
-            field_error_is_announced(page, "Nome recusado pelo servidor")
+            field_error_is_announced(page, "Nome recusado pelo servidor", alert=False)
             field.fill("Nome recusado de outro jeito")
             expect(field).not_to_have_attribute("aria-invalid", "true")
             page.reload(wait_until="networkidle")
@@ -197,7 +198,8 @@ with sync_playwright() as runtime:
             expect(submit).to_be_enabled()
             submit.click()
             wait_until(lambda: fake.name == "Segundo nome digitado durante o salvamento", "o segundo PATCH ser aceito")
-            expect(submit).to_be_disabled()
+            # só o botão com nome de novo mostra que a tela terminou o segundo salvamento; recarregar antes cortaria a resposta
+            expect(page.get_by_role("button", name="Salvar nome")).to_be_disabled()
             page.reload(wait_until="networkidle")
             expect(page.get_by_label("Nome da company")).to_have_value("Segundo nome digitado durante o salvamento")
 

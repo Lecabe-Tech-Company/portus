@@ -1,0 +1,158 @@
+// PORT-24 entrega 1, "versão anterior sobre o banco migrado" e "uma chave antiga usa os mesmos recursos": a troca de
+// versão acontece com a versão anterior ainda gravando, e uma troca de dono da company não pode deixar um recurso novo
+// na company de outro dono. Os dois cenários precisam de conexões independentes (o Postgres em memória tem uma sessão
+// só), então o nome dos testes leva "simultânea", que o roteiro do Postgres em memória pula; o Postgres real roda todos.
+const { test } = require('node:test');
+const assert = require('node:assert/strict');
+const { randomUUID } = require('node:crypto');
+
+const baseUrl = 'postgresql://plugway_test:plugway_test@127.0.0.1:55432/plugway_test';
+assert.equal(process.env.PLUGWAY_TEST_DISPOSABLE, '1', 'Use o banco descartável');
+assert.equal(process.env.NODE_ENV, 'test');
+assert.equal(process.env.DATABASE_URL, baseUrl);
+const { prepare, until, deferred } = require('./support/company-schema.cjs');
+
+const addUser = (db, id, name) => db.$executeRawUnsafe(`INSERT INTO "User" ("id","email","name","passwordHash","updatedAt") VALUES ($1,$2,$3,'fixture',now())`, id, name + '@example.test', name);
+const addInstallation = (db, userId) => db.$executeRawUnsafe(
+  `INSERT INTO "Installation" ("id","userId","slug","name","transport","config","updatedAt") VALUES ($1,$2,'github','GitHub','http'::"Transport",'x',now())`, randomUUID(), userId);
+const addService = async (db, userId) => {
+  const id = randomUUID();
+  await db.$executeRawUnsafe(`INSERT INTO "RestService" ("id","userId","slug","name","updatedAt") VALUES ($1,$2,'omie','Omie',now())`, id, userId);
+  await db.$executeRawUnsafe(`INSERT INTO "RestEndpoint" ("id","userId","serviceId","slug","name","url","headers","updatedAt") VALUES ($1,$2,$3,'clientes','Clientes','https://example.test/x','x',now())`, randomUUID(), userId, id);
+  return id;
+};
+
+// A migração espera dormindo entre as tentativas (pg_sleep): é o único backend ativo nesse estado do banco de teste.
+// O texto da consulta não serve de marcador: o PostgreSQL o corta em 1024 bytes e o bloco vem depois disso.
+const migrationIsRetrying = (db) => async () => (await db.$queryRawUnsafe(
+  `SELECT count(*)::int AS n FROM pg_stat_activity WHERE datname = current_database() AND pid <> pg_backend_pid() AND state = 'active' AND wait_event = 'PgSleep'`))[0].n > 0;
+
+async function cutoverWithOldWriter({ seedWriterWork, oldSteps }) {
+  const env = await prepare();
+  try {
+    const { admin } = env;
+    const ana = randomUUID(), bruno = randomUUID();
+    await addUser(admin, ana, 'ana');
+    await addUser(admin, bruno, 'bruno');
+    await seedWriterWork(admin, ana);
+    await addInstallation(admin, bruno);
+
+    const writer = env.client();
+    const holding = deferred(), release = deferred();
+    // Uma transação da versão anterior, como o código antigo a escreve: pega linhas na ordem dele e só termina depois que a migração começou.
+    const oldWriter = writer.$transaction(async (tx) => {
+      await oldSteps.first(tx, ana);
+      holding.resolve();
+      await release.promise;
+      await oldSteps.second(tx, ana);
+    }, { timeout: 120000, maxWait: 20000 }).then(() => null, (e) => e);
+    await holding.promise;
+
+    const migration = env.applyCompany();
+    await until(migrationIsRetrying(admin), 'a migração esperando as tabelas ficarem livres');
+    release.resolve();
+    const writerError = await oldWriter;
+    assert.equal(writerError, null, 'a transação antiga foi abortada pela troca: ' + (writerError?.message ?? ''));
+    const { code, out } = await migration.done;
+    assert.equal(code, 0, 'a migração falhou: ' + out);
+    return { admin, ana, bruno, env };
+  } catch (e) {
+    await env.cleanup();
+    throw e;
+  }
+}
+
+test('troca simultânea: excluir conta com a versão anterior em andamento termina e a migração entra depois, sem deadlock', { timeout: 240000 }, async () => {
+  const { admin, ana, bruno, env } = await cutoverWithOldWriter({
+    seedWriterWork: (db, user) => addInstallation(db, user),
+    // Ordem da exclusão de conta da versão anterior (apps/api/src/account/account.controller.ts): instalações e depois a conta.
+    oldSteps: {
+      first: (tx, user) => tx.$executeRawUnsafe(`DELETE FROM "Installation" WHERE "userId" = $1`, user),
+      second: (tx, user) => tx.$executeRawUnsafe(`DELETE FROM "User" WHERE "id" = $1`, user),
+    },
+  });
+  try {
+    assert.equal((await admin.$queryRawUnsafe(`SELECT count(*)::int AS n FROM "User" WHERE "id" = $1`, ana))[0].n, 0, 'a conta excluída continua excluída');
+    assert.equal((await admin.$queryRawUnsafe(`SELECT count(*)::int AS n FROM "Company" WHERE "ownerId" = $1`, ana))[0].n, 0);
+    const [kept] = await admin.$queryRawUnsafe(`SELECT count(c."id")::int AS companies, count(i."id")::int AS installations, count(i."id") FILTER (WHERE i."companyId" = c."id")::int AS inside FROM "User" u LEFT JOIN "Company" c ON c."ownerId" = u."id" LEFT JOIN "Installation" i ON i."userId" = u."id" WHERE u."id" = $1`, bruno);
+    assert.deepEqual(kept, { companies: 1, installations: 1, inside: 1 });
+  } finally {
+    await env.cleanup();
+  }
+});
+
+test('troca simultânea: excluir serviço REST com endpoints pela versão anterior termina e a migração entra depois, sem deadlock', { timeout: 240000 }, async () => {
+  const { admin, bruno, env } = await cutoverWithOldWriter({
+    seedWriterWork: async (db, user) => { await addService(db, user); },
+    // Ordem de apps/api/src/rest-services/rest-services.service.ts: endpoints e depois o serviço.
+    oldSteps: {
+      first: (tx, user) => tx.$executeRawUnsafe(`DELETE FROM "RestEndpoint" WHERE "userId" = $1`, user),
+      second: (tx, user) => tx.$executeRawUnsafe(`DELETE FROM "RestService" WHERE "userId" = $1`, user),
+    },
+  });
+  try {
+    assert.equal((await admin.$queryRawUnsafe(`SELECT count(*)::int AS n FROM "RestService"`))[0].n, 0);
+    assert.equal((await admin.$queryRawUnsafe(`SELECT count(*)::int AS n FROM "RestEndpoint"`))[0].n, 0);
+    const [{ n }] = await admin.$queryRawUnsafe(`SELECT count(*)::int AS n FROM "Installation" i JOIN "Company" c ON c."id" = i."companyId" WHERE c."ownerId" = $1 AND i."userId" = $1`, bruno);
+    assert.equal(n, 1, 'o preenchimento ainda vale para quem não estava na transação');
+  } finally {
+    await env.cleanup();
+  }
+});
+
+test('troca simultânea: trocar o dono da company enquanto outra transação grava um recurso do dono antigo não deixa o recurso na company do novo', { timeout: 240000 }, async () => {
+  const env = await prepare();
+  try {
+    const { admin } = env;
+    const done = await env.applyCompany().done;
+    assert.equal(done.code, 0, done.out);
+    const ana = randomUUID(), xavier = randomUUID();
+    await addUser(admin, ana, 'ana');
+    await addUser(admin, xavier, 'xavier');
+    const [{ id: company }] = await admin.$queryRawUnsafe(`SELECT "id" FROM "Company" WHERE "ownerId" = $1`, ana);
+
+    const t1 = env.client(), t2 = env.client();
+    const t1Ready = deferred(), t1Commit = deferred(), t2Commit = deferred(), t2Insert = deferred();
+    // Transação 1: a company da ana passa para o xavier e a ana ganha outra, tudo no mesmo commit.
+    const first = t1.$transaction(async (tx) => {
+      await tx.$executeRawUnsafe(`DELETE FROM "Company" WHERE "ownerId" = $1`, xavier);
+      await tx.$executeRawUnsafe(`UPDATE "Company" SET "ownerId" = $1 WHERE "id" = $2`, xavier, company);
+      await tx.$executeRawUnsafe(`INSERT INTO "Company" ("id","ownerId","name","updatedAt") VALUES ($1,$2,'Nova',now())`, randomUUID(), ana);
+      t1Ready.resolve();
+      await t1Commit.promise;
+    }, { timeout: 120000, maxWait: 20000 }).then(() => null, (e) => e);
+    await t1Ready.promise;
+
+    // Transação 2: grava um recurso da ana sem companyId, como a versão anterior; só confirma depois da transação 1.
+    const second = t2.$transaction(async (tx) => {
+      try {
+        await tx.$executeRawUnsafe(`INSERT INTO "Installation" ("id","userId","slug","name","transport","config","updatedAt") VALUES ($1,$2,'github','GitHub','http'::"Transport",'x',now())`, randomUUID(), ana);
+        t2Insert.resolve(null);
+      } catch (e) {
+        t2Insert.resolve(e);
+        throw e;
+      }
+      await t2Commit.promise;
+    }, { timeout: 120000, maxWait: 20000 }).then(() => null, (e) => e);
+
+    // Com a trava na company, o INSERT espera a transação 1; sem ela termina na hora. Os dois jeitos seguem para o commit.
+    await Promise.race([
+      t2Insert.promise,
+      until(async () => (await admin.$queryRawUnsafe(`SELECT count(*)::int AS n FROM pg_stat_activity WHERE datname = current_database() AND wait_event_type = 'Lock'`))[0].n > 0, 'o INSERT esperando a troca de dono', 5000).catch(() => null),
+    ]);
+    t1Commit.resolve();
+    assert.equal(await first, null, 'a troca de dono deve confirmar');
+    const insertError = await t2Insert.promise;
+    t2Commit.resolve();
+    const secondError = await second;
+    if (insertError === null) assert.equal(secondError, null);
+
+    const [{ n: strayed }] = await admin.$queryRawUnsafe(`SELECT count(*)::int AS n FROM "Installation" i JOIN "Company" c ON c."id" = i."companyId" WHERE c."ownerId" <> i."userId"`);
+    assert.equal(strayed, 0, 'um recurso ficou na company de outro dono');
+    if (insertError !== null) assert.match(insertError.message, /não tem company|não pertencem|pertence à conta/, 'a recusa deve ser a da regra da company: ' + insertError.message);
+    const [{ n: stillHers }] = await admin.$queryRawUnsafe(`SELECT count(*)::int AS n FROM "Company" WHERE "ownerId" = $1`, ana);
+    assert.equal(stillHers, 1, 'a ana termina com exatamente uma company');
+  } finally {
+    await env.cleanup();
+  }
+});

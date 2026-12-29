@@ -25,6 +25,7 @@ export default function CompanyPage() {
   const [saving, setSaving] = useState(false);
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [focusTick, setFocusTick] = useState(0);
+  const [alertError, setAlertError] = useState(false);
   const draft = useRef('');
   const seeded = useRef(false);
 
@@ -44,12 +45,16 @@ export default function CompanyPage() {
     setErrors({});
   }
 
+  // Um só anúncio por erro: com o foco já no campo (Enter) o alerta anuncia; vindo do botão, o foco volta ao campo
+  // e o leitor de tela lê o erro como descrição dele, sem alerta, para não repetir.
   function showFieldError(message: string) {
+    const inField = document.activeElement?.id === 'company-name';
     setErrors({ name: message });
-    setFocusTick((n) => n + 1);
+    setAlertError(inField);
+    if (!inField) setFocusTick((n) => n + 1);
   }
 
-  // O foco vai depois da renderização, quando o erro já está no DOM e o leitor de tela o anuncia junto do campo.
+  // O foco vai depois da renderização, quando o erro já está no DOM.
   useEffect(() => {
     if (focusTick > 0) document.getElementById('company-name')?.focus();
   }, [focusTick]);
@@ -91,7 +96,7 @@ export default function CompanyPage() {
           </PanelHead>
           {company.can.rename_company ? (
             <form onSubmit={save} className="grid max-w-xl gap-4 py-5" noValidate>
-              <FormField id="company-name" label="Nome da company" required error={errors.name} announce hint="De 1 a 80 caracteres. Só o dono altera.">
+              <FormField id="company-name" label="Nome da company" required error={errors.name} announce={alertError} hint="De 1 a 80 caracteres. Só o dono altera.">
                 <Input value={name} onChange={(e) => edit(e.target.value)} autoComplete="off" />
               </FormField>
               <div className="flex justify-end">

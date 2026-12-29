@@ -2,9 +2,31 @@
 -- Nenhuma coluna existente muda; as colunas novas aceitam vazio para a versão anterior continuar gravando.
 BEGIN;
 
--- Primeiro bloqueio da transação: nenhuma conta nasce entre o preenchimento e a criação dos gatilhos.
--- Fica antes dos ALTER das tabelas de recurso para a ordem de bloqueio ser sempre User e depois recursos.
-LOCK TABLE "User" IN SHARE ROW EXCLUSIVE MODE;
+-- Bloqueios da troca, tomados sem esperar. A versão anterior continua gravando durante a atualização, e suas transações
+-- seguram linhas em ordens diferentes (excluir conta: Installation e depois User; excluir serviço: RestEndpoint e
+-- depois RestService). Esperar um bloqueio com outros já em mãos pode fechar um ciclo e o PostgreSQL abortaria uma
+-- transação antiga. Aqui a migração nunca espera: tenta todos de uma vez com NOWAIT, solta tudo se algum estiver
+-- ocupado (o EXCEPTION desfaz o que a tentativa tomou) e tenta de novo, até 120 segundos. Sem ciclo possível,
+-- escritas antigas em andamento terminam sozinhas e as novas esperam o COMMIT sem falhar.
+-- Depois dos bloqueios nenhuma conta nasce entre o preenchimento e a criação dos gatilhos.
+DO $plugway_cutover$
+DECLARE
+  deadline TIMESTAMPTZ := clock_timestamp() + interval '120 seconds';
+BEGIN
+  LOOP
+    BEGIN
+      LOCK TABLE "User" IN SHARE ROW EXCLUSIVE MODE NOWAIT;
+      LOCK TABLE "Installation", "AccessGrant", "RestService", "RestEndpoint", "StoredValue", "SkillPackage" IN ACCESS EXCLUSIVE MODE NOWAIT;
+      EXIT;
+    EXCEPTION WHEN lock_not_available THEN
+      IF clock_timestamp() > deadline THEN
+        RAISE EXCEPTION 'Não foi possível bloquear as tabelas em 120 segundos: há transações antigas abertas' USING ERRCODE = '55P03';
+      END IF;
+      PERFORM pg_sleep(0.05);
+    END;
+  END LOOP;
+END
+$plugway_cutover$;
 
 -- CreateEnum
 CREATE TYPE "AuditOutcome" AS ENUM ('allowed', 'denied');
@@ -137,7 +159,9 @@ CREATE FUNCTION plugway_resource_company() RETURNS trigger LANGUAGE plpgsql AS $
 DECLARE
   owner_company TEXT;
 BEGIN
-  SELECT c."id" INTO owner_company FROM "Company" c WHERE c."ownerId" = NEW."userId";
+  -- FOR SHARE: trocar o dono dessa company em outra transação espera este recurso gravar (ou o recurso espera a troca
+  -- e vê a company já sem este dono). Sem a trava, as duas transações confirmam e o recurso fica na company de outro dono.
+  SELECT c."id" INTO owner_company FROM "Company" c WHERE c."ownerId" = NEW."userId" FOR SHARE;
   IF owner_company IS NULL THEN
     RAISE EXCEPTION 'A conta % não tem company', NEW."userId" USING ERRCODE = '23514';
   END IF;
