@@ -34,7 +34,7 @@ function SelectionBar({ text, onAll, onNone }: { text: string; onAll: () => void
     <div className="mb-2 flex flex-wrap items-center justify-between gap-2 text-[13px]">
       <span role="status" className="text-[var(--muted)]">{text}</span>
       <span className="flex gap-1">
-        <Button type="button" variant="ghost" className="max-lg:h-10" onClick={onAll}>Marcar todas</Button>
+        <Button type="button" variant="ghost" className="max-lg:h-10" onClick={onAll}>Marcar tudo</Button>
         <Button type="button" variant="ghost" className="max-lg:h-10" onClick={onNone}>Limpar</Button>
       </span>
     </div>

@@ -101,7 +101,9 @@ export function useConnect(target: ConnectTarget, reloadTarget?: () => Promise<u
     let id = target.kind === 'installed' ? target.inst.id : null;
     try {
       if (target.kind === 'installed') {
-        const body = updateBody(target.inst, method, values, Boolean(savedText));
+        const changes = updateBody(target.inst, method, values, Boolean(savedText));
+        // Desativado não testa nem busca ferramentas; reconectar também religa.
+        const body = target.inst.status === 'disabled' ? { ...changes, enabled: true } : changes;
         if (body) await api.patch(`/installations/${id}`, body);
       } else {
         id = (await api.post<{ id: string }>('/installations', createBody(target, method, values))).id;
