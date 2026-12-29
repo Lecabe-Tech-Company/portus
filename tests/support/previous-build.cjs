@@ -31,7 +31,8 @@ function previousBuild() {
   const tar = dir + '.tar';
   // A versão anterior precisa estar no histórico do repositório: o Baseline faz o checkout completo por isso.
   run('git', ['archive', '--format=tar', '-o', tar, PREVIOUS_COMMIT], repo, 'git archive do commit anterior');
-  run('tar', ['-xf', tar, '-C', dir], repo, 'extração da versão anterior');
+  // Caminhos relativos à pasta temporária: o tar do Git para Windows lê "C:" de um caminho absoluto como nome de máquina.
+  run('tar', ['-xf', path.basename(tar), '-C', path.basename(dir)], os.tmpdir(), 'extração da versão anterior');
   fs.rmSync(tar, { force: true });
   run(npm, ['ci', '--workspace', '@plugway/shared', '--workspace', '@plugway/core', '--workspace', '@plugway/mcp', '--include=dev', '--no-audit', '--no-fund'], dir, 'npm ci da versão anterior');
   run(npm, ['run', 'prisma:generate', '-w', '@plugway/core'], dir, 'prisma generate da versão anterior');
