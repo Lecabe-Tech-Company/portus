@@ -83,7 +83,7 @@ export function CallsPanel({ data, calls, filters, query, connectors, onClear, o
           older={data.complete || range ? undefined : { load: data.loadOlder, busy: data.busy }} />
       ) : (
         <EmptyState icon={ScrollText} title={listed.length ? 'Nenhuma chamada neste trecho' : `Nenhuma chamada ${filtered ? 'com esses filtros' : ''} ${period.text}`.replace(/\s+/g, ' ')}
-          description={data.previous && !listed.length ? `A última foi ${relativeTime(data.previous.createdAt)}.` : 'Escolha outro trecho do gráfico ou mude os filtros.'}
+          description={listed.length ? 'Escolha outro trecho do gráfico.' : data.previous ? `A última foi ${relativeTime(data.previous.createdAt)}.` : 'Mude o período ou os filtros.'}
           action={data.previous && filters.period !== '30d' && !listed.length ? <Button onClick={onWiden}>Ver 30 dias</Button> : undefined} />
       )}
       <CallDetail call={calls.find((call) => call.id === openId)} connectors={connectors} onClose={() => setOpenId('')} />

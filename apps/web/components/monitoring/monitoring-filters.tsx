@@ -21,6 +21,7 @@ export function CallFiltersBar({ params, installations, grants }: { params: Para
     <div className={row}>
       <SearchSelect aria-label="Conector" className={`${select} max-lg:col-span-2`} value={params.installationId} onValueChange={(installationId) => params.update({ installationId, mcp: '' })}>
         <option value="">Todos os conectores</option>
+        {params.installationId && !installations.some((item) => item.id === params.installationId) && <option value={params.installationId}>Conector do link</option>}
         {installations.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}
       </SearchSelect>
       <SearchSelect aria-label="Conexão" className={select} value={params.grantId} onValueChange={(grantId) => params.update({ grantId })}>
