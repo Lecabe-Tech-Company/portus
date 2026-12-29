@@ -17,6 +17,7 @@ rev = dict(id="rev", revision="abc123", provenance={"commit": "abc123"}, artifac
            selectedSkillIds=[], skills=skills)
 state = {"imported": False}
 errors = []
+granted = []
 
 def api(route):
     req = route.request
@@ -24,6 +25,12 @@ def api(route):
     if path == "/api/auth/me":
         data = {"user": {"id": "local", "name": "Pat", "email": "qa@example.test", "role": "user"}}
     elif path == "/api/installations":
+        data = []
+    elif path == "/api/grants" and req.method == "POST":
+        granted.append(req.post_data_json)
+        data = {"token": "plw_qa", "grant": dict(id="grant", type="token", name=req.post_data_json["name"], tokenPrefix="plw_qa", clientName=None,
+                skillIds=req.post_data_json["skillIds"], installations=[], lastUsedAt=None, expiresAt=None, revokedAt=None, createdAt="2026-01-01T12:00:00Z")}
+    elif path == "/api/grants":
         data = []
     elif path == "/api/grants/skills":
         data = skills
@@ -84,7 +91,6 @@ with sync_playwright() as runtime:
     expect(page.get_by_text("1 de 11 skills", exact=True)).to_be_visible()
     expect(sections.get_by_role("tab", name="Skills (1/11)")).to_be_visible()
     search.fill("")
-    page.get_by_role("button", name="Próxima página").click()
     expect(page.get_by_role("checkbox", name="extra-7")).to_be_visible()
     page.get_by_role("combobox", name="Grupo", exact=True).select_option("Outras")
     expect(desktop).not_to_be_checked()
@@ -177,22 +183,39 @@ with sync_playwright() as runtime:
     delayed[0].fulfill(status=202, json={'id': 'later', 'status': 'queued'})
     page.wait_for_load_state('networkidle')
     expect(page).to_have_url(args.origin + '/credentials')
-    # Credentials and consent grant only the selected IDs, including when names repeat.
-    for url in ["/credentials/new", "/oauth/consent?req=qa"]:
-        page.goto(args.origin + url)
-        if url == "/credentials/new":
-            page.get_by_role("tab", name="Skills", exact=False).click()
-            expect(select_all).to_be_visible()
-        else:
-            expect(select_all).to_have_count(0)
-        search.fill("audit")
-        page.get_by_role("button", name="Marcar estes (1)").click()
-        search.fill("Design")
-        expect(desktop).not_to_be_checked()
-        expect(mobile).not_to_be_checked()
-        mobile.check()
-        expect(desktop).not_to_be_checked()
-        search.fill("")
-        expect(page.get_by_text("2 de 11 skills", exact=True)).to_be_visible()
+    # A new token and the OAuth consent grant only the selected IDs, including when names repeat.
+    page.goto(args.origin + "/oauth/consent?req=qa")
+    expect(select_all).to_have_count(0)
+    search.fill("audit")
+    page.get_by_role("button", name="Marcar estes (1)").click()
+    search.fill("Design")
+    expect(desktop).not_to_be_checked()
+    expect(mobile).not_to_be_checked()
+    mobile.check()
+    expect(desktop).not_to_be_checked()
+    search.fill("")
+    expect(page.get_by_text("2 de 11 skills", exact=True)).to_be_visible()
+
+    page.goto(args.origin + "/credentials/new")
+    page.get_by_label("Nome").fill("QA")
+    page.get_by_role("group", name="O que pode usar").get_by_role("button", name="Skills").click()
+    expect(page.get_by_text("0 de 11 liberadas", exact=True)).to_be_visible()
+    expect(page.get_by_role("button", name="Liberar tudo")).to_be_visible()
+    skill_search = page.get_by_role("searchbox", name="Buscar Skill")
+    desktop_switch = page.get_by_role("switch", name="Design (desktop/design/SKILL.md)")
+    mobile_switch = page.get_by_role("switch", name="Design (mobile/design/SKILL.md)")
+    skill_search.fill("audit")
+    page.get_by_role("button", name="Liberar estes resultados (1)").click()
+    skill_search.fill("Design")
+    expect(desktop_switch).not_to_be_checked()
+    expect(mobile_switch).not_to_be_checked()
+    mobile_switch.click()
+    expect(mobile_switch).to_be_checked()
+    expect(desktop_switch).not_to_be_checked()
+    skill_search.fill("")
+    expect(page.get_by_text("2 de 11 liberadas", exact=True)).to_be_visible()
+    page.get_by_role("button", name="Criar token").click()
+    expect(page.get_by_text("plw_qa", exact=True)).to_be_visible()
+    assert sorted(granted[0]["skillIds"]) == ["audit", "design-mobile"] and granted[0]["installations"] == [], granted
     browser.close()
 print("PASS: skill import, grouped selection, publication, compatibility evidence, homonyms, aliases and grant scoping")
