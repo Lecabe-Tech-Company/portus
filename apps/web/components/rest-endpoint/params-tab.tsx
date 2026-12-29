@@ -14,9 +14,9 @@ const TYPE_LABEL: Record<UrlParamMapping['type'], string> = { string: 'Texto', i
 function ParamRow({ param, index, variables, onChange, onRemove }: { param: UrlParamMapping; index: number; variables: StoredValueMetadata[]; onChange: (patch: Partial<UrlParamMapping>) => void; onRemove: () => void }) {
   const protectedValue = Boolean(param.variableName);
   return (
-    <li className="grid gap-x-3 gap-y-3 border-t border-[var(--border)] py-4 sm:grid-cols-2 xl:grid-cols-[minmax(0,2fr)_minmax(0,2fr)_128px_144px_minmax(0,2fr)_32px]">
+    <li className="grid gap-x-3 gap-y-3 border-t border-[var(--border)] py-4 sm:grid-cols-2 xl:grid-cols-[minmax(0,2fr)_minmax(0,2fr)_128px_144px_minmax(0,2fr)_32px] xl:items-end">
       <FormField id={`param-name-${index}`} label="Nome na URL"><Input className={`${FIELD} font-mono`} placeholder={param.in === 'path' ? 'id' : 'page'} value={param.name} onChange={(event) => onChange({ name: event.target.value })} /></FormField>
-      <FormField id={`param-source-${index}`} label="Nome para o agente" optional><Input className={`${FIELD} font-mono`} placeholder={param.name || 'mesmo nome'} value={param.sourceKey} onChange={(event) => onChange({ sourceKey: event.target.value })} /></FormField>
+      <FormField id={`param-source-${index}`} label="Nome para o agente"><Input className={`${FIELD} font-mono`} placeholder={param.name || 'mesmo nome'} value={param.sourceKey} onChange={(event) => onChange({ sourceKey: event.target.value })} /></FormField>
       <FormField id={`param-in-${index}`} label="Onde vai">
         {(control) => (
           <SearchSelect {...control} className={SELECT} value={param.in} onValueChange={(value) => onChange({ in: value as 'path' | 'query', ...(value === 'path' ? { required: true, multiple: false } : {}) })}>
@@ -32,9 +32,9 @@ function ParamRow({ param, index, variables, onChange, onRemove }: { param: UrlP
           </SearchSelect>
         )}
       </FormField>
-      <FormField id={`param-default-${index}`} label="Valor padrão" optional><Input className={`${FIELD} font-mono`} disabled={protectedValue} value={param.defaultValue} onChange={(event) => onChange({ defaultValue: event.target.value })} /></FormField>
+      <FormField id={`param-default-${index}`} label="Valor padrão"><Input className={`${FIELD} font-mono`} disabled={protectedValue} value={param.defaultValue} onChange={(event) => onChange({ defaultValue: event.target.value })} /></FormField>
       <IconButton type="button" className="self-end max-xl:row-start-1 max-xl:hidden" aria-label={`Tirar ${param.name || 'parâmetro'}`} onClick={onRemove}><Trash2 aria-hidden="true" /></IconButton>
-      <FormField id={`param-desc-${index}`} label="Explicação para o agente" optional className="xl:col-span-2"><Input className={FIELD} placeholder="Quantos itens por página" value={param.description} onChange={(event) => onChange({ description: event.target.value })} /></FormField>
+      <FormField id={`param-desc-${index}`} label="Explicação para o agente" className="xl:col-span-2"><Input className={FIELD} placeholder="Quantos itens por página" value={param.description} onChange={(event) => onChange({ description: event.target.value })} /></FormField>
       <FormField id={`param-variable-${index}`} label="Quem preenche" className="xl:col-span-2">
         {(control) => (
           <SearchSelect {...control} className={SELECT} value={param.variableName ?? ''} onValueChange={(name) => onChange({ variableName: name || undefined, ...(name ? { defaultValue: '', required: false } : {}) })}>

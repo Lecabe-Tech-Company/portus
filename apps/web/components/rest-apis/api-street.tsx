@@ -64,7 +64,7 @@ export function ApiStreet({ apis, group, focusId }: { apis: RestApis; group: Api
   const hasUsage = totals.some(Boolean);
   const mode = hasUsage ? chosenMode : 'state';
   const callsOf = (row: StreetRow) => [...row.cells.values()].reduce((sum, endpoint) => sum + (usage.get(endpoint.slug)?.calls ?? 0), 0);
-  const peak = Math.max(1, ...[...usage.values()].map((item) => item.calls));
+  const peak = instances.reduce((top, { endpoints }) => endpoints.reduce((max, { slug }) => Math.max(max, usage.get(slug)?.calls ?? 0), top), 1);
 
   const term = fold(query);
   const found = rows.filter((row) => (!category || row.category === category)

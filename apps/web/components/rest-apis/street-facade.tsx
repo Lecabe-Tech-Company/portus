@@ -21,7 +21,7 @@ export function StreetFacade({ instance, usage, crowded, onOpen }: { instance: A
       {service && (
         <span className="mt-auto flex w-full items-center justify-between gap-2 pt-2">
           {state && <StatusBadge tone={state.tone} label={state.label} className={crowded ? 'text-[12px]' : undefined} />}
-          {!crowded && <SlidersHorizontal className="size-4 shrink-0" aria-hidden="true" />}
+          {!crowded && <SlidersHorizontal className="size-4 shrink-0 max-[380px]:hidden" aria-hidden="true" />}
         </span>
       )}
     </>

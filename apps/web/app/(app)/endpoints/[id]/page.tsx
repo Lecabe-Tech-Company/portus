@@ -110,7 +110,7 @@ function EndpointWorkbench({ endpoint, reload }: { endpoint: RestEndpointDetail;
   }
 
   return (
-    <div className="flex min-h-0 flex-1 flex-col" onKeyDown={onShortcut}>
+    <div className="flex min-h-0 flex-1 flex-col max-lg:min-h-fit max-lg:flex-none" onKeyDown={onShortcut}>
       <PageHeader title={endpoint.name} description={endpoint.description || undefined}
         back={endpoint.service ? { label: endpoint.service.name, href: `/endpoints?api=${endpoint.service.id}` } : { label: 'Avulsos', href: '/endpoints?api=none' }}>
         <Button variant="outline" asChild><Link href={`/endpoints/${endpoint.id}/edit`}><Pencil aria-hidden="true" /> Editar</Link></Button>
@@ -119,7 +119,7 @@ function EndpointWorkbench({ endpoint, reload }: { endpoint: RestEndpointDetail;
 
       <form ref={form} onSubmit={run} className="flex shrink-0 flex-wrap items-center gap-3 rounded-[var(--radius-card)] bg-[var(--tile)] p-2 pl-4">
         <span className="shrink-0 font-mono text-[13px] font-semibold text-[var(--title)]">{endpoint.method}</span>
-        <code className="min-w-0 flex-1 basis-60 font-mono text-[13px] leading-5 text-[var(--title)] [overflow-wrap:anywhere]"><UrlWithParams url={endpoint.url} /></code>
+        <code className="min-w-0 flex-1 font-mono text-[13px] leading-5 text-[var(--title)] [overflow-wrap:anywhere]"><UrlWithParams url={endpoint.url} /></code>
         <CopyButton value={endpoint.url} label="Copiar endereço" className="h-10 w-10 justify-center p-0 [&>span]:sr-only" />
         <Button type="submit" size="lg" loading={testing} disabled={!endpoint.enabled} title="Ctrl+Enter" className="max-sm:w-full"><Play aria-hidden="true" /> Executar</Button>
       </form>

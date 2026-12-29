@@ -99,7 +99,7 @@ export function RestEndpointForm({ initial, defaultServiceId, defaultTab, onSave
             value={draft.url} onChange={(event) => patch({ url: event.target.value, responsePolicy: 'metadata_only' })} />
           <Button type="submit" size="lg" loading={saving} className="max-sm:col-span-2"><Save aria-hidden="true" /> {initial ? 'Salvar' : 'Criar endpoint'}</Button>
         </div>
-        <p id="ep-url-help" className={`mt-2 shrink-0 text-[13px] leading-5 ${errors.url ? 'text-[var(--danger)]' : 'text-[var(--muted)]'}`}>{errors.url || errors.method || 'Use {nome} onde o agente informa um dado. Endereços da rede interna são bloqueados.'}</p>
+        <p id="ep-url-help" className={`mt-2 shrink-0 text-[13px] leading-5 ${errors.url ? 'text-[var(--danger)]' : 'text-[var(--muted)] max-lg:sr-only'}`}>{errors.url || errors.method || 'Use {nome} onde o agente informa um dado. Endereços da rede interna são bloqueados.'}</p>
         {error && <ErrorState message={error} className="mt-2 shrink-0" />}
 
         <Tabs value={tab} onValueChange={(value) => setTab(value as EndpointFormTab)} className="mt-3 flex min-h-0 flex-1 flex-col">

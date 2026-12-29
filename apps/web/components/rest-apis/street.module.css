@@ -32,10 +32,10 @@
   --name: 264px;
   --shop: 176px;
   --edge: 8px;
-  --columns: var(--name) repeat(var(--shops), minmax(var(--shop), 480px));
+  --columns: var(--name) repeat(var(--shops), minmax(var(--shop), 640px));
   padding: 0 var(--edge);
 }
-.street[data-lot='true'] { --columns: var(--name) repeat(var(--shops), minmax(var(--shop), 480px)) 128px; }
+.street[data-lot='true'] { --columns: var(--name) repeat(var(--shops), minmax(var(--shop), 640px)) 128px; }
 .street[data-crowded='true'] {
   --gap: 8px;
   --name: 176px;
