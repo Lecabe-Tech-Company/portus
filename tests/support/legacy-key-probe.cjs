@@ -34,7 +34,8 @@ const asJson = (r) => JSON.parse(r.content[0].text);
     rejected,
     mcps: overview.mcps.map((m) => m.mcp).sort(),
     sees: { own: listed.includes('clientes'), other: listed.includes('Clientes do Bruno') },
-    call: { isError: called.isError === true, reachedDestination: JSON.stringify(called.content).includes('/echo') },
+    // O executor oculta o caminho do destino quando usa credencial: o recebimento é conferido na fixture, pelo teste.
+    call: { isError: called.isError === true },
   };
   await client.close();
   await hub.close();

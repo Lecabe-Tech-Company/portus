@@ -100,6 +100,49 @@ test('troca simultânea: excluir serviço REST com endpoints pela versão anteri
   }
 });
 
+test('troca simultânea: a fila de skills trava a conta e só depois lê SkillPackage; a migração espera a conta ficar livre, sem deadlock', { timeout: 240000 }, async () => {
+  const { admin, ana, env } = await cutoverWithOldWriter({
+    seedWriterWork: async () => {},
+    // Ordem de queueImport em apps/api/src/skills/skills.service.ts: SELECT ... FOR UPDATE na conta e depois a leitura do pacote.
+    oldSteps: {
+      first: (tx, user) => tx.$queryRawUnsafe(`SELECT "id" FROM "User" WHERE "id" = $1 FOR UPDATE`, user),
+      second: (tx) => tx.$queryRawUnsafe(`SELECT count(*)::int AS n FROM "SkillPackage"`),
+    },
+  });
+  try {
+    const [row] = await admin.$queryRawUnsafe(`SELECT count(*)::int AS n FROM "Company" WHERE "ownerId" = $1`, ana);
+    assert.equal(row.n, 1, 'a conta que a transação antiga travou também recebeu a company');
+  } finally {
+    await env.cleanup();
+  }
+});
+
+test('troca simultânea: renomear a company e excluir a conta ao mesmo tempo nunca fecham deadlock', { timeout: 240000 }, async () => {
+  const env = await prepare();
+  const deleter = env.client();
+  globalThis.__plugwayPrisma = env.client(); // o core usa este cliente
+  const core = require('../packages/core/dist');
+  try {
+    const migrated = await env.applyCompany().done;
+    assert.equal(migrated.code, 0, migrated.out);
+    for (let round = 0; round < 25; round++) {
+      const user = randomUUID();
+      await addUser(env.admin, user, 'rodada' + round);
+      const [{ id: companyId }] = await env.admin.$queryRawUnsafe(`SELECT "id" FROM "Company" WHERE "ownerId" = $1`, user);
+      const settled = await Promise.allSettled([
+        core.renameCompany({ userId: user, companyId, role: 'owner' }, 'Nome ' + round),
+        deleter.$executeRawUnsafe(`DELETE FROM "User" WHERE "id" = $1`, user),
+      ]);
+      for (const r of settled) {
+        if (r.status === 'rejected') assert.doesNotMatch(String(r.reason?.message ?? r.reason), /deadlock|40P01/i, 'rodada ' + round + ': ' + r.reason?.message);
+      }
+      assert.equal(settled[1].status, 'fulfilled', 'rodada ' + round + ': a exclusão da conta deve terminar');
+    }
+  } finally {
+    await env.cleanup();
+  }
+});
+
 test('troca simultânea: trocar o dono da company enquanto outra transação grava um recurso do dono antigo não deixa o recurso na company do novo', { timeout: 240000 }, async () => {
   const env = await prepare();
   try {
@@ -149,7 +192,7 @@ test('troca simultânea: trocar o dono da company enquanto outra transação gra
 
     const [{ n: strayed }] = await admin.$queryRawUnsafe(`SELECT count(*)::int AS n FROM "Installation" i JOIN "Company" c ON c."id" = i."companyId" WHERE c."ownerId" <> i."userId"`);
     assert.equal(strayed, 0, 'um recurso ficou na company de outro dono');
-    if (insertError !== null) assert.match(insertError.message, /não tem company|não pertencem|pertence à conta/, 'a recusa deve ser a da regra da company: ' + insertError.message);
+    if (insertError !== null) assert.match(insertError.message, /não tem company|company_owner_fkey/, 'a recusa deve ser a da regra da company: ' + insertError.message);
     const [{ n: stillHers }] = await admin.$queryRawUnsafe(`SELECT count(*)::int AS n FROM "Company" WHERE "ownerId" = $1`, ana);
     assert.equal(stillHers, 1, 'a ana termina com exatamente uma company');
   } finally {

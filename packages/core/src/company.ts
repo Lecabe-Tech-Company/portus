@@ -43,9 +43,10 @@ export async function renameCompany(actor: CompanyActor, rawName: unknown): Prom
   if (!checked.ok) return { status: 'invalid' };
   const name = checked.name;
   const company = await prisma.$transaction(async (tx) => {
-    const updated = await tx.company.update({ where: { id: actor.companyId }, data: { name }, select });
+    // A auditoria vem antes: o INSERT trava a linha da conta (chave estrangeira do autor) e só depois o UPDATE trava a da company,
+    // a mesma ordem de excluir a conta (conta e depois company em cascata). Invertida, uma exclusão simultânea fecha um deadlock.
     await recordAudit({ ...audit, outcome: 'allowed' }, tx);
-    return updated;
+    return tx.company.update({ where: { id: actor.companyId }, data: { name }, select });
   });
   return { status: 'renamed', company };
 }

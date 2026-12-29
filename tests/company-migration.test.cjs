@@ -27,7 +27,7 @@ const source = path.join(root, 'packages/core/prisma');
 const COMPANY_MIGRATION = '20261228120000_company';
 const CONFIGURED_SECRET = 'segredo-de-fixture-' + randomBytes(8).toString('hex');
 const PROBE = path.join(__dirname, 'support/legacy-key-probe.cjs');
-const RESOURCE_TABLES = ['Installation', 'RestService', 'RestEndpoint', 'SkillPackage', 'StoredValue', 'AccessGrant'];
+const RESOURCE_TABLES = ['Installation', 'RestService', 'RestEndpoint', 'SkillPackage', 'StoredValue', 'AccessGrant', 'RestApiDefinition'];
 
 test('migração da company: só acrescenta, preenche cada conta e recurso, e a chave antiga usa os mesmos recursos', { timeout: 1200000 }, async () => {
   const temp = fs.mkdtempSync(path.join(os.tmpdir(), 'plugway-company-migration-'));
@@ -106,6 +106,7 @@ test('migração da company: só acrescenta, preenche cada conta e recurso, e a 
     await insert('RestService', service);
     const endpoint = { id: randomUUID(), userId: ids.ana, serviceId: service.id, slug: 'clientes', name: 'Clientes', url: fixture.origin + '/echo', headers: core.encryptEndpointHeaders([{ name: 'x-fixture-token', value: CONFIGURED_SECRET, secret: true }]), updatedAt: now };
     await insert('RestEndpoint', endpoint);
+    await insert('RestApiDefinition', { id: randomUUID(), userId: ids.ana, slug: 'omie-definicao', name: 'Omie', operations: [], headerFields: [], createdAt: now });
     await insert('RestEndpoint', { id: randomUUID(), userId: ids.bruno, slug: 'clientes', name: 'Clientes do Bruno', url: fixture.origin + '/echo', headers: core.encryptEndpointHeaders([]), updatedAt: now });
     const variable = { id: randomUUID(), userId: ids.ana, name: 'LOJA', kind: 'variable', value: '1', updatedAt: now };
     await insert('StoredValue', variable);
@@ -146,10 +147,12 @@ test('migração da company: só acrescenta, preenche cada conta e recurso, e a 
     // Versão anterior real, sobre o banco antigo: a mesma chave autentica, enxerga os recursos e chama o destino com a credencial.
     // Roda antes do retrato porque atualizar o cache de tools da instalação REST grava na linha dela.
     const oldRoot = previousBuild();
+    const received = () => fixture.hits.filter((h) => h.pathname === '/echo' && h.protectedHeader === CONFIGURED_SECRET).length;
     const legacyBefore = await probe(oldRoot, { PROBE_TOKEN: anaToken, PROBE_REFRESH_INSTALLATION: anaRest.id });
+    assert.equal(received(), 1, 'a chamada da versão anterior chega ao destino com a credencial configurada');
     assert.deepEqual(legacyBefore.mcps, ['github', 'plugway-rest']);
     assert.deepEqual(legacyBefore.sees, { own: true, other: false });
-    assert.deepEqual(legacyBefore.call, { isError: false, reachedDestination: true });
+    assert.deepEqual(legacyBefore.call, { isError: false });
     assert.equal(legacyBefore.rejected.length, 2);
     assert.ok(legacyBefore.rejected.every((m) => /inválido ou revogado/.test(m)), 'tokens revogado e desconhecido devem ser rejeitados: ' + legacyBefore.rejected);
     const before = await snapshot();
@@ -195,12 +198,12 @@ test('migração da company: só acrescenta, preenche cada conta e recurso, e a 
     if (later.length) await deploy();
 
     // Chave antiga depois da migração: a versão atual e a versão anterior (a volta) dão exatamente o que deram antes.
-    const hitsBefore = fixture.hits.filter((h) => h.pathname === '/echo' && h.protectedHeader === CONFIGURED_SECRET).length;
     const current = await probe(root, { PROBE_TOKEN: anaToken });
     assert.deepEqual(current, legacyBefore, 'a versão atual deve dar à chave antiga o mesmo que a anterior dava');
+    assert.equal(received(), 2, 'a chamada da versão atual chega ao destino com a credencial configurada');
     const rolledBack = await probe(oldRoot, { PROBE_TOKEN: anaToken });
     assert.deepEqual(rolledBack, legacyBefore, 'a versão anterior sobre o banco migrado deve dar à chave antiga o mesmo que dava antes');
-    assert.equal(fixture.hits.filter((h) => h.pathname === '/echo' && h.protectedHeader === CONFIGURED_SECRET).length, hitsBefore + 2, 'as duas chamadas chegam ao destino com a credencial configurada');
+    assert.equal(received(), 3, 'a chamada da volta chega ao destino com a credencial configurada');
     assert.ok(!fixture.hits.some((h) => h.pathname === '/echo' && h.protectedHeader !== CONFIGURED_SECRET), 'nenhuma chamada chega sem a credencial');
     const brunoNow = await probe(root, { PROBE_TOKEN: brunoToken });
     assert.deepEqual(brunoNow.mcps, ['github']);

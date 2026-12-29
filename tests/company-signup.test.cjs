@@ -174,7 +174,7 @@ test('a conta conserva a company: apagá-la ou entregá-la a outra conta é recu
   assert.equal((await companiesOf(other.id))[0].id, otherCompany.id);
 });
 
-test('mudar o dono da company sem passar os recursos junto é recusado no commit', async () => {
+test('mudar o dono da company sem passar os recursos junto é recusado', async () => {
   const owner = await register('troca-dono');
   const other = await register('troca-dono-outro');
   const [company] = await companiesOf(owner.id);
@@ -185,7 +185,7 @@ test('mudar o dono da company sem passar os recursos junto é recusado no commit
     prisma.$executeRaw`UPDATE "Company" SET "ownerId" = ${other.id} WHERE "id" = ${company.id}`,
     prisma.$executeRaw`INSERT INTO "Company" ("id","ownerId","name","updatedAt") VALUES (${randomUUID()}, ${owner.id}, 'Nova', now())`,
   ]));
-  assert.match(rejected, /tem recursos que não pertencem ao seu dono/);
+  assert.match(rejected, /Installation_company_owner_fkey/);
   const [kept] = await companiesOf(owner.id);
   assert.equal(kept.id, company.id, 'a company e o dono continuam os mesmos');
   assert.equal(await prisma.installation.count({ where: { userId: owner.id, companyId: company.id } }), 1);
@@ -201,10 +201,11 @@ const RESOURCES = (userId, companyId) => {
     restEndpoint: () => prisma.restEndpoint.create({ data: { userId, ...company, slug: slug(), name: 'Endpoint', url: 'https://example.test/x', headers: 'x' } }),
     skillPackage: () => prisma.skillPackage.create({ data: { userId, ...company, sourceKey: 'github:fixture/' + slug(), name: 'Pacote' } }),
     storedValue: () => prisma.storedValue.create({ data: { userId, ...company, name: 'V' + randomUUID().slice(0, 8).toUpperCase().replace(/-/g, ''), kind: 'variable', value: '1' } }),
+    restApiDefinition: () => prisma.restApiDefinition.create({ data: { userId, ...company, slug: slug(), name: 'Definição', operations: [], headerFields: [] } }),
     accessGrant: () => prisma.accessGrant.create({ data: { userId, ...company, type: 'token', name: 'chave', tokenPrefix: 'plw_x', tokenHash: core.sha256(randomUUID()) } }),
   };
 };
-const TABLES = { installation: 'Installation', restService: 'RestService', restEndpoint: 'RestEndpoint', skillPackage: 'SkillPackage', storedValue: 'StoredValue', accessGrant: 'AccessGrant' };
+const TABLES = { installation: 'Installation', restService: 'RestService', restEndpoint: 'RestEndpoint', skillPackage: 'SkillPackage', storedValue: 'StoredValue', restApiDefinition: 'RestApiDefinition', accessGrant: 'AccessGrant' };
 
 test('recursos gravados sem companyId, como a versão anterior faz, recebem a company do dono', async () => {
   const owner = await register('recursos');
@@ -215,22 +216,21 @@ test('recursos gravados sem companyId, como a versão anterior faz, recebem a co
   for (const [kind, create] of Object.entries(RESOURCES(other.id))) assert.equal((await create()).companyId, otherCompany.id, kind);
 });
 
-test('os seis recursos recusam a company de outra conta, ao gravar e ao mudar dono ou company', async () => {
+test('os sete recursos recusam a company de outra conta, ao gravar e ao mudar dono ou company', async () => {
   const owner = await register('integra');
   const other = await register('integra-outro');
   const [company] = await companiesOf(owner.id);
   const [otherCompany] = await companiesOf(other.id);
   for (const [kind, table] of Object.entries(TABLES)) {
-    assert.match(await refusal(RESOURCES(owner.id, otherCompany.id)[kind]()), /O recurso pertence à conta/, kind + ': gravar com a company de outra conta');
+    assert.match(await refusal(RESOURCES(owner.id, otherCompany.id)[kind]()), /company_owner_fkey/, kind + ': gravar com a company de outra conta');
     const row = await RESOURCES(owner.id, company.id)[kind]();
     assert.equal(row.companyId, company.id, kind);
-    // StoredValue tem uma trava própria (stored_value_guard) que exige avanço de revisão em todo UPDATE e proíbe mudar userId.
-    // Mudar companyId com a revisão avançada só pode ser recusado pela regra da company. Mudar userId também seria recusado
-    // pela trava antiga, mas com outra mensagem ("identity is immutable"): o gatilho da company dispara antes dela (ordem alfabética
-    // dos nomes), então a mensagem esperada abaixo é a da company e a falta do gatilho faria a asserção falhar.
+    // StoredValue tem uma trava própria (stored_value_guard): exige avanço de revisão em todo UPDATE, e por isso a revisão avança
+    // aqui, e proíbe mudar userId, então por esse caminho a recusa é a dela ("identity is immutable") e a regra da company não é alcançável.
     const advance = table === 'StoredValue' ? ', "revision" = "revision" + 1' : '';
-    assert.match(await refusal(prisma.$executeRawUnsafe(`UPDATE "${table}" SET "companyId" = $1${advance} WHERE "id" = $2`, otherCompany.id, row.id)), /O recurso pertence à conta/, kind + ': mudar a company para a de outra conta');
-    assert.match(await refusal(prisma.$executeRawUnsafe(`UPDATE "${table}" SET "userId" = $1${advance} WHERE "id" = $2`, other.id, row.id)), /O recurso pertence à conta/, kind + ': mudar o dono sem mudar a company');
+    const ownerChange = table === 'StoredValue' ? /stored value identity is immutable/ : /company_owner_fkey/;
+    assert.match(await refusal(prisma.$executeRawUnsafe(`UPDATE "${table}" SET "companyId" = $1${advance} WHERE "id" = $2`, otherCompany.id, row.id)), /company_owner_fkey/, kind + ': mudar a company para a de outra conta');
+    assert.match(await refusal(prisma.$executeRawUnsafe(`UPDATE "${table}" SET "userId" = $1${advance} WHERE "id" = $2`, other.id, row.id)), ownerChange, kind + ': mudar o dono sem mudar a company');
     const [current] = await prisma.$queryRawUnsafe(`SELECT "userId", "companyId" FROM "${table}" WHERE "id" = $1`, row.id);
     assert.deepEqual(current, { userId: owner.id, companyId: company.id }, kind + ' segue na company certa');
   }

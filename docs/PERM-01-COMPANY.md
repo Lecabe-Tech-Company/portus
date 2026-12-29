@@ -21,20 +21,20 @@ Ainda não existem membros, admins, convites, transferência, teams, credenciais
 
 `packages/core/prisma/migrations/20261228120000_company/migration.sql` só cria tabelas, gatilhos e colunas novas. Nenhuma coluna existente muda.
 
-0. Toma os bloqueios sem esperar (`LOCK TABLE ... NOWAIT`): `User` em `SHARE ROW EXCLUSIVE` e as seis tabelas de recursos em `ACCESS EXCLUSIVE`, tudo de uma vez. Se alguma estiver ocupada, solta o que tomou e tenta de novo a cada 50 ms, por até 120 segundos. Nenhuma conta nasce entre o preenchimento e os gatilhos.
+0. Toma os bloqueios sem esperar (`LOCK TABLE ... NOWAIT`): `User` em `EXCLUSIVE` e as sete tabelas de recursos em `ACCESS EXCLUSIVE`, tudo de uma vez. `User` usa `EXCLUSIVE` porque só ele conflita com o `SELECT ... FOR UPDATE` na conta que a fila de pacotes de skills mantém aberto; a migração espera essa transação terminar em vez de abortá-la. Se alguma estiver ocupada, solta o que tomou e tenta de novo a cada 50 ms, por até 120 segundos. Nenhuma conta nasce entre o preenchimento e os gatilhos.
 1. Cria `Company` e `AuditLog`, com as travas do banco: dono único, nome de 1 a 80 caracteres e resultado de auditoria restrito.
 2. Cria uma company para cada conta existente.
-3. Acrescenta `companyId` (aceita vazio) nas seis tabelas de recursos e preenche com a company do `userId`.
+3. Acrescenta `companyId` (aceita vazio) nas sete tabelas de recursos (`Installation`, `AccessGrant`, `RestService`, `RestEndpoint`, `StoredValue`, `SkillPackage` e `RestApiDefinition`) e preenche com a company do `userId`.
 4. Cria o gatilho `User_company`: uma conta nova gera a company na mesma transação. Se a company falha, a conta não é criada.
-5. Cria gatilhos `BEFORE INSERT OR UPDATE OF userId, companyId` nas seis tabelas: sem `companyId`, ele recebe a company do dono (é o que mantém a versão anterior funcionando sobre o banco migrado); com um `companyId` que não é o da company do dono, ou com dono sem company, a gravação é recusada (erro 23514).
-6. Cria três gatilhos de restrição adiados (o terceiro, `Company_resources_follow_owner`, recusa no commit mudar o dono de uma company cujos recursos não passaram junto para o novo dono): `User_has_company` (conta nova termina a transação com company) e `Company_keeps_owner_company` (apagar a company ou mudar o dono é recusado no commit, salvo quando a conta foi excluída junto).
+5. Cria em cada tabela de recursos uma chave estrangeira composta `(userId, companyId)` para `Company(ownerId, id)`, com exclusão em cascata. Por ela o banco recusa um `companyId` que não é o da company do dono, ao gravar, ao mudar o dono ou a company e ao mudar o dono da company, sem gatilho nem trava extra. Cria também gatilhos `BEFORE INSERT OR UPDATE OF userId, companyId` que só preenchem o `companyId` vazio com a company do dono (é o que mantém a versão anterior funcionando sobre o banco migrado); dono sem company recusa a gravação (erro 23514).
+6. Cria dois gatilhos de restrição adiados: `User_has_company` (conta nova termina a transação com company) e `Company_keeps_owner_company` (apagar a company ou mudar o dono é recusado no commit, salvo quando a conta foi excluída junto).
 
 `StoredValue` tem uma trava (`stored_value_guard`) que exige avanço de revisão em qualquer UPDATE. O preenchimento de `companyId` desliga a trava só dentro da transação da migração e a religa antes do commit, para não avançar a revisão nem alterar nenhuma linha antiga.
 
 ## Ordem de publicação
 
-1. O container `plugway-api` sobe e roda `prisma migrate deploy`. A migração não espera por nenhum bloqueio, então não fecha ciclo com transações antigas em andamento (a exclusão de conta toma `Installation` e depois `User`; a exclusão de serviço, `RestEndpoint` e depois `RestService`): elas terminam sozinhas, a migração entra quando as tabelas ficam livres e as gravações que chegam depois esperam o commit.
-2. `plugway-mcp` sobe junto, mas o comando da imagem espera `prisma migrate status` indicar o schema em dia antes de iniciar o hub, porque o cliente novo lê `companyId` nas seis tabelas e falharia antes do schema novo. A espera é do próprio hub: uma falha do Redis do `plugway-api` não impede o hub nem o gateway de subir, e a página pública segue independente da saúde da API.
+1. O container `plugway-api` sobe e roda `prisma migrate deploy`. A migração não espera por nenhum bloqueio, então não fecha ciclo com transações antigas em andamento (a exclusão de conta toma `Installation` e depois `User`; a exclusão de serviço, `RestEndpoint` e depois `RestService`; a fila de pacotes de skills trava a conta e depois lê `SkillPackage`): elas terminam sozinhas, a migração entra quando as tabelas ficam livres e as gravações que chegam depois esperam o commit.
+2. `plugway-mcp` sobe junto, mas o próprio hub (`apps/mcp/src/main.ts`) só abre a porta depois de ler a tabela `Company`, repetindo a leitura a cada 3 segundos e avisando no log (`Aguardando o schema do banco`), porque o cliente novo lê `companyId` e falharia antes do schema novo. Como a espera só exige o que esta versão usa, voltar para ela sobre um banco mais novo não fica preso. A espera não depende do comando da imagem nem de `prisma migrate status`: uma falha do Redis do `plugway-api` não impede o hub nem o gateway de subir, e a página pública segue independente da saúde da API.
 3. O `plugway-web` não depende do schema.
 
 Remover essa ordem (por exemplo, subir só o hub com imagem nova sobre banco antigo) faz o hub falhar até a migração terminar. A versão anterior de cada serviço, sobre o banco já migrado, funciona sem alteração. Se passarem 120 segundos sem as tabelas ficarem livres (transação antiga aberta demais), a migração falha inteira, sem deixar nada pela metade: depois de encerrar a transação antiga, rodar `prisma migrate resolve --rolled-back 20261228120000_company` e repetir o deploy. O ensaio com conexões independentes está em `tests/company-cutover.test.cjs` (Postgres real).
@@ -54,8 +54,8 @@ Voltar o aplicativo para a versão anterior; a mesma chave de agente continua fu
 | Critério | Teste |
 |---|---|
 | Migração, linhas antigas idênticas, a mesma chave na versão anterior e na nova, e a volta à versão anterior sobre o banco migrado | `tests/company-migration.test.cjs` |
-| Troca com escritas antigas em andamento (sem deadlock) e troca de dono concorrente com recurso novo | `tests/company-cutover.test.cjs` (Postgres real) |
-| O hub espera o schema e atende depois da migração, com o comando real da imagem | `tests/hub-startup.test.cjs` (a imagem e o gateway ficam fora: não há Docker no teste) |
+| Troca com escritas antigas em andamento, inclusive a fila de skills (sem deadlock), troca de dono concorrente com recurso novo e renomear a company junto com excluir a conta | `tests/company-cutover.test.cjs` (Postgres real) |
+| O hub espera o schema e atende depois da migração | `tests/hub-startup.test.cjs` (a imagem e o gateway ficam fora: não há Docker no teste) |
 | Conta nova, falha da company, versão anterior, unicidade, conta sempre com company, recurso sempre na company do dono, auditoria que sobrevive à exclusão | `tests/company-signup.test.cjs` |
 | Gestão, recusa genérica, auditoria sem credenciais | `tests/company-management.test.cjs` |
 | Ramos de `canUse` e `canManage` | `tests/company-permissions.test.cjs` |

@@ -1,4 +1,4 @@
-// PORT-24 entrega 1, ordem de publicação: o hub MCP novo lê companyId nas seis tabelas, então a imagem dele espera o
+// PORT-24 entrega 1, ordem de publicação: o hub MCP novo lê companyId nas tabelas de recursos, então ele espera o
 // schema em vez de depender da saúde do plugway-api (que cai junto com o Redis). Este teste roda o comando real da
 // imagem (o CMD do estágio mcp do Dockerfile) como processo: ele espera enquanto a migração da company não foi
 // aplicada, sem abrir a porta, e atende logo depois dela. O gateway e a imagem em si não entram: ficam fora do teste.

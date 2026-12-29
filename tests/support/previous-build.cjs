@@ -7,7 +7,7 @@ const path = require('node:path');
 const { spawnSync } = require('node:child_process');
 
 // Último commit da main antes da company: o "antes" da migração 20261228120000_company.
-const PREVIOUS_COMMIT = '83a48735a77573ef383d0cffba6316a53ba25d66';
+const PREVIOUS_COMMIT = 'd63df35dd9f7b560434d697a5f3a67c44712fe09';
 const repo = path.resolve(__dirname, '../..');
 const npm = process.platform === 'win32' ? 'npm.cmd' : 'npm';
 let built;
