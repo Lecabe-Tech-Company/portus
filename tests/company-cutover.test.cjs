@@ -143,6 +143,34 @@ test('troca simultânea: renomear a company e excluir a conta ao mesmo tempo nun
   }
 });
 
+test('troca simultânea: gravar um recurso sem companyId e excluir a conta ao mesmo tempo nunca fecham deadlock', { timeout: 240000 }, async () => {
+  const env = await prepare();
+  const writer = env.client(), deleter = env.client();
+  try {
+    const migrated = await env.applyCompany().done;
+    assert.equal(migrated.code, 0, migrated.out);
+    for (let round = 0; round < 25; round++) {
+      const user = randomUUID();
+      await addUser(env.admin, user, 'recurso' + round);
+      const settled = await Promise.allSettled([
+        writer.$transaction((tx) => addInstallation(tx, user)),
+        deleter.$transaction(async (tx) => {
+          await tx.$executeRawUnsafe(`DELETE FROM "Installation" WHERE "userId" = $1`, user);
+          await tx.$executeRawUnsafe(`DELETE FROM "User" WHERE "id" = $1`, user);
+        }),
+      ]);
+      for (const r of settled) {
+        if (r.status === 'rejected') assert.doesNotMatch(String(r.reason?.message ?? r.reason), /deadlock|40P01/i, 'rodada ' + round + ': ' + r.reason?.message);
+      }
+      assert.equal(settled[1].status, 'fulfilled', 'rodada ' + round + ': a exclusão da conta deve terminar');
+      const [{ n }] = await env.admin.$queryRawUnsafe(`SELECT count(*)::int AS n FROM "Installation" WHERE "userId" = $1`, user);
+      assert.equal(n, 0, 'rodada ' + round + ': nenhum recurso fica de uma conta excluída');
+    }
+  } finally {
+    await env.cleanup();
+  }
+});
+
 test('troca simultânea: trocar o dono da company enquanto outra transação grava um recurso do dono antigo não deixa o recurso na company do novo', { timeout: 240000 }, async () => {
   const env = await prepare();
   try {

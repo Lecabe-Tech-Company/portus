@@ -110,7 +110,7 @@ test('B17/T59 migration of populated legacy schema and repeat deploy', { timeout
       VALUES (${oldServiceId}, ${user.id}, 'erp-legado', 'ERP legado', 'oauth2_authorization_code', 'fixture-auth', 'fixture-token', NOW())`;
     copy('20261221170000_rest_api_definitions');
     deploy();
-    const oldService = await db.restService.findUniqueOrThrow({ where: { id: oldServiceId } });
+    const oldService = await db.restService.findUniqueOrThrow({ where: { id: oldServiceId }, select: { definitionId: true, instanceHeaders: true, authConfig: true, authToken: true } });
     assert.equal(oldService.definitionId, null);
     assert.equal(oldService.instanceHeaders, null);
     assert.equal(oldService.authConfig, 'fixture-auth');

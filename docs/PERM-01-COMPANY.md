@@ -26,7 +26,7 @@ Ainda não existem membros, admins, convites, transferência, teams, credenciais
 2. Cria uma company para cada conta existente.
 3. Acrescenta `companyId` (aceita vazio) nas sete tabelas de recursos (`Installation`, `AccessGrant`, `RestService`, `RestEndpoint`, `StoredValue`, `SkillPackage` e `RestApiDefinition`) e preenche com a company do `userId`.
 4. Cria o gatilho `User_company`: uma conta nova gera a company na mesma transação. Se a company falha, a conta não é criada.
-5. Cria em cada tabela de recursos uma chave estrangeira composta `(userId, companyId)` para `Company(ownerId, id)`, com exclusão em cascata. Por ela o banco recusa um `companyId` que não é o da company do dono, ao gravar, ao mudar o dono ou a company e ao mudar o dono da company, sem gatilho nem trava extra. Cria também gatilhos `BEFORE INSERT OR UPDATE OF userId, companyId` que só preenchem o `companyId` vazio com a company do dono (é o que mantém a versão anterior funcionando sobre o banco migrado); dono sem company recusa a gravação (erro 23514).
+5. Cria em cada tabela de recursos uma chave estrangeira composta `(userId, companyId)` para `Company(ownerId, id)`, com exclusão em cascata. Por ela o banco recusa um `companyId` que não é o da company do dono, ao gravar, ao mudar o dono ou a company e ao mudar o dono da company, sem gatilho nem trava extra. Cria também gatilhos `BEFORE INSERT OR UPDATE OF userId, companyId` que travam a conta (`FOR KEY SHARE`) antes de qualquer outra leitura, a mesma ordem da exclusão de conta (conta e depois a company em cascata), e preenchem o `companyId` vazio com a company do dono (é o que mantém a versão anterior funcionando sobre o banco migrado); dono sem company recusa a gravação (erro 23514).
 6. Cria dois gatilhos de restrição adiados: `User_has_company` (conta nova termina a transação com company) e `Company_keeps_owner_company` (apagar a company ou mudar o dono é recusado no commit, salvo quando a conta foi excluída junto).
 
 `StoredValue` tem uma trava (`stored_value_guard`) que exige avanço de revisão em qualquer UPDATE. O preenchimento de `companyId` desliga a trava só dentro da transação da migração e a religa antes do commit, para não avançar a revisão nem alterar nenhuma linha antiga.
@@ -54,7 +54,7 @@ Voltar o aplicativo para a versão anterior; a mesma chave de agente continua fu
 | Critério | Teste |
 |---|---|
 | Migração, linhas antigas idênticas, a mesma chave na versão anterior e na nova, e a volta à versão anterior sobre o banco migrado | `tests/company-migration.test.cjs` |
-| Troca com escritas antigas em andamento, inclusive a fila de skills (sem deadlock), troca de dono concorrente com recurso novo e renomear a company junto com excluir a conta | `tests/company-cutover.test.cjs` (Postgres real) |
+| Troca com escritas antigas em andamento, inclusive a fila de skills (sem deadlock), troca de dono concorrente com recurso novo, e gravar recurso ou renomear a company junto com excluir a conta | `tests/company-cutover.test.cjs` (Postgres real) |
 | O hub espera o schema e atende depois da migração | `tests/hub-startup.test.cjs` (a imagem e o gateway ficam fora: não há Docker no teste) |
 | Conta nova, falha da company, versão anterior, unicidade, conta sempre com company, recurso sempre na company do dono, auditoria que sobrevive à exclusão | `tests/company-signup.test.cjs` |
 | Gestão, recusa genérica, auditoria sem credenciais | `tests/company-management.test.cjs` |

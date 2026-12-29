@@ -165,6 +165,9 @@ FOR EACH ROW EXECUTE FUNCTION plugway_company_for_user();
 -- do dono (é o que a mantém funcionando sobre o banco migrado); a chave estrangeira composta confere o par depois.
 CREATE FUNCTION plugway_resource_company() RETURNS trigger LANGUAGE plpgsql AS $$
 BEGIN
+  -- A conta é travada antes da company, a mesma ordem da exclusão de conta (conta, depois a company em cascata). Sem isto a ordem
+  -- dependeria do nome interno dos gatilhos das chaves estrangeiras, e uma exclusão simultânea poderia fechar um deadlock.
+  PERFORM 1 FROM "User" u WHERE u."id" = NEW."userId" FOR KEY SHARE;
   IF NEW."companyId" IS NULL THEN
     SELECT c."id" INTO NEW."companyId" FROM "Company" c WHERE c."ownerId" = NEW."userId";
     IF NEW."companyId" IS NULL THEN
