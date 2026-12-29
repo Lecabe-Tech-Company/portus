@@ -164,6 +164,18 @@ export class RestServicesController {
     return this.svc.updateAuth(user, id, body);
   }
 
+  @Patch(':id/headers')
+  updateInstanceHeaders(
+    @CurrentUser() user: User,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body(new ZodPipe(z.array(z.object({
+      name: z.string().trim().regex(/^[A-Za-z0-9-]{1,100}$/),
+      value: z.string().max(8192).regex(/^[^\r\n\u0000]*$/).optional(),
+    }).strict()).max(30))) headers: { name: string; value?: string }[],
+  ) {
+    return this.svc.updateInstanceHeaders(user, id, headers);
+  }
+
   @Post(':id/auth/refresh')
   @HttpCode(200)
   refreshAuth(@CurrentUser() user: User, @Param('id', ParseUUIDPipe) id: string) {

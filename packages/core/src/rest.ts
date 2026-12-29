@@ -1056,7 +1056,25 @@ export async function executeRestEndpoint(
     const maskUrl = protectedUrl || mappings.some(m=>m.hidden);
     const initialUrl = await buildEndpointUrl(endpoint.url, prepared.mappings, effectiveInput, signal);
     const resolved = await prepared.resolveHeaders(initialUrl);
-    const defaultHeaders = [...resolved.headers];
+    const instance = endpoint.serviceId && endpoint.useServiceAuth !== false
+      ? await abortable(prisma.restService.findFirst({
+        where: { id: endpoint.serviceId, userId: endpoint.userId, definitionId: { not: null } },
+        select: { baseUrl: true, instanceHeaders: true },
+      }), signal)
+      : null;
+    const instanceBase = instance?.baseUrl ? new URL(instance.baseUrl) : null;
+    const instancePath = instanceBase?.pathname.replace(/\/+$/, '') ?? '';
+    const assertInstanceDestination = (url: URL) => {
+      if (instance && (!instanceBase || instanceBase.origin !== url.origin
+        || (url.pathname !== instancePath && !url.pathname.startsWith(instancePath + '/')))) {
+        throw new RestValidationError('O endpoint precisa usar a URL base da instância para herdar sua autenticação.');
+      }
+    };
+    assertInstanceDestination(initialUrl);
+    const instanceHeaders = instance?.instanceHeaders ? decryptEndpointHeaders(instance.instanceHeaders) : [];
+    const instanceHeaderNames = new Set(instanceHeaders.map(h => h.name.toLowerCase()));
+    const configuredHeaders = [...resolved.headers.filter(h => !instanceHeaderNames.has(h.name.toLowerCase())), ...instanceHeaders];
+    const defaultHeaders = [...configuredHeaders];
 
     // Herança automática da autenticação gerenciada do serviço (OAuth 2.0 / Custom Token)
     let serviceAuth: ResolvedServiceAuth | null = null;
@@ -1097,7 +1115,7 @@ export async function executeRestEndpoint(
     }
 
     assertRestInputBounds(endpoint, effectiveInput, defaultHeaders);
-    const omieCredentials = resolved.headers.filter(h => isOmieCredentialField(h.name));
+    const omieCredentials = configuredHeaders.filter(h => isOmieCredentialField(h.name));
     if (omieCredentials.length) {
       const operation = omieReadOperation(initialUrl);
       if (method !== 'POST' || !operation || omieCredentials.length !== OMIE_CREDENTIAL_FIELDS.length) {
@@ -1137,6 +1155,7 @@ export async function executeRestEndpoint(
       ...resolved.secrets,
       ...prepared.urlSecrets,
       ...injectedSecrets,
+      ...instanceHeaders.map(h => h.value),
       ...omieCredentials.map(h => h.value),
       ...(serviceAuth ? [serviceAuth.secretValue, serviceAuth.headerValue] : []),
       ...defaultHeaders.filter(h => h.secret || isSensitiveHeader(h.name)).map(h => h.value),
@@ -1175,6 +1194,7 @@ export async function executeRestEndpoint(
           }
           const nextUrl = parsePublicUrl(new URL(location, url).toString());
           assertRedirectOrigin(url, nextUrl);
+          assertInstanceDestination(nextUrl);
 
           if (response.status === 303 || ((response.status === 301 || response.status === 302) && m === 'POST')) {
             m = 'GET';

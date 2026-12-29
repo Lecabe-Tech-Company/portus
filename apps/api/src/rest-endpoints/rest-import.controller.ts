@@ -1,5 +1,4 @@
-import { Body, Controller, Get, HttpCode, Param, Post, Req, Res } from '@nestjs/common';
-import type { Request, Response } from 'express';
+import { Body, Controller, Get, GoneException, HttpCode, Post } from '@nestjs/common';
 import { z } from 'zod';
 import {
   MAX_SPEC_BYTES,
@@ -11,7 +10,7 @@ import {
 } from '@plugway/core';
 import { CurrentUser } from '../common/session';
 import { ZodPipe } from '../common/zod';
-import { RestImportService, type ImportJobProgress } from './rest-import.service';
+import { RestImportService } from './rest-import.service';
 import { listOfficialRestPresets } from './official-rest-presets';
 
 const previewSchema = z.discriminatedUnion('mode', [
@@ -29,7 +28,7 @@ const previewSchema = z.discriminatedUnion('mode', [
 
 const jsonObject = z.record(z.unknown()).nullable();
 
-const commitOperationSchema = z.object({
+export const commitOperationSchema = z.object({
   slug: z.string().trim().toLowerCase(),
   name: z.string().trim().min(1, 'Informe o nome do endpoint').max(80),
   description: z.string().trim().max(2000).default(''),
@@ -81,72 +80,21 @@ export class RestImportController {
 
   @Post('commit')
   @HttpCode(201)
-  commit(@CurrentUser() user: User, @Body(new ZodPipe(commitSchema)) body: z.infer<typeof commitSchema>) {
-    return this.svc.commit(user, body);
+  async commit(@CurrentUser() user: User, @Body(new ZodPipe(commitSchema)) body: z.infer<typeof commitSchema>) {
+    if (body.service.mode !== 'create' || !body.service.create || body.enabled || body.sharedHeaders.some(header => header.value || header.template)) {
+      throw new GoneException('Importe a configuração da API e crie uma instância separada para definir autenticação e habilitar endpoints.');
+    }
+    const definition = await this.svc.commit(user, {
+      ...body.service.create,
+      baseUrl: body.baseUrl,
+      operations: body.operations,
+      headerFields: body.sharedHeaders.map(({ name }) => ({ name })),
+    });
+    return { definition };
   }
 
   @Post('jobs')
-  @HttpCode(202)
-  startJob(@CurrentUser() user: User, @Body(new ZodPipe(commitSchema)) body: z.infer<typeof commitSchema>) {
-    return this.svc.startImportJob(user, body);
-  }
-
-  @Get('jobs/:jobId')
-  getJob(@CurrentUser() user: User, @Param('jobId') jobId: string) {
-    return this.svc.getImportJob(user.id, jobId);
-  }
-
-  @Get('jobs/:jobId/stream')
-  streamJob(@CurrentUser() user: User, @Param('jobId') jobId: string, @Req() req: Request, @Res() res: Response) {
-    let closed = false;
-    let heartbeat: NodeJS.Timeout | null = null;
-    let unsubscribe: () => void = () => undefined;
-
-    const writeEvent = (progress: ImportJobProgress) => {
-      if (closed || res.writableEnded) return;
-      const eventName =
-        progress.status === 'completed' ? 'completed' : progress.status === 'failed' ? 'failed' : 'progress';
-      res.write(`event: ${eventName}\ndata: ${JSON.stringify(progress)}\n\n`);
-      if (progress.status === 'completed' || progress.status === 'failed') {
-        cleanup();
-        res.end();
-      }
-    };
-
-    const cleanup = () => {
-      if (closed) return;
-      closed = true;
-      if (heartbeat) {
-        clearInterval(heartbeat);
-        heartbeat = null;
-      }
-      unsubscribe();
-    };
-
-    // Verifica propriedade e existência do job ANTES de abrir headers SSE (permite retornar 404 JSON padrão)
-    const sub = this.svc.subscribeImportJob(user.id, jobId, writeEvent);
-    unsubscribe = sub.unsubscribe;
-
-    res.status(200);
-    res.setHeader('Content-Type', 'text/event-stream; charset=utf-8');
-    res.setHeader('Cache-Control', 'no-cache, no-transform');
-    res.setHeader('Connection', 'keep-alive');
-    res.setHeader('X-Accel-Buffering', 'no');
-    res.flushHeaders?.();
-
-    req.on('close', cleanup);
-
-    // Envia imediatamente o estado atual (garante ausência de race condition mesmo em jobs rápidos)
-    writeEvent(sub.initial);
-
-    if (!closed) {
-      heartbeat = setInterval(() => {
-        if (closed || res.writableEnded) {
-          cleanup();
-          return;
-        }
-        res.write(': ping\n\n');
-      }, 15_000);
-    }
+  legacyJob() {
+    throw new GoneException('O importador mudou. Recarregue o Plugway para importar uma configuração de API.');
   }
 }

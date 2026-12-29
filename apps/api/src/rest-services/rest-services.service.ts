@@ -5,6 +5,8 @@ import {
   assertPublicUrl,
   completeServiceOAuthCallback,
   decryptServiceAuthConfig,
+  decryptEndpointHeaders,
+  encryptEndpointHeaders,
   encryptServiceAuthConfig,
   maskRestServiceAuth,
   prisma,
@@ -112,6 +114,7 @@ export type UpdateRestServiceAuthInput =
 
 type ServiceWithCounts = RestService & {
   endpoints?: { enabled: boolean }[];
+  definition?: { headerFields: unknown } | null;
 };
 
 const HEADER_NAME_RE = /^[A-Za-z0-9-]{1,100}$/;
@@ -121,7 +124,7 @@ export class RestServicesService {
   private async owned(user: User, id: string): Promise<ServiceWithCounts> {
     const svc = await prisma.restService.findFirst({
       where: { id, userId: user.id },
-      include: { endpoints: { select: { enabled: true } } },
+      include: { endpoints: { select: { enabled: true } }, definition: { select: { headerFields: true } } },
     });
     if (!svc) throw new NotFoundException('Serviço não encontrado');
     return svc;
@@ -198,6 +201,7 @@ export class RestServicesService {
       baseUrl: svc.baseUrl,
       docsUrl: svc.docsUrl,
       sourceFormat: svc.sourceFormat,
+      definitionId: svc.definitionId,
       endpointCount: endpoints.length,
       activeEndpointCount: endpoints.filter((e) => e.enabled).length,
       auth: maskRestServiceAuth(svc),
@@ -217,7 +221,37 @@ export class RestServicesService {
 
   async get(user: User, id: string) {
     const svc = await this.owned(user, id);
-    return this.serialize(svc);
+    const saved = svc.instanceHeaders ? decryptEndpointHeaders(svc.instanceHeaders) : [];
+    const suggested = (svc.definition?.headerFields ?? []) as { name: string; prefix?: string }[];
+    return {
+      ...this.serialize(svc),
+      headerFields: suggested,
+      instanceHeaders: saved.map(({ name, value }) => ({ name, valueSet: Boolean(value) })),
+    };
+  }
+
+  async updateInstanceHeaders(user: User, id: string, input: { name: string; value?: string }[]) {
+    const svc = await this.owned(user, id);
+    if (!svc.definitionId || !svc.baseUrl) throw new BadRequestException('Configure os cabeçalhos em uma instância de API.');
+    if (input.length && new URL(svc.baseUrl).protocol !== 'https:') {
+      throw new BadRequestException('A instância precisa usar HTTPS para enviar segredos.');
+    }
+    const previous = new Map((svc.instanceHeaders ? decryptEndpointHeaders(svc.instanceHeaders) : [])
+      .map(({ name, value }) => [name.toLowerCase(), value]));
+    const names = new Set<string>();
+    const headers = input.flatMap(({ name, value }) => {
+      const key = name.toLowerCase();
+      if (names.has(key)) throw new BadRequestException('Há cabeçalhos duplicados na instância.');
+      names.add(key);
+      const saved = value || previous.get(key);
+      return saved ? [{ name, value: saved, secret: true }] : [];
+    });
+    const updated = await prisma.restService.updateMany({
+      where: { id, userId: user.id, instanceHeaders: svc.instanceHeaders },
+      data: { instanceHeaders: headers.length ? encryptEndpointHeaders(headers) : null },
+    });
+    if (!updated.count) throw new ConflictException('Os cabeçalhos foram alterados. Reabra a instância e tente novamente.');
+    return this.get(user, id);
   }
 
   async create(user: User, input: CreateRestServiceInput) {
@@ -279,6 +313,9 @@ export class RestServicesService {
 
     if (input.baseUrl !== undefined) {
       data.baseUrl = await this.normalizeOptionalUrl('baseUrl', input.baseUrl);
+      if (svc.definitionId && data.baseUrl !== svc.baseUrl) {
+        throw new BadRequestException('Para usar outra URL base, crie uma nova instância da configuração.');
+      }
     }
     if (input.docsUrl !== undefined) {
       data.docsUrl = await this.normalizeOptionalUrl('docsUrl', input.docsUrl);
@@ -458,7 +495,7 @@ export class RestServicesService {
           });
         }
         const ep = await prisma.restEndpoint.findFirst({
-          where: { id: input.authEndpointId, userId: user.id },
+          where: { id: input.authEndpointId, userId: user.id, ...(svc.definitionId ? { serviceId: svc.id } : {}) },
           select: { id: true },
         });
         if (!ep) {
@@ -605,6 +642,9 @@ export class RestServicesService {
 
   async remove(user: User, id: string, deleteEndpoints = false) {
     const svc = await this.owned(user, id);
+    if (svc.definitionId && !deleteEndpoints) {
+      throw new BadRequestException('Confirme a exclusão dos endpoints junto com a instância.');
+    }
     if (deleteEndpoints) {
       await prisma.$transaction([
         prisma.restEndpoint.deleteMany({ where: { userId: user.id, serviceId: svc.id } }),

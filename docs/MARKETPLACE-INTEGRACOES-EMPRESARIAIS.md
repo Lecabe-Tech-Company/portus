@@ -3,8 +3,8 @@
 ## Configuração por empresa
 
 1. Abra **Marketplace** e escolha **MCP** ou **APIs REST**. A marca **Oficial do Plugway** identifica entradas mantidas no código.
-2. Para MCP, selecione **Conectar**, autorize a conta da empresa e confira as ferramentas descobertas. Para REST, abra **Ver endpoints → Importar API**, revise a URL base, selecione os endpoints e salve a configuração.
-3. Configure as credenciais do cliente no serviço REST ou nos campos secretos sugeridos pelo importador. Os endpoints começam em rascunho com retorno apenas de metadados. No serviço importado, configure a credencial e execute um teste com um registro conhecido antes de habilitar o endpoint e permitir os campos de resposta necessários ao fluxo.
+2. Para MCP, selecione **Conectar**, autorize a conta da empresa e confira as ferramentas descobertas. Para REST, abra **Ver endpoints → Importar API**, revise a URL base sugerida, selecione os endpoints e salve a configuração reutilizável.
+3. Em **APIs → Configurações**, abra a API e use **Criar instância** para cada empresa ou loja. Configure autorização OAuth ou cabeçalhos secretos na instância. Os endpoints são criados em rascunho, com retorno de metadados. Teste com um registro conhecido antes de habilitar os endpoints para agentes e permitir os campos de resposta necessários ao fluxo.
 4. Em **Credenciais**, dê ao agente acesso somente à instalação e aos endpoints necessários. Quando usar o conector **Plugway REST**, selecione os endpoints do serviço que o agente poderá chamar. Valide uma execução antes de agendar o fluxo no orquestrador utilizado pela empresa.
 5. Repita a autorização para cada empresa ou loja. Guarde chaves e tokens apenas na configuração privada do cliente ou em **Segredos e variáveis**. Use origens HTTPS exatas nas referências a segredos.
 
@@ -14,7 +14,7 @@
 
 | Sistema | Onde obter e como configurar |
 | --- | --- |
-| Omie | No [portal Omie](https://developer.omie.com.br/service-list/), localize o aplicativo da empresa e copie o App Key e o App Secret. Preencha os dois campos secretos sugeridos no importador. O Plugway monta o JSON de consulta só para as quatro rotas cadastradas de clientes, produtos, contas a pagar e a receber. Para a paginação use `pagina` e `registros_por_pagina` no corpo. |
+| Omie | No [portal Omie](https://developer.omie.com.br/service-list/), localize o aplicativo da empresa e copie o App Key e o App Secret. Preencha os dois campos secretos sugeridos na autenticação da instância. O Plugway monta o JSON de consulta só para as quatro rotas cadastradas de clientes, produtos, contas a pagar e a receber. Para a paginação use `pagina` e `registros_por_pagina` no corpo. |
 | Conta Azul | [Cadastre a aplicação](https://developers.contaazul.com/auth) e copie o Client ID e o Client Secret. Autorize a empresa no serviço REST via OAuth 2.0, com URLs e permissões do portal da Conta Azul. |
 | Bling | [Cadastre o aplicativo](https://developer.bling.com.br/aplicativos), registre a URI de callback do Plugway e habilite as permissões de leitura de produtos, contatos e pedidos de venda correspondentes aos endpoints escolhidos. |
 | Nuvemshop | Para o [MCP Admin](https://nuvemshop.dev/ai-agents/admin-mcp), clique em **Autorizar** e selecione a loja. Para [REST](https://nuvemshop.dev/api/authentication), crie e instale o app parceiro, copie o token e anote o `user_id` da resposta OAuth como `storeId`. Use `Authorization: Bearer …` e o `User-Agent` do app. Ative apenas os escopos necessários, como `read_orders` e `read_products`. |

@@ -2,6 +2,8 @@ import { randomUUID } from 'node:crypto';
 import { BadRequestException, ConflictException, Injectable, NotFoundException, HttpException, Logger } from '@nestjs/common';
 import {
   SLUG_RE,
+  assertRestEndpointInstanceUnchanged,
+  RestApiDefinitionError,
   compileRestReferences, replaceRestReferences, adminMappings, RestReferenceError,
   assertPublicEndpointUrl,
   decryptEndpointHeaders,
@@ -314,6 +316,12 @@ export class RestEndpointsService {
     if (input.description !== undefined) data.description = input.description;
     if (input.serviceId !== undefined) {
       data.serviceId = await this.assertOwnService(user, input.serviceId);
+      try {
+        await assertRestEndpointInstanceUnchanged(user.id, ep.serviceId, data.serviceId);
+      } catch (err) {
+        if (err instanceof RestApiDefinitionError) throw new BadRequestException(err.message);
+        throw err;
+      }
     }
     if (input.useServiceAuth !== undefined) data.useServiceAuth = input.useServiceAuth;
     if (input.hooks !== undefined) {

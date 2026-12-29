@@ -153,10 +153,10 @@ export default function ApisPage() {
     setDeleting(true);
     try {
       await api.del(
-        `/rest-services/${deletingService.id}${deleteWithEndpoints ? '?deleteEndpoints=true' : ''}`,
+        `/rest-services/${deletingService.id}${deleteWithEndpoints || deletingService.definitionId ? '?deleteEndpoints=true' : ''}`,
       );
       toast.success(
-        deleteWithEndpoints
+        deleteWithEndpoints || deletingService.definitionId
           ? `API "${deletingService.name}" e seus endpoints removidos.`
           : `API "${deletingService.name}" removida (endpoints mantidos sem API).`,
       );
@@ -299,7 +299,8 @@ export default function ApisPage() {
 
   return (
     <div className="flex min-h-0 flex-1 flex-col">
-      <PageHeader title="APIs" description="Endpoints REST que seus agentes podem chamar, organizados por API e categoria.">
+      <PageHeader title="APIs" description="Gerencie as instâncias e os endpoints REST que seus agentes podem chamar.">
+        <Button variant="outline" asChild><Link href="/endpoints/definitions"><Layers /> Configurações</Link></Button>
         <Button asChild><Link href="/endpoints/import"><Download /> Importar API</Link></Button>
         <Button variant="outline" asChild><Link href="/catalog/apis"><BookOpen /> Catálogo</Link></Button>
         <Button variant="outline" onClick={() => { setEditingService(null); setServiceDialogOpen(true); }}><FolderPlus /> Nova API</Button>
@@ -561,25 +562,27 @@ export default function ApisPage() {
       <Dialog open={Boolean(deletingService)} onOpenChange={(o) => !o && !deleting && setDeletingService(null)}>
         <DialogContent size="sm">
           <DialogHeader>
-            <DialogTitle>Excluir API {deletingService?.name}?</DialogTitle>
+            <DialogTitle>Excluir {deletingService?.definitionId ? 'instância' : 'API'} {deletingService?.name}?</DialogTitle>
             <DialogDescription>
-              Escolha se deseja manter os endpoints desta API como avulsos ou excluí-los permanentemente junto com a API.
+              {deletingService?.definitionId
+                ? `A exclusão é permanente e inclui os ${deletingService.endpointCount} endpoints e as credenciais desta instância.`
+                : 'Escolha se deseja manter os endpoints desta API como avulsos ou excluí-los permanentemente junto com a API.'}
             </DialogDescription>
           </DialogHeader>
-          <DialogBody>
+          {!deletingService?.definitionId && <DialogBody>
             <label className="flex cursor-pointer items-start gap-2.5 text-[13px] text-[var(--title)]">
               <Checkbox checked={deleteWithEndpoints} onCheckedChange={(v) => setDeleteWithEndpoints(Boolean(v))} />
               <span>
                 Excluir também os <strong>{deletingService?.endpointCount ?? 0}</strong> endpoints desta API
               </span>
             </label>
-          </DialogBody>
+          </DialogBody>}
           <DialogFooter>
             <Button variant="outline" onClick={() => setDeletingService(null)} disabled={deleting}>
               Cancelar
             </Button>
             <Button variant="destructive" loading={deleting} onClick={confirmDeleteService}>
-              Excluir API
+              {deletingService?.definitionId ? 'Excluir instância' : 'Excluir API'}
             </Button>
           </DialogFooter>
         </DialogContent>

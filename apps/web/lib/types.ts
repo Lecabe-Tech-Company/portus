@@ -81,6 +81,9 @@ export interface RestServiceRef {
 }
 
 export interface RestServiceSummary extends RestServiceRef {
+  definitionId?: string | null;
+  headerFields?: { name: string; prefix?: string }[];
+  instanceHeaders?: { name: string; valueSet: boolean }[];
   description: string;
   baseUrl: string | null;
   docsUrl: string | null;
@@ -90,6 +93,22 @@ export interface RestServiceSummary extends RestServiceRef {
   auth?: RestServiceAuthSummary;
   createdAt: string;
   updatedAt: string;
+}
+
+export interface RestApiDefinitionSummary {
+  id: string;
+  name: string;
+  slug: string;
+  description: string;
+  baseUrl: string | null;
+  docsUrl: string | null;
+  sourceFormat: string | null;
+  instanceCount: number;
+}
+
+export interface RestApiDefinitionDetail extends Omit<RestApiDefinitionSummary, 'instanceCount'> {
+  operations: { name: string; slug: string; method: HttpMethod; path: string }[];
+  instances: { id: string; name: string; slug: string; baseUrl: string | null; authStatus: string }[];
 }
 
 export const officialApiAuthLabels = { oauth2: 'OAuth 2.0', 'api-key': 'Chave de API', 'bearer-token': 'Token Bearer' } as const;

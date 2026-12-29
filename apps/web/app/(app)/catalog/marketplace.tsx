@@ -14,7 +14,7 @@ import { Input } from '@/components/ui/input';
 import { SearchSelect } from '@/components/ui/search-select';
 import { SkeletonRows } from '@/components/ui/skeleton';
 import { useApi } from '@/lib/hooks';
-import { officialApiAuthLabels, type InstallationSummary, type OfficialRestApi, type RestServiceSummary, type Template } from '@/lib/types';
+import { officialApiAuthLabels, type InstallationSummary, type OfficialRestApi, type RestApiDefinitionSummary, type Template } from '@/lib/types';
 
 type Kind = 'all' | 'mcp' | 'rest';
 const kinds = [{ id: 'all', name: 'Todos' }, { id: 'mcp', name: 'MCP' }, { id: 'rest', name: 'APIs REST' }] as const;
@@ -34,7 +34,7 @@ export function Marketplace({ defaultKind = 'all' }: { defaultKind?: Kind }) {
   const mcp = useApi<Template[]>('/catalog');
   const rest = useApi<OfficialRestApi[]>('/rest-endpoints/import/official');
   const installations = useApi<InstallationSummary[]>('/installations');
-  const services = useApi<RestServiceSummary[]>('/rest-services');
+  const definitions = useApi<RestApiDefinitionSummary[]>('/rest-api-definitions');
 
   function setFilters(values: Record<string, string>) {
     const next = new URLSearchParams(window.location.search);
@@ -61,7 +61,7 @@ export function Marketplace({ defaultKind = 'all' }: { defaultKind?: Kind }) {
   const restEntries = kind === 'mcp' ? [] : (rest.data ?? []).map(item => ({
     key: item.slug, name: item.name, category: item.category, summary: item.summary,
     source: 'oficial', kind: 'API REST', auth: officialApiAuthLabels[item.authentication],
-    installed: services.data?.some(({ slug, sourceFormat, docsUrl }) => slug === item.slug && sourceFormat === 'official-rest' && docsUrl === item.docsUrl),
+    installed: definitions.data?.some(({ slug, sourceFormat, docsUrl }) => slug === item.slug && sourceFormat === 'official-rest' && docsUrl === item.docsUrl),
     count: item.operations.length,
     logo: <span className="grid size-10 shrink-0 place-items-center rounded-lg border border-[var(--border)] bg-[var(--surface-muted)] text-[var(--accent)]"><Braces size={19} aria-hidden /></span>,
     search: [item.slug, ...item.operations.flatMap(({ name, path }) => [name, path])].join(' '),
@@ -146,7 +146,7 @@ export function Marketplace({ defaultKind = 'all' }: { defaultKind?: Kind }) {
                     <div className="flex flex-wrap gap-1.5">
                       <Badge variant="outline">{item.kind}</Badge>
                       <Badge variant={item.source === 'oficial' ? 'golden' : 'neutral'}>{sourceLabels[item.source]}</Badge>
-                      {item.installed && <Badge variant="positive">Adicionado</Badge>}
+                      {item.installed && <Badge variant="positive">{item.kind === 'MCP' ? 'Adicionado' : 'Importada'}</Badge>}
                     </div>
                     <p className="flex-1 text-sm text-[var(--muted)]">{item.summary}</p>
                     <div className="flex flex-wrap items-center justify-between gap-2 border-t border-[var(--border)] pt-3">

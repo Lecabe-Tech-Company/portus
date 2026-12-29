@@ -15,6 +15,7 @@ async function bootstrap() {
   app.use(csrfGuard);
   // Especificações OpenAPI/Swagger/Postman (até 10 MiB) e commits de importação grandes (centenas de endpoints); demais rotas seguem em 256 KiB.
   app.use('/api/rest-endpoints/import', json({ limit: '25mb' }));
+  app.use('/api/rest-api-definitions', json({ limit: '25mb' }));
   // Logos de conectores (até 512 KiB decodificados -> ~700 KB em base64).
   app.use('/api/installations', json({ limit: '2mb' }));
   app.use('/api/templates', json({ limit: '2mb' }));

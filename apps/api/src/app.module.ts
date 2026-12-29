@@ -23,6 +23,7 @@ import { SkillsService } from './skills/skills.service';
 import { RestEndpointsService } from './rest-endpoints/rest-endpoints.service';
 import { RestImportController } from './rest-endpoints/rest-import.controller';
 import { RestImportService } from './rest-endpoints/rest-import.service';
+import { RestApiDefinitionsController } from './rest-services/rest-api-definitions.controller';
 import { RestServiceOAuthCallbackController, RestServicesController } from './rest-services/rest-services.controller';
 import { RestServicesService } from './rest-services/rest-services.service';
 import { ToolRefreshService } from './tool-refresh.service';
@@ -42,6 +43,7 @@ import { ToolRefreshService } from './tool-refresh.service';
     AdminController,
     RestServiceOAuthCallbackController,
     RestServicesController,
+    RestApiDefinitionsController,
     RestImportController,
     RestEndpointsController,
     StoredValuesController,
