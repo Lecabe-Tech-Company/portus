@@ -163,11 +163,10 @@ FOR EACH ROW EXECUTE FUNCTION plugway_company_for_user();
 
 -- Todo recurso pertence à company do seu dono. A versão anterior grava sem companyId e o gatilho preenche com a company
 -- do dono (é o que a mantém funcionando sobre o banco migrado); a chave estrangeira composta confere o par depois.
+-- Este gatilho só lê: travar a conta aqui, antes de o INSERT passar pelos índices únicos, a deixaria travada durante a espera
+-- por outra transação (a exclusão de conta apaga as instalações antes da conta e fecharia um deadlock).
 CREATE FUNCTION plugway_resource_company() RETURNS trigger LANGUAGE plpgsql AS $$
 BEGIN
-  -- A conta é travada antes da company, a mesma ordem da exclusão de conta (conta, depois a company em cascata). Sem isto a ordem
-  -- dependeria do nome interno dos gatilhos das chaves estrangeiras, e uma exclusão simultânea poderia fechar um deadlock.
-  PERFORM 1 FROM "User" u WHERE u."id" = NEW."userId" FOR KEY SHARE;
   IF NEW."companyId" IS NULL THEN
     SELECT c."id" INTO NEW."companyId" FROM "Company" c WHERE c."ownerId" = NEW."userId";
     IF NEW."companyId" IS NULL THEN
@@ -175,6 +174,16 @@ BEGIN
     END IF;
   END IF;
   RETURN NEW;
+END;
+$$;
+
+-- A conta é travada antes da company, a mesma ordem da exclusão de conta (conta, depois a company em cascata). Os gatilhos
+-- AFTER de uma linha disparam em ordem alfabética: o nome começa com "A_" para vir antes dos "RI_ConstraintTrigger_*" das
+-- chaves estrangeiras, que travam a company e a conta na ordem dos seus nomes.
+CREATE FUNCTION plugway_lock_resource_owner() RETURNS trigger LANGUAGE plpgsql AS $$
+BEGIN
+  PERFORM 1 FROM "User" u WHERE u."id" = NEW."userId" FOR KEY SHARE;
+  RETURN NULL;
 END;
 $$;
 
@@ -205,22 +214,43 @@ DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION plugway_user_has_com
 CREATE TRIGGER "Installation_company" BEFORE INSERT OR UPDATE OF "userId", "companyId" ON "Installation"
 FOR EACH ROW EXECUTE FUNCTION plugway_resource_company();
 
+CREATE TRIGGER "A_lock_owner" AFTER INSERT OR UPDATE OF "userId", "companyId" ON "Installation"
+FOR EACH ROW EXECUTE FUNCTION plugway_lock_resource_owner();
+
 CREATE TRIGGER "RestService_company" BEFORE INSERT OR UPDATE OF "userId", "companyId" ON "RestService"
 FOR EACH ROW EXECUTE FUNCTION plugway_resource_company();
+
+CREATE TRIGGER "A_lock_owner" AFTER INSERT OR UPDATE OF "userId", "companyId" ON "RestService"
+FOR EACH ROW EXECUTE FUNCTION plugway_lock_resource_owner();
 
 CREATE TRIGGER "RestEndpoint_company" BEFORE INSERT OR UPDATE OF "userId", "companyId" ON "RestEndpoint"
 FOR EACH ROW EXECUTE FUNCTION plugway_resource_company();
 
+CREATE TRIGGER "A_lock_owner" AFTER INSERT OR UPDATE OF "userId", "companyId" ON "RestEndpoint"
+FOR EACH ROW EXECUTE FUNCTION plugway_lock_resource_owner();
+
 CREATE TRIGGER "SkillPackage_company" BEFORE INSERT OR UPDATE OF "userId", "companyId" ON "SkillPackage"
 FOR EACH ROW EXECUTE FUNCTION plugway_resource_company();
+
+CREATE TRIGGER "A_lock_owner" AFTER INSERT OR UPDATE OF "userId", "companyId" ON "SkillPackage"
+FOR EACH ROW EXECUTE FUNCTION plugway_lock_resource_owner();
 
 CREATE TRIGGER "StoredValue_company" BEFORE INSERT OR UPDATE OF "userId", "companyId" ON "StoredValue"
 FOR EACH ROW EXECUTE FUNCTION plugway_resource_company();
 
+CREATE TRIGGER "A_lock_owner" AFTER INSERT OR UPDATE OF "userId", "companyId" ON "StoredValue"
+FOR EACH ROW EXECUTE FUNCTION plugway_lock_resource_owner();
+
 CREATE TRIGGER "AccessGrant_company" BEFORE INSERT OR UPDATE OF "userId", "companyId" ON "AccessGrant"
 FOR EACH ROW EXECUTE FUNCTION plugway_resource_company();
 
+CREATE TRIGGER "A_lock_owner" AFTER INSERT OR UPDATE OF "userId", "companyId" ON "AccessGrant"
+FOR EACH ROW EXECUTE FUNCTION plugway_lock_resource_owner();
+
 CREATE TRIGGER "RestApiDefinition_company" BEFORE INSERT OR UPDATE OF "userId", "companyId" ON "RestApiDefinition"
 FOR EACH ROW EXECUTE FUNCTION plugway_resource_company();
+
+CREATE TRIGGER "A_lock_owner" AFTER INSERT OR UPDATE OF "userId", "companyId" ON "RestApiDefinition"
+FOR EACH ROW EXECUTE FUNCTION plugway_lock_resource_owner();
 
 COMMIT;

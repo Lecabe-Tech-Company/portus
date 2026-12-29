@@ -27,20 +27,15 @@ async function until(read, what, ms = 30000) {
 }
 
 // Schema novo a cada cenário, com as migrações anteriores à da company aplicadas; a da company entra em applyCompany().
+// client(appName) dá nome à sessão, para o teste achar no pg_stat_activity quem está esperando.
 async function prepare() {
   const temp = fs.mkdtempSync(path.join(os.tmpdir(), 'plugway-company-cutover-'));
   const schemaName = 'company_cutover_' + randomUUID().replaceAll('-', '');
   const url = baseUrl + '?schema=' + schemaName;
   const dir = path.join(temp, 'migrations');
-  fs.mkdirSync(dir);
-  fs.copyFileSync(path.join(source, 'schema.prisma'), path.join(temp, 'schema.prisma'));
-  fs.copyFileSync(path.join(source, 'migrations/migration_lock.toml'), path.join(dir, 'migration_lock.toml'));
-  const all = fs.readdirSync(path.join(source, 'migrations')).filter((n) => /^\d/.test(n)).sort();
-  assert.ok(all.includes(COMPANY_MIGRATION));
-  for (const name of all.filter((n) => n < COMPANY_MIGRATION)) fs.cpSync(path.join(source, 'migrations', name), path.join(dir, name), { recursive: true });
   const clients = [];
-  const client = () => { const c = new PrismaClient({ datasourceUrl: url }); clients.push(c); return c; };
-  const admin = client();
+  const client = (appName) => { const c = new PrismaClient({ datasourceUrl: appName ? url + '&application_name=' + appName : url }); clients.push(c); return c; };
+  let admin;
   // O nome da sessão da migração a distingue de qualquer outro backend dormindo no mesmo banco.
   const migrationApp = 'cutover_' + schemaName.slice(-12);
   const children = new Set();
@@ -61,11 +56,18 @@ async function prepare() {
     const running = [...children];
     for (const c of running) c.kill();
     for (const c of running) if (c.exitCode === null && c.signalCode === null) await once(c, 'close').catch(() => {});
-    await admin.$executeRawUnsafe(`DROP SCHEMA IF EXISTS "${schemaName}" CASCADE`).catch(() => {});
+    await admin?.$executeRawUnsafe(`DROP SCHEMA IF EXISTS "${schemaName}" CASCADE`).catch(() => {});
     for (const c of clients) await c.$disconnect().catch(() => {});
     fs.rmSync(temp, { recursive: true, force: true });
   };
   try {
+    fs.mkdirSync(dir);
+    fs.copyFileSync(path.join(source, 'schema.prisma'), path.join(temp, 'schema.prisma'));
+    fs.copyFileSync(path.join(source, 'migrations/migration_lock.toml'), path.join(dir, 'migration_lock.toml'));
+    const all = fs.readdirSync(path.join(source, 'migrations')).filter((n) => /^\d/.test(n)).sort();
+    assert.ok(all.includes(COMPANY_MIGRATION));
+    for (const name of all.filter((n) => n < COMPANY_MIGRATION)) fs.cpSync(path.join(source, 'migrations', name), path.join(dir, name), { recursive: true });
+    admin = client();
     const first = await deploy().done;
     assert.equal(first.code, 0, 'migrações anteriores: ' + first.out);
   } catch (e) {
@@ -80,6 +82,5 @@ async function prepare() {
     },
   };
 }
-
 
 module.exports = { prepare, until, sleep, deferred, root };

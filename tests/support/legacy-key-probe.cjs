@@ -13,6 +13,18 @@ const { InMemoryTransport } = needs('@modelcontextprotocol/sdk/inMemory.js');
 
 const asJson = (r) => JSON.parse(r.content[0].text);
 
+// O transporte do REST (node:http com o IP já validado) e o fetch só alcançam a origem da fixture; qualquer outro destino derruba a sonda.
+const allowedOrigin = new URL(process.env.PROBE_ALLOWED_ORIGIN).origin;
+const targetOrigin = ([first]) => (typeof first === 'string' || first instanceof URL ? new URL(first).origin : `${first?.protocol ?? 'http:'}//${first?.hostname ?? first?.host}:${first?.port ?? 80}`);
+const guarded = (call) => (...args) => {
+  const origin = targetOrigin(args);
+  if (origin !== allowedOrigin) throw new Error('HTTP fora da fixture negado: ' + origin);
+  return call(...args);
+};
+for (const mod of [require('node:http'), require('node:https')]) mod.request = guarded(mod.request.bind(mod));
+const realFetch = globalThis.fetch;
+globalThis.fetch = (input, init) => guarded(() => realFetch(input, { ...init, redirect: 'error' }))(input instanceof Request ? input.url : input);
+
 (async () => {
   if (process.env.PROBE_REFRESH_INSTALLATION) await core.refreshToolCache(process.env.PROBE_REFRESH_INSTALLATION);
   const provider = new PlugwayOAuthProvider(null);

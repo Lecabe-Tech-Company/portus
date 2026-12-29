@@ -75,7 +75,7 @@ test('migração da company: só acrescenta, preenche cada conta e recurso, e a 
       await db.$executeRawUnsafe('DEALLOCATE ALL').catch(() => {});
       await db.$disconnect();
       const child = spawn(process.execPath, [PROBE], {
-        cwd: root, env: { ...process.env, DATABASE_URL: url, PROBE_ROOT: root, PROBE_REJECT: JSON.stringify([revokedToken, unknownToken]), ...env }, stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true,
+        cwd: root, env: { ...process.env, DATABASE_URL: url, PROBE_ROOT: root, PROBE_ALLOWED_ORIGIN: fixture.origin, PROBE_REJECT: JSON.stringify([revokedToken, unknownToken]), ...env }, stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true,
       });
       let out = '', err = '';
       child.stdout.on('data', (d) => (out += d));

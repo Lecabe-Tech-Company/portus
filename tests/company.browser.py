@@ -4,6 +4,13 @@ Uso sem sessão (o que o Baseline roda): python tests/company.browser.py --origi
   Toda a API é simulada aqui (GET e PATCH /api/company e /api/auth/me), no formato real das respostas.
 Uso com a API real: ... --api http://127.0.0.1:3001 --session <cookie da sessão> [--shots pasta]
   O dono usa a API real. A visão de quem não é dono sempre é simulada: o papel de membro não existe na API desta entrega.
+Capturas (--shots pasta, com a API real do dono; cada nome vale para desktop e mobile):
+  settings-data-<desktop|mobile>.png        Configurações, "Seus dados"; --settings-only tira só esta, também na versão sem a página Company
+  company-owner-<...>.png                   Company do dono
+  company-error-<...>.png                   erro local do campo (nome vazio)
+  company-server-error-<...>.png            recusa do servidor ("Nome recusado"), simulada, só sem --session
+  company-saved-<...>.png                   nome salvo
+  company-member-<...>.png                  visão de membro, simulada, com nome longo
 O navegador roda sem janela.
 """
 import argparse
@@ -17,7 +24,10 @@ parser.add_argument("--api", default="http://127.0.0.1:3001")
 parser.add_argument("--session")
 parser.add_argument("--channel", default="msedge")
 parser.add_argument("--shots")
+parser.add_argument("--settings-only", action="store_true")
 args = parser.parse_args()
+if args.settings_only and not (args.session and args.shots):
+    parser.error("--settings-only precisa de --session e --shots")
 real = bool(args.session)
 if real and any(urlsplit(u).hostname not in ("127.0.0.1", "localhost") for u in (args.origin, args.api)):
     parser.error("com --session o cookie só vai para a tela e a API locais (127.0.0.1 ou localhost)")
@@ -78,7 +88,17 @@ class FakeCompany:
 def proxy(route):
     url = args.api + urlsplit(route.request.url).path
     query = urlsplit(route.request.url).query
-    route.fulfill(response=route.fetch(url=url + ("?" + query if query else "")))
+    # sem redirecionamento: um 3xx levaria a sessão para fora da API local
+    response = route.fetch(url=url + ("?" + query if query else ""), max_redirects=0)
+    assert not 300 <= response.status < 400, "a API local respondeu com redirecionamento: " + str(response.status)
+    route.fulfill(response=response)
+
+
+def only_local(route):
+    if urlsplit(route.request.url).hostname in ("127.0.0.1", "localhost"):
+        route.fallback()
+    else:
+        route.abort()
 
 
 def time_step(ms):
@@ -92,6 +112,15 @@ def shot(page, name):
     if shots:
         page.add_style_tag(content="nextjs-portal{display:none!important}")  # selo do servidor de desenvolvimento cobre o rodapé
         page.screenshot(path=str(shots / name), full_page=True)
+
+
+def settings_shot(page, label):
+    page.goto(args.origin + "/settings", wait_until="networkidle")
+    heading = page.get_by_text("Seus dados", exact=True).first
+    expect(heading).to_be_visible()
+    heading.scroll_into_view_if_needed()
+    no_overflow(page, "Seus dados " + label)
+    shot(page, f"settings-data-{label}.png")
 
 
 def no_overflow(page, label):
@@ -123,12 +152,20 @@ with sync_playwright() as runtime:
         context = browser.new_context(viewport=size, reduced_motion="reduce")
         if real:
             context.add_cookies([{"name": "plugway_session", "value": args.session, "domain": host, "path": "/"}])
+            context.route("**/*", only_local)  # com a sessão, nada sai da máquina
         page = context.new_page()
         page_ref[0] = page
         errors = []
         page.on("pageerror", lambda err: errors.append(str(err)))
         fake = FakeCompany()
         page.route("**/api/**", proxy if real else fake.handle)
+
+        if real and shots:
+            settings_shot(page, label)
+        if args.settings_only:
+            assert not errors, errors
+            context.close()
+            continue
 
         page.goto(args.origin + "/company", wait_until="networkidle")
         expect(page.get_by_role("heading", name="Company", exact=True)).to_be_visible()
@@ -167,6 +204,7 @@ with sync_playwright() as runtime:
             # o aviso, se houvesse, aparece no mesmo instante do erro e some em menos de um segundo: olhar logo
             assert "Dados inválidos" not in page.locator("body").inner_text(), "erro de campo virou aviso geral"
             field_error_is_announced(page, "Nome recusado pelo servidor", alert=False)
+            shot(page, f"company-server-error-{label}.png")
             field.fill("Nome recusado de outro jeito")
             expect(field).not_to_have_attribute("aria-invalid", "true")
             page.reload(wait_until="networkidle")
@@ -237,4 +275,4 @@ with sync_playwright() as runtime:
         assert not errors, errors
         context.close()
     browser.close()
-print("company.browser.py passou (" + ("API real do dono; membro simulado" if real else "API simulada; membro simulado") + ")")
+print("company.browser.py passou (" + ("só Configurações, Seus dados" if args.settings_only else "API real do dono; membro simulado" if real else "API simulada; membro simulado") + ")")

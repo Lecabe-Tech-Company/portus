@@ -119,7 +119,7 @@ Installation 1──1 ToolCache
 Installation 1──0..1 UpstreamOAuthToken
 AccessGrant 1──* CallLog
 User 1──1 Company   (ownerId único; criada junto com a conta)
-Company 1──* Installation, RestService, RestEndpoint, SkillPackage, StoredValue, AccessGrant
+Company 1──* Installation, RestService, RestEndpoint, RestApiDefinition, SkillPackage, StoredValue, AccessGrant
 Company 1··* AuditLog   (id da company sem chave estrangeira: a auditoria sobrevive à exclusão)
 ```
 
@@ -143,7 +143,7 @@ Company 1··* AuditLog   (id da company sem chave estrangeira: a auditoria sobr
 **AuditLog**
 `id`, `companyId` (sem chave estrangeira: excluir a company não apaga a auditoria), `actorId` (nulo se a conta do autor foi excluída), `action`, `targetType`, `targetId`, `outcome` (`allowed`|`denied`), `createdAt`. Nenhum campo livre: a lista de campos é fixa para não guardar credenciais.
 
-**Companhia dos recursos.** `Installation`, `RestService`, `RestEndpoint`, `SkillPackage`, `StoredValue` e `AccessGrant` ganham `companyId` (FK para `Company`, exclusão em cascata, aceita vazio no banco para a versão anterior continuar gravando). Um gatilho preenche o valor com a company do `userId` quando a gravação não informa. `Skill` herda do `SkillPackage`.
+**Companhia dos recursos.** `Installation`, `RestService`, `RestEndpoint`, `RestApiDefinition`, `SkillPackage`, `StoredValue` e `AccessGrant` ganham `companyId` (FK para `Company`, exclusão em cascata, aceita vazio no banco para a versão anterior continuar gravando). Um gatilho preenche o valor com a company do `userId` quando a gravação não informa. `Skill` herda do `SkillPackage`.
 
 **ToolCache**
 `installationId`, `tools` (JSON: nome, descrição, `inputSchema`), `refreshedAt`.
@@ -553,7 +553,7 @@ Proposta em [OC-CONECTORES-OAUTH](docs/OC-CONECTORES-OAUTH.md), com análise pr�
 
 Documento: [docs/PERM-01-COMPANY.md](docs/PERM-01-COMPANY.md). Regras: RN-COMP-01 a RN-COMP-08 (§7), ADR-22 (§14), CU-17 (§6).
 
-- Tabelas `Company` e `AuditLog`; `companyId` em `Installation`, `RestService`, `RestEndpoint`, `SkillPackage`, `StoredValue` e `AccessGrant`. A migração preenche a company de cada conta e de cada recurso sem alterar nenhuma coluna existente.
+- Tabelas `Company` e `AuditLog`; `companyId` em `Installation`, `RestService`, `RestEndpoint`, `RestApiDefinition`, `SkillPackage`, `StoredValue` e `AccessGrant`. A migração preenche a company de cada conta e de cada recurso sem alterar nenhuma coluna existente.
 - Gatilho `User` cria a company na mesma transação; gatilhos nos recursos preenchem `companyId` quando a gravação da versão anterior o omite.
 - Core: `canUse` e `canManage`, mais gravação de auditoria. API: `GET`, `POST` e `PATCH /api/company`. Web: página Company, com nome editável só pelo dono.
 - Fora desta entrega: membros, convites, transferência, teams, credenciais por pessoa e cache de permissões. Entram nas entregas seguintes do plano PORT-24; membros ainda não usam recursos.
