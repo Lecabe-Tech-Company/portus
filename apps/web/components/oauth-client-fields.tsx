@@ -1,7 +1,8 @@
 'use client';
 
 import { useEffect, useState } from 'react';
-import { ExternalLink, ShieldAlert } from 'lucide-react';
+import { ExternalLink } from 'lucide-react';
+import { SecretInput } from '@/components/connect/secret-input';
 import { CopyButton } from '@/components/copy-button';
 import { FormField } from '@/components/ui/form-field';
 import { Input } from '@/components/ui/input';
@@ -46,93 +47,57 @@ export function OAuthClientFields({
 }) {
   const cb = useCallbackUrl(callbackUrl);
   const secretRequired = Boolean(required && guide?.requiresSecret);
+  const provider = guide ? `do ${guide.name}` : 'do provedor';
   return (
-    <div className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-4">
-      {required ? (
-        <div className="rounded-[var(--radius-control)] border border-[var(--warning-border)] bg-[var(--warning-soft)] p-3.5 text-[12.5px] leading-5 text-[var(--text)]">
-          <p className="flex items-start gap-2 font-semibold text-[var(--title)]">
-            <ShieldAlert className="mt-0.5 h-4 w-4 shrink-0 text-[var(--warning)]" aria-hidden="true" />
-            {guide ? `O ${guide.name} exige um app OAuth próprio` : 'Este provedor exige um app OAuth próprio'}
-          </p>
-          <p className="mt-1">
-            Ele não aceita registro automático de cliente (CIMD/DCR). Cadastre um app OAuth no provedor com a URL de callback abaixo e
-            informe o Client ID{guide?.requiresSecret ? ' e o Client Secret' : ' (e o Secret, se houver)'} para conectar.
-          </p>
-          {guide && (
-            <>
-              <ol className="mt-2 list-decimal space-y-1 pl-4">
-                {guide.steps.map((step, idx) => (
-                  <li key={idx}>{step}</li>
-                ))}
-              </ol>
-              <a
-                href={guide.consoleUrl}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="mt-2 inline-flex items-center gap-1 font-medium text-[var(--accent-strong)] hover:underline"
-              >
-                Abrir console do {guide.name} <ExternalLink className="h-3 w-3" aria-hidden="true" />
-              </a>
-            </>
-          )}
-          <p className="mt-2 font-medium text-[var(--title)]">URL de callback para cadastrar no provedor</p>
-          <div className="mt-1 flex items-center gap-2">
-            <code className="code-block min-w-0 flex-1 truncate rounded-md border border-[var(--border)] bg-[var(--surface)] px-2 py-1">{cb}</code>
-            <CopyButton value={cb} />
-          </div>
-        </div>
-      ) : (
-      <div className="rounded-[var(--radius-control)] border border-[var(--border)] bg-[var(--surface-footer)] p-3.5 text-[12.5px] leading-5 text-[var(--text)]">
-        <p>
-          {templateClient
-            ? 'Este MCP já tem um app OAuth configurado pelo Plugway. Preencha abaixo só se quiser usar o seu.'
-            : 'Se o provedor aceitar registro automático (CIMD ou DCR), deixe em branco: o Plugway conecta sozinho. Provedores como GitHub, Slack ou Google exigem um app OAuth próprio cadastrado com a URL de callback abaixo.'}
+    <div className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-4 text-[13px] leading-5">
+      {!required && (
+        <p className="text-[var(--muted)]">
+          {templateClient ? 'O Plugway já tem um app OAuth para este conector. Preencha só se quiser usar o seu.' : 'Muitos provedores cadastram o Plugway sozinhos. Preencha só se o seu exigir um app.'}
         </p>
-        <p className="mt-2 font-medium text-[var(--title)]">URL de callback para cadastrar no provedor</p>
-        <div className="mt-1 flex items-center gap-2">
-          <code className="code-block min-w-0 flex-1 truncate rounded-md border border-[var(--border)] bg-[var(--surface)] px-2 py-1">{cb}</code>
-          <CopyButton value={cb} />
+      )}
+      <ol className="list-decimal space-y-1 pl-5 text-[var(--text)]">
+        {(guide?.steps ?? DEFAULT_STEPS).map((step) => <li key={step}>{step}</li>)}
+      </ol>
+      {guide && (
+        <a href={guide.consoleUrl} target="_blank" rel="noopener noreferrer" className="inline-flex min-h-6 items-center gap-1 justify-self-start font-[475] text-[var(--accent-strong)] underline-offset-4 hover:underline max-lg:min-h-10">
+          Abrir o painel {provider} <ExternalLink className="size-3.5" aria-hidden="true" />
+        </a>
+      )}
+      <div className="grid gap-1">
+        <span className="font-medium text-[var(--muted)]">URL de retorno</span>
+        <div className="flex items-center gap-2 rounded-[var(--radius-control)] bg-[var(--background)] p-1 pl-3">
+          <code className="code-block min-w-0 flex-1 select-all [overflow-wrap:anywhere] text-[var(--title)]">{cb}</code>
+          <CopyButton value={cb} className="h-8 max-lg:h-10" />
         </div>
       </div>
-      )}
-      <div className="grid gap-4 sm:grid-cols-2">
+      <div className="grid items-start gap-4 sm:grid-cols-2">
         <FormField id="oauth-client-id" label="Client ID" required={required} optional={!required} error={errors['oauthClient.clientId']}>
-          <Input className="code-block" autoComplete="off" spellCheck={false} value={value.clientId} onChange={(e) => onChange({ ...value, clientId: e.target.value })} />
+          <Input className="code-block h-10" autoComplete="off" spellCheck={false} value={value.clientId} onChange={(e) => onChange({ ...value, clientId: e.target.value })} />
         </FormField>
         <FormField
           id="oauth-client-secret"
-          label="Client secret"
+          label="Client Secret"
           required={secretRequired && !hasClientSecret}
           optional={!(secretRequired && !hasClientSecret)}
-          hint={
-            hasClientSecret
-              ? 'Secret salvo. Deixe em branco para manter.'
-              : secretRequired
-                ? `Obrigatório para apps OAuth do ${guide?.name}.`
-                : 'Vazio para clients públicos (só PKCE).'
-          }
+          hint={hasClientSecret ? 'Salvo. Deixe em branco para manter.' : secretRequired ? undefined : 'Só se o provedor pedir.'}
           error={errors['oauthClient.clientSecret']}
         >
-          <Input
-            type="password"
-            className="code-block"
-            autoComplete="off"
-            placeholder={hasClientSecret ? '••••••••' : undefined}
-            value={value.clientSecret}
-            onChange={(e) => onChange({ ...value, clientSecret: e.target.value })}
-          />
+          <SecretInput className="h-10" placeholder={hasClientSecret ? '••••••••' : undefined} value={value.clientSecret} onChange={(e) => onChange({ ...value, clientSecret: e.target.value })} />
         </FormField>
       </div>
-      <FormField
-        id="oauth-scopes"
-        label="Escopos"
-        optional
-        hint={defaultScopes ? `Padrão do catálogo: ${defaultScopes}` : 'Separados por espaço. Vazio usa o padrão do provedor.'}
-        error={errors.oauthScopes}
-      >
-        <Input className="code-block" autoComplete="off" spellCheck={false} placeholder={defaultScopes ?? 'read write'} value={value.scopes} onChange={(e) => onChange({ ...value, scopes: e.target.value })} />
-      </FormField>
+      <ScopesField value={value.scopes} onChange={(scopes) => onChange({ ...value, scopes })} defaultScopes={defaultScopes} error={errors.oauthScopes} />
     </div>
+  );
+}
+
+const DEFAULT_STEPS = ['No painel do provedor, crie um app OAuth e cadastre a URL de retorno abaixo.', 'Copie o Client ID e, se o provedor pedir, o Client Secret.'];
+
+/** Permissões pedidas ao provedor. Vazio usa o padrão. */
+export function ScopesField({ value, onChange, defaultScopes, error }: { value: string; onChange: (scopes: string) => void; defaultScopes?: string | null; error?: string }) {
+  return (
+    <FormField id="oauth-scopes" label="Escopos" optional hint={defaultScopes ? <>Vazio usa os do catálogo: <span className="font-mono [overflow-wrap:anywhere]">{defaultScopes}</span></> : 'Separe por espaço. Vazio usa o padrão do provedor.'} error={error}>
+      <Input className="code-block h-10" autoComplete="off" spellCheck={false} placeholder="read write" value={value} onChange={(e) => onChange(e.target.value)} />
+    </FormField>
   );
 }
 
