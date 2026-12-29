@@ -9,7 +9,7 @@ Esta é a primeira de três entregas do sistema de permissões por company e tea
 | Parte | Comportamento |
 |---|---|
 | Company | Uma por conta (`Company.ownerId` único). Nome inicial "Company de" mais o nome da conta. |
-| Recursos | `Installation`, `RestService`, `RestEndpoint`, `SkillPackage`, `StoredValue` e `AccessGrant` têm `companyId`. `Skill` herda do pacote. |
+| Recursos | `Installation`, `RestService`, `RestEndpoint`, `RestApiDefinition`, `SkillPackage`, `StoredValue` e `AccessGrant` têm `companyId` (os sete vínculos, cada um com chave composta para a company do dono). `Skill` herda do pacote. |
 | Dono | Usa tudo, como antes. Chaves de agente antigas seguem valendo, sem troca. |
 | Regras centrais | `canUse` (packages/core/src/permissions.ts) e `canManage` (packages/core/src/management.ts). |
 | Auditoria | `AuditLog` com quem, ação, alvo, company, resultado e quando. O id da company não tem chave estrangeira: excluir a company não apaga a auditoria. |
@@ -37,7 +37,7 @@ Ainda não existem membros, admins, convites, transferência, teams, credenciais
 2. `plugway-mcp` sobe junto, mas o próprio hub (`apps/mcp/src/main.ts`) só abre a porta depois de ler a tabela `Company`, repetindo a leitura a cada 3 segundos e avisando no log (`Aguardando o schema do banco`), porque o cliente novo lê `companyId` e falharia antes do schema novo. Como a espera só exige o que esta versão usa, voltar para ela sobre um banco mais novo não fica preso. A espera não depende do comando da imagem nem de `prisma migrate status`: uma falha do Redis do `plugway-api` não impede o hub nem o gateway de subir, e a página pública segue independente da saúde da API.
 3. O `plugway-web` não depende do schema.
 
-Remover essa ordem (por exemplo, subir só o hub com imagem nova sobre banco antigo) faz o hub falhar até a migração terminar. A versão anterior de cada serviço, sobre o banco já migrado, funciona sem alteração. Se passarem 120 segundos sem as tabelas ficarem livres (transação antiga aberta demais), a migração falha inteira, sem deixar nada pela metade: depois de encerrar a transação antiga, rodar `prisma migrate resolve --rolled-back 20261228120000_company` e repetir o deploy. O ensaio com conexões independentes está em `tests/company-cutover.test.cjs` (Postgres real).
+Remover essa ordem (por exemplo, subir só o hub com imagem nova sobre banco antigo) não derruba o hub: ele espera, sem abrir a porta, até a migração terminar. `tests/hub-startup.test.cjs` prova isso com o processo local do hub, não com a imagem nem com o gateway. A versão anterior de cada serviço, sobre o banco já migrado, funciona sem alteração. Se passarem 120 segundos sem as tabelas ficarem livres (transação antiga aberta demais), a migração falha inteira, sem deixar nada pela metade: depois de encerrar a transação antiga, rodar `prisma migrate resolve --rolled-back 20261228120000_company` e repetir o deploy. O ensaio com conexões independentes está em `tests/company-cutover.test.cjs` (Postgres real).
 
 ## Como desfazer
 

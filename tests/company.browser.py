@@ -19,6 +19,8 @@ parser.add_argument("--channel", default="msedge")
 parser.add_argument("--shots")
 args = parser.parse_args()
 real = bool(args.session)
+if real and any(urlsplit(u).hostname not in ("127.0.0.1", "localhost") for u in (args.origin, args.api)):
+    parser.error("com --session o cookie só vai para a tela e a API locais (127.0.0.1 ou localhost)")
 shots = Path(args.shots) if args.shots else None
 if shots:
     shots.mkdir(parents=True, exist_ok=True)

@@ -22,13 +22,15 @@ const addService = async (db, userId) => {
   return id;
 };
 
-// A migração espera dormindo entre as tentativas (pg_sleep): é o único backend ativo nesse estado do banco de teste.
-// O texto da consulta não serve de marcador: o PostgreSQL o corta em 1024 bytes e o bloco vem depois disso.
-const migrationIsRetrying = (db) => async () => (await db.$queryRawUnsafe(
-  `SELECT count(*)::int AS n FROM pg_stat_activity WHERE datname = current_database() AND pid <> pg_backend_pid() AND state = 'active' AND wait_event = 'PgSleep'`))[0].n > 0;
+// A migração espera dormindo entre as tentativas (pg_sleep). O texto da consulta não serve de marcador (o PostgreSQL o corta
+// em 1024 bytes e o bloco vem depois disso), então a sessão da migração é achada pelo nome que o teste deu a ela.
+const migrationIsRetrying = (db, app) => async () => (await db.$queryRawUnsafe(
+  `SELECT count(*)::int AS n FROM pg_stat_activity WHERE datname = current_database() AND application_name = $1 AND state = 'active' AND wait_event = 'PgSleep'`, app))[0].n > 0;
 
 async function cutoverWithOldWriter({ seedWriterWork, oldSteps }) {
   const env = await prepare();
+  const holding = deferred(), release = deferred();
+  let oldWriter = Promise.resolve(null), migration;
   try {
     const { admin } = env;
     const ana = randomUUID(), bruno = randomUUID();
@@ -38,9 +40,8 @@ async function cutoverWithOldWriter({ seedWriterWork, oldSteps }) {
     await addInstallation(admin, bruno);
 
     const writer = env.client();
-    const holding = deferred(), release = deferred();
     // Uma transação da versão anterior, como o código antigo a escreve: pega linhas na ordem dele e só termina depois que a migração começou.
-    const oldWriter = writer.$transaction(async (tx) => {
+    oldWriter = writer.$transaction(async (tx) => {
       await oldSteps.first(tx, ana);
       holding.resolve();
       await release.promise;
@@ -48,8 +49,8 @@ async function cutoverWithOldWriter({ seedWriterWork, oldSteps }) {
     }, { timeout: 120000, maxWait: 20000 }).then(() => null, (e) => e);
     await holding.promise;
 
-    const migration = env.applyCompany();
-    await until(migrationIsRetrying(admin), 'a migração esperando as tabelas ficarem livres');
+    migration = env.applyCompany();
+    await until(migrationIsRetrying(admin, env.migrationApp), 'a migração esperando as tabelas ficarem livres');
     release.resolve();
     const writerError = await oldWriter;
     assert.equal(writerError, null, 'a transação antiga foi abortada pela troca: ' + (writerError?.message ?? ''));
@@ -57,6 +58,11 @@ async function cutoverWithOldWriter({ seedWriterWork, oldSteps }) {
     assert.equal(code, 0, 'a migração falhou: ' + out);
     return { admin, ana, bruno, env };
   } catch (e) {
+    // Solta a transação antiga e encerra a migração antes de apagar o banco, para nada ficar ocupando o schema descartável.
+    release.resolve();
+    migration?.child.kill();
+    await migration?.done.catch(() => {});
+    await oldWriter;
     await env.cleanup();
     throw e;
   }
@@ -206,21 +212,18 @@ test('troca simultânea: trocar o dono da company enquanto outra transação gra
       await t2Commit.promise;
     }, { timeout: 120000, maxWait: 20000 }).then(() => null, (e) => e);
 
-    // Com a trava na company, o INSERT espera a transação 1; sem ela termina na hora. Os dois jeitos seguem para o commit.
-    await Promise.race([
-      t2Insert.promise,
-      until(async () => (await admin.$queryRawUnsafe(`SELECT count(*)::int AS n FROM pg_stat_activity WHERE datname = current_database() AND wait_event_type = 'Lock'`))[0].n > 0, 'o INSERT esperando a troca de dono', 5000).catch(() => null),
-    ]);
+    // A chave estrangeira composta trava a company da ana, que a transação 1 está trocando: o INSERT precisa ser visto esperando.
+    await until(async () => (await admin.$queryRawUnsafe(`SELECT count(*)::int AS n FROM pg_stat_activity WHERE datname = current_database() AND wait_event_type = 'Lock' AND state = 'active'`))[0].n > 0, 'o INSERT esperando a troca de dono', 15000);
     t1Commit.resolve();
     assert.equal(await first, null, 'a troca de dono deve confirmar');
     const insertError = await t2Insert.promise;
     t2Commit.resolve();
-    const secondError = await second;
-    if (insertError === null) assert.equal(secondError, null);
+    await second;
+    assert.notEqual(insertError, null, 'o recurso da ana não pode entrar numa company que passou a ser do xavier');
 
     const [{ n: strayed }] = await admin.$queryRawUnsafe(`SELECT count(*)::int AS n FROM "Installation" i JOIN "Company" c ON c."id" = i."companyId" WHERE c."ownerId" <> i."userId"`);
     assert.equal(strayed, 0, 'um recurso ficou na company de outro dono');
-    if (insertError !== null) assert.match(insertError.message, /não tem company|company_owner_fkey/, 'a recusa deve ser a da regra da company: ' + insertError.message);
+    assert.match(insertError.message, /company_owner_fkey/, 'a recusa deve ser a da chave composta da company: ' + insertError.message);
     const [{ n: stillHers }] = await admin.$queryRawUnsafe(`SELECT count(*)::int AS n FROM "Company" WHERE "ownerId" = $1`, ana);
     assert.equal(stillHers, 1, 'a ana termina com exatamente uma company');
   } finally {

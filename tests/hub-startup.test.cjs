@@ -12,6 +12,7 @@ const { spawn, spawnSync } = require('node:child_process');
 
 assert.equal(process.env.PLUGWAY_TEST_DISPOSABLE, '1', 'Use o banco descartável');
 assert.equal(process.env.NODE_ENV, 'test');
+assert.equal(process.env.DATABASE_URL, 'postgresql://plugway_test:plugway_test@127.0.0.1:55432/plugway_test');
 const { prepare, until, root } = require('./support/company-schema.cjs');
 
 function mcpCommand() {
@@ -33,8 +34,10 @@ test('hub espera o schema da company e atende depois da migração (simultâneo 
   const [command, ...args] = mcpCommand();
   const hub = spawn(command, args, {
     cwd: path.join(root, 'apps/mcp'),
+    // Só o que o processo precisa para existir, mais os serviços descartáveis da prova: nenhum Redis, runner ou banco do ambiente chega ao hub.
     env: {
-      ...process.env, DATABASE_URL: env.url, PORT: String(port), SEMANTIC_SEARCH: 'off',
+      ...Object.fromEntries(['PATH', 'SystemRoot', 'TEMP', 'TMP', 'HOME', 'USERPROFILE'].filter((k) => process.env[k]).map((k) => [k, process.env[k]])),
+      NODE_ENV: 'test', DATABASE_URL: env.url, PORT: String(port), SEMANTIC_SEARCH: 'off', REDIS_URL: 'redis://127.0.0.1:56379', RUNNER_URL: 'http://127.0.0.1:1',
       ENCRYPTION_KEY: randomBytes(32).toString('hex'), RUNNER_SHARED_SECRET: randomBytes(16).toString('hex'), APP_URL: 'http://127.0.0.1:' + port,
     },
     stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true,

@@ -100,8 +100,8 @@ test('migração da company: só acrescenta, preenche cada conta e recurso, e a 
     for (const [name, id] of Object.entries(ids)) await insert('User', { id, email: name + '@example.test', name: name.toUpperCase(), passwordHash: 'fixture', updatedAt: now });
     const rest = (u) => ({ id: randomUUID(), userId: ids[u], slug: 'plugway-rest', name: 'REST', transport: 'builtin', config: core.encryptJson({ values: {} }), updatedAt: now });
     const github = (u) => ({ id: randomUUID(), userId: ids[u], slug: 'github', name: 'GitHub', transport: 'http', config: core.encryptJson({ values: {} }), updatedAt: now });
-    const anaRest = rest('ana'), anaGithub = github('ana'), brunoGithub = github('bruno');
-    for (const row of [anaRest, anaGithub, brunoGithub]) await insert('Installation', row);
+    const anaRest = rest('ana'), anaGithub = github('ana'), brunoGithub = github('bruno'), brunoRest = rest('bruno');
+    for (const row of [anaRest, anaGithub, brunoGithub, brunoRest]) await insert('Installation', row);
     const service = { id: randomUUID(), userId: ids.ana, slug: 'omie', name: 'Omie', updatedAt: now };
     await insert('RestService', service);
     const endpoint = { id: randomUUID(), userId: ids.ana, serviceId: service.id, slug: 'clientes', name: 'Clientes', url: fixture.origin + '/echo', headers: core.encryptEndpointHeaders([{ name: 'x-fixture-token', value: CONFIGURED_SECRET, secret: true }]), updatedAt: now };
@@ -128,6 +128,7 @@ test('migração da company: só acrescenta, preenche cada conta e recurso, e a 
     await insert('AccessGrantInstallation', { grantId: anaKey.id, installationId: anaRest.id });
     await insert('AccessGrantInstallation', { grantId: anaKey.id, installationId: anaGithub.id });
     await insert('AccessGrantInstallation', { grantId: brunoKey.id, installationId: brunoGithub.id });
+    await insert('AccessGrantInstallation', { grantId: brunoKey.id, installationId: brunoRest.id });
 
     // Cada coluna de cada tabela que já existe, para provar que nenhuma linha antiga muda.
     const tables = (await db.$queryRawUnsafe(`SELECT table_name AS t FROM information_schema.tables WHERE table_schema = current_schema() AND table_type = 'BASE TABLE' AND table_name <> '_prisma_migrations' ORDER BY 1`)).map((r) => r.t);
@@ -151,12 +152,16 @@ test('migração da company: só acrescenta, preenche cada conta e recurso, e a 
     const legacyBefore = await probe(oldRoot, { PROBE_TOKEN: anaToken, PROBE_REFRESH_INSTALLATION: anaRest.id });
     assert.equal(received(), 1, 'a chamada da versão anterior chega ao destino com a credencial configurada');
     assert.deepEqual(legacyBefore.mcps, ['github', 'plugway-rest']);
-    assert.deepEqual(legacyBefore.sees, { own: true, other: false });
+    // Cada conta vê só a própria lista, inteira e estruturada; a comparação entre versões é a do objeto todo.
+    assert.deepEqual(legacyBefore.endpoints.map((e) => [e.slug, e.name]), [['clientes', 'Clientes']]);
     assert.deepEqual(legacyBefore.call, { isError: false });
     assert.equal(legacyBefore.rejected.length, 2);
     assert.ok(legacyBefore.rejected.every((m) => /inválido ou revogado/.test(m)), 'tokens revogado e desconhecido devem ser rejeitados: ' + legacyBefore.rejected);
+    const brunoBefore = await probe(oldRoot, { PROBE_TOKEN: brunoToken, PROBE_CALL: 'no', PROBE_REFRESH_INSTALLATION: brunoRest.id });
+    assert.deepEqual(brunoBefore.mcps, ['github', 'plugway-rest']);
+    assert.deepEqual(brunoBefore.endpoints.map((e) => [e.slug, e.name]), [['clientes', 'Clientes do Bruno']]);
     const before = await snapshot();
-    assert.ok(before.User.n === 3 && before.Installation.n === 3 && before.StoredValue.n === 2 && before.AccessGrantInstallation.n === 3);
+    assert.ok(before.User.n === 3 && before.Installation.n === 4 && before.StoredValue.n === 2 && before.AccessGrantInstallation.n === 4);
     const legacyKeyScope = async (grantId) => (await db.$queryRawUnsafe(
       `SELECT i."slug" AS s FROM "AccessGrantInstallation" a JOIN "Installation" i ON i."id" = a."installationId" WHERE a."grantId" = $1 ORDER BY 1`, grantId)).map((r) => r.s);
     const scopeBefore = await legacyKeyScope(anaKey.id);
@@ -205,9 +210,8 @@ test('migração da company: só acrescenta, preenche cada conta e recurso, e a 
     assert.deepEqual(rolledBack, legacyBefore, 'a versão anterior sobre o banco migrado deve dar à chave antiga o mesmo que dava antes');
     assert.equal(received(), 3, 'a chamada da volta chega ao destino com a credencial configurada');
     assert.ok(!fixture.hits.some((h) => h.pathname === '/echo' && h.protectedHeader !== CONFIGURED_SECRET), 'nenhuma chamada chega sem a credencial');
-    const brunoNow = await probe(root, { PROBE_TOKEN: brunoToken });
-    assert.deepEqual(brunoNow.mcps, ['github']);
-    assert.deepEqual(brunoNow.sees.other, false);
+    assert.deepEqual(await probe(root, { PROBE_TOKEN: brunoToken, PROBE_CALL: 'no' }), brunoBefore, 'a segunda conta deve ver a mesma lista na versão atual');
+    assert.deepEqual(await probe(oldRoot, { PROBE_TOKEN: brunoToken, PROBE_CALL: 'no' }), brunoBefore, 'a segunda conta deve ver a mesma lista na volta');
     assert.deepEqual(await legacyKeyScope(anaKey.id), scopeBefore, 'o escopo gravado da chave antiga não pode mudar');
     const [kept] = await db.$queryRawUnsafe(`SELECT "tokenHash" AS h FROM "AccessGrant" WHERE "id" = $1`, anaKey.id);
     assert.equal(kept.h, anaKey.tokenHash);

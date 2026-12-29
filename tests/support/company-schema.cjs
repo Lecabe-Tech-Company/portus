@@ -40,30 +40,43 @@ async function prepare() {
   for (const name of all.filter((n) => n < COMPANY_MIGRATION)) fs.cpSync(path.join(source, 'migrations', name), path.join(dir, name), { recursive: true });
   const clients = [];
   const client = () => { const c = new PrismaClient({ datasourceUrl: url }); clients.push(c); return c; };
+  const admin = client();
+  // O nome da sessão da migração a distingue de qualquer outro backend dormindo no mesmo banco.
+  const migrationApp = 'cutover_' + schemaName.slice(-12);
+  const children = new Set();
   // O deploy é assíncrono: o processo de teste precisa seguir vivo para as transações antigas continuarem.
-  const deploy = () => {
+  const deploy = (appName) => {
     const child = spawn(process.execPath, [require.resolve('prisma/build/index.js'), 'migrate', 'deploy', '--schema', path.join(temp, 'schema.prisma')], {
-      cwd: root, env: { ...process.env, DATABASE_URL: url }, stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true,
+      cwd: root, env: { ...process.env, DATABASE_URL: appName ? url + '&application_name=' + appName : url }, stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true,
     });
+    children.add(child);
     let out = '';
     child.stdout.on('data', (d) => (out += d));
     child.stderr.on('data', (d) => (out += d));
-    const done = once(child, 'close').then(([code]) => ({ code, out }));
+    const done = once(child, 'close').then(([code]) => { children.delete(child); return { code, out }; });
     return { child, done };
   };
-  const first = await deploy().done;
-  assert.equal(first.code, 0, 'migrações anteriores: ' + first.out);
-  const admin = client();
+  // Primeiro os processos terminam, depois o banco e os arquivos descartáveis saem; vale também quando o preparo falha.
+  const cleanup = async () => {
+    const running = [...children];
+    for (const c of running) c.kill();
+    for (const c of running) if (c.exitCode === null && c.signalCode === null) await once(c, 'close').catch(() => {});
+    await admin.$executeRawUnsafe(`DROP SCHEMA IF EXISTS "${schemaName}" CASCADE`).catch(() => {});
+    for (const c of clients) await c.$disconnect().catch(() => {});
+    fs.rmSync(temp, { recursive: true, force: true });
+  };
+  try {
+    const first = await deploy().done;
+    assert.equal(first.code, 0, 'migrações anteriores: ' + first.out);
+  } catch (e) {
+    await cleanup();
+    throw e;
+  }
   return {
-    url, admin, client,
+    url, admin, client, migrationApp, cleanup,
     applyCompany: () => {
       fs.cpSync(path.join(source, 'migrations', COMPANY_MIGRATION), path.join(dir, COMPANY_MIGRATION), { recursive: true });
-      return deploy();
-    },
-    async cleanup() {
-      await admin.$executeRawUnsafe(`DROP SCHEMA IF EXISTS "${schemaName}" CASCADE`).catch(() => {});
-      for (const c of clients) await c.$disconnect().catch(() => {});
-      fs.rmSync(temp, { recursive: true, force: true });
+      return deploy(migrationApp);
     },
   };
 }
