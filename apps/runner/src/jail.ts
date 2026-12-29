@@ -1,7 +1,9 @@
-import { execFile, spawn, spawnSync, type ChildProcess } from 'node:child_process';
+import { execFile, spawn, type ChildProcess } from 'node:child_process';
 import { once } from 'node:events';
-import { mkdirSync, chownSync, readFileSync } from 'node:fs';
+import { mkdirSync, chownSync, existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
+import type { Client } from '@modelcontextprotocol/sdk/client/index.js';
+import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js';
 import { RunnerSandboxUnavailableError } from '@plugway/shared';
 
 /** Faixa de uids das instalações. iptables (entrypoint.sh) bloqueia a rede interna para ela. */
@@ -12,7 +14,10 @@ const INSIDE_UID = 1000;
 
 export const INSTALL_ROOT = process.env.RUNNER_INSTALL_ROOT ?? '/var/lib/plugway/inst';
 const JAIL_PATH = '/usr/local/bin:/usr/bin:/bin';
-export const NSJAIL_BIN = '/usr/local/bin/nsjail';
+const PRODUCTION = process.env.NODE_ENV === 'production';
+const RUNNER_ENTRYPOINT = '/usr/local/bin/runner-entrypoint';
+// O entrypoint pode verificar o firewall dentro do processo de lançamento sem bloquear o runner.
+export const NSJAIL_BIN = PRODUCTION ? RUNNER_ENTRYPOINT : '/usr/local/bin/nsjail';
 
 export interface JailSpec {
   /** Id estável da instalação; vira o diretório /work. */
@@ -34,11 +39,13 @@ export const LIMITS = Object.freeze({
 });
 
 const CGROUP_JAILS = '/sys/fs/cgroup/jails';
-const PRODUCTION = process.env.NODE_ENV === 'production';
-const FIREWALL_CHECK = '/usr/local/bin/runner-entrypoint';
-const FIREWALL_ARGS = ['--check-sandbox'];
-const FIREWALL_OPTIONS = { timeout: 1500, windowsHide: true, env: { PATH: '/usr/sbin:/usr/bin:/sbin:/bin' } };
 const MEMORY_BYTES = LIMITS.memMb * 1024 * 1024;
+const PROCESS_LIMITS = {
+  'memory.max': String(MEMORY_BYTES),
+  'memory.swap.max': '0',
+  'pids.max': String(LIMITS.pids),
+  'cpu.max': `${LIMITS.cpuMsPerSec * 1000} 1000000`,
+};
 const LIMITS_VALID = Object.values(LIMITS).every((limit) => Number.isSafeInteger(limit) && limit > 0)
   && Number.isSafeInteger(MEMORY_BYTES)
   // O nsjail 3.6 converte ms/s para µs multiplicando em uint32.
@@ -59,28 +66,42 @@ function limitsReady(): boolean {
 }
 
 function checkProtection(): Promise<boolean> {
-  if (!limitsReady()) return Promise.resolve(false);
+  if (!limitsReady() || !existsSync(`/proc/self/task/${process.pid}/children`)) return Promise.resolve(false);
   return new Promise((resolve) => {
-    execFile(FIREWALL_CHECK, FIREWALL_ARGS, FIREWALL_OPTIONS, (err) => resolve(!err && limitsReady()));
+    execFile(RUNNER_ENTRYPOINT, ['--check-sandbox'], { timeout: 1500, windowsHide: true, env: {} }, (err) => resolve(!err && limitsReady()));
   });
 }
 
-function cgroupArgs(): string[] {
-  const limited = limitsReady();
-  if (PRODUCTION) {
-    if (!limited || spawnSync(FIREWALL_CHECK, FIREWALL_ARGS, { ...FIREWALL_OPTIONS, stdio: 'ignore' }).status !== 0) {
-      throw new RunnerSandboxUnavailableError();
+function processLimitsReady(client: Client): boolean {
+  const transport = client.transport;
+  const pid = transport instanceof StdioClientTransport ? transport.pid : null;
+  if (!pid) return false;
+  try {
+    // Em modo once, o nsjail 3.6 aplica os limites ao filho direto, não ao PID do transporte.
+    const child = readFileSync(`/proc/${pid}/task/${pid}/children`, 'utf8').trim();
+    if (!/^[1-9]\d*$/.test(child)) return false;
+    const group = join(CGROUP_JAILS, `NSJAIL.${child}`);
+    if (!Object.entries(PROCESS_LIMITS).every(([file, expected]) => readFileSync(join(group, file), 'utf8').trim() === expected)) {
+      return false;
     }
-  } else if (!limited) {
+    return readFileSync(join(group, 'cgroup.procs'), 'utf8').trim().split(/\s+/).includes(child);
+  } catch {
+    return false;
+  }
+}
+
+function cgroupArgs(): string[] {
+  if (!limitsReady()) {
+    if (PRODUCTION) throw new RunnerSandboxUnavailableError();
     return [];
   }
   return [
     '--use_cgroupv2',
     '--cgroupv2_mount', CGROUP_JAILS,
-    '--cgroup_mem_max', String(MEMORY_BYTES),
+    '--cgroup_mem_max', PROCESS_LIMITS['memory.max'],
     // Sem isso o processo vai para o swap e o limite de memória não vale.
-    '--cgroup_mem_swap_max', '0',
-    '--cgroup_pids_max', String(LIMITS.pids),
+    '--cgroup_mem_swap_max', PROCESS_LIMITS['memory.swap.max'],
+    '--cgroup_pids_max', PROCESS_LIMITS['pids.max'],
     '--cgroup_cpu_ms_per_sec', String(LIMITS.cpuMsPerSec),
   ];
 }
@@ -108,6 +129,7 @@ export function jailArgs(spec: JailSpec): string[] {
 
   const env = { HOME: '/work', PATH: JAIL_PATH, ...spec.env };
   return [
+    ...(PRODUCTION ? ['--run-protected-jail'] : []),
     '--mode', 'o',
     '--quiet',
     '--disable_clone_newnet',
@@ -195,10 +217,27 @@ export function startSandboxMonitor() {
   });
   setInterval(() => void refresh(), 5000).unref();
 
+  async function assertReady(): Promise<void> {
+    if (!PRODUCTION) return;
+    // Uma leitura iniciada antes do fim da espera no pool ou na página não autoriza o próximo envio.
+    if (checking) await checking;
+    if (!(await refresh()) || !ready) throw new RunnerSandboxUnavailableError();
+  }
+
   return {
     get ready() { return ready; },
-    async assertReady() {
-      if (PRODUCTION && !(await refresh())) throw new RunnerSandboxUnavailableError();
+    assertReady,
+    async dispatch<T>(client: Client, send: () => Promise<T>): Promise<T> {
+      await assertReady();
+      if (PRODUCTION) {
+        if (!ready) throw new RunnerSandboxUnavailableError();
+        if (!processLimitsReady(client)) {
+          ready = false;
+          void client.close().catch(() => console.warn('runner: falha ao encerrar processo sem limites confirmados'));
+          throw new RunnerSandboxUnavailableError();
+        }
+      }
+      return send();
     },
     markUnavailable() { ready = false; },
   };

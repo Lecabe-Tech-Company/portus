@@ -18,12 +18,25 @@ firewall_state() {
   done
 }
 
-if [ "${1:-}" = --check-sandbox ]; then
-  expected=$(cat "$FIREWALL_STATE") || exit 1
-  current=$(firewall_state) || exit 1
-  [ "$current" = "$expected" ] && exit 0
-  exit 1
-fi
+check_firewall() {
+  expected=$(cat "$FIREWALL_STATE") || return 1
+  current=$(firewall_state) || return 1
+  [ "$current" = "$expected" ]
+}
+
+case "${1:-}" in
+  --check-sandbox)
+    export PATH=/usr/sbin:/usr/bin:/sbin:/bin
+    check_firewall
+    exit
+    ;;
+  --run-protected-jail)
+    shift
+    export PATH=/usr/sbin:/usr/bin:/sbin:/bin
+    check_firewall 2>/dev/null || { echo "runner: firewall do sandbox não confirmado" >&2; exit 1; }
+    exec /usr/local/bin/nsjail "$@"
+    ;;
+esac
 
 apply_v4() {
   iptables -N PLUGWAY_JAIL 2>/dev/null || iptables -F PLUGWAY_JAIL || return 1

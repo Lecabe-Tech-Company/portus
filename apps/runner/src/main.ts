@@ -59,20 +59,24 @@ app.post('/rpc', auth, express.json({ limit: '4mb' }), async (req, res) => {
   }
   try {
     await sandbox.assertReady();
-    const client = await pool.get(body.installationId, body.uid, body.spec);
+    const client = await pool.get(body.installationId, body.uid, body.spec).catch(async (err) => {
+      await sandbox.assertReady();
+      throw err;
+    });
     if (body.method === 'tools/list') {
       const tools = [];
       let cursor: string | undefined;
       do {
-        const page = await client.listTools(cursor ? { cursor } : {});
+        const page = await sandbox.dispatch(client, () => client.listTools(cursor ? { cursor } : {}));
         tools.push(...page.tools);
         cursor = page.nextCursor;
       } while (cursor && tools.length < 2000);
       res.json({ result: { tools } });
     } else if (body.method === 'tools/call' && body.params?.name) {
-      const result = await client.callTool({ name: body.params.name, arguments: body.params.arguments ?? {} }, undefined, {
+      const name = body.params.name;
+      const result = await sandbox.dispatch(client, () => client.callTool({ name, arguments: body.params.arguments ?? {} }, undefined, {
         timeout: CALL_TIMEOUT_MS,
-      });
+      }));
       res.json({ result });
     } else {
       res.status(400).json({ error: 'método inválido' });
