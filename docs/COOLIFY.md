@@ -256,7 +256,7 @@ Sem a Resend o sistema funciona, mas os links de confirmação de email e de res
 3. O primeiro build demora **8–15 minutos** (compila o nsjail, instala dependências, builda Next e Nest). Os seguintes usam cache e são mais rápidos.
 4. Ao final, todos os serviços devem aparecer **Running**. Em 1–2 minutos devem virar **healthy**:
    - `gateway`, `plugway-web`, `plugway-api`, `plugway-mcp`: healthy.
-   - `plugway-runner`: healthy **só** se o sandbox funciona (Etapa 0.2 e 0.3 corretas).
+   - `plugway-runner`: healthy indica que o serviço responde. O campo `sandbox.ok` confirma separadamente se o sandbox funciona.
 
 A api roda as **migrações do banco sozinha** ao iniciar (`prisma migrate deploy`). Não precisa rodar nada manualmente.
 
@@ -275,8 +275,8 @@ A api roda as **migrações do banco sozinha** ao iniciar (`prisma migrate deplo
 Abra no navegador (ou `curl`):
 
 1. `https://plugway.lecabe.com.br/` → landing do Plugway com cadeado (HTTPS válido).
-2. `https://plugway.lecabe.com.br/api/health` → JSON com `"postgres":{"ok":true}` e `"redis":{"ok":true}`.
-3. `https://plugway.lecabe.com.br/mcp/health` → JSON com `"runner":{"ok":true}`.
+2. `https://plugway.lecabe.com.br/api/health` → `checks.postgres.ok` e `checks.redis.ok` iguais a `true`.
+3. `https://plugway.lecabe.com.br/mcp/health` → `checks.runner.ok` e `checks.redis.ok` iguais a `true`. Confira separadamente `sandbox.ok = true` antes de liberar conectores de pacote.
 4. `https://plugway.lecabe.com.br/.well-known/oauth-authorization-server` → JSON com `issuer` = `https://plugway.lecabe.com.br`.
 
 ### 8.1 Teste do sandbox (obrigatório antes de liberar para usuários)
@@ -380,10 +380,9 @@ Alguns MCPs remotos (ex. GitHub, Notion, Linear) exigem login OAuth do usuário 
 | Sintoma | Causa | Solução |
 |---|---|---|
 | `502 Bad Gateway` em todo o site | gateway subiu, web/api ainda não | aguarde 1–2 min; veja logs do `web` e do `api` |
-| `/api/health` com `postgres.ok=false` | sem rede predefinida ou URL errada | Etapa 4.3; confira `DATABASE_URL` (use a URL **internal**) |
+| `/api/health` com `checks.postgres.ok=false` | sem rede predefinida ou URL errada | Etapa 4.3; confira `DATABASE_URL` (use a URL **internal**) |
 | api reinicia em loop com erro de `ENCRYPTION_KEY` | chave vazia ou tamanho errado | precisa ter 64 caracteres hex (`openssl rand -hex 32`) |
-| `runner` unhealthy, log `AVISO — sem cgroup v2` | host em cgroup v1 | Etapa 0.2 |
-| `runner` unhealthy, erro de `clone`/`namespace` | user namespaces bloqueados | Etapa 0.3 |
+| `sandbox.ok=false` e runner respondendo | firewall, limites por processo ou nsjail indisponíveis | confira os logs do runner, as Etapas 0.2 e 0.3 e os [limites por processo](../DEPLOY.md#checklist-do-primeiro-deploy). Reinicie o runner após corrigir a causa. |
 | MCP fica em *Erro* ao instalar | pacote ou versão inexistente, ou falta de variável obrigatória | abra o MCP: a mensagem de erro aparece no topo |
 | Certificado HTTPS inválido | DNS ainda propagando ou Cloudflare com proxy ligado no 1º deploy | Etapa 1; no Coolify, **Redeploy** depois do DNS ok |
 | Email não chega | domínio não verificado na Resend | Etapa 6; enquanto isso use o link do log da api |
@@ -405,7 +404,7 @@ Se o `selftest` continuar falhando por permissão mesmo com as Etapas 0.2 e 0.3 
 - [ ] `ENCRYPTION_KEY` guardada fora do Coolify
 - [ ] Domínio só no `gateway`; **Connect To Predefined Network** ligado
 - [ ] Todos os 5 serviços healthy
-- [ ] `/api/health` e `/mcp/health` ok
+- [ ] `/api/health` e `/mcp/health` ok; `sandbox.ok = true` no MCP para liberar conectores de pacote
 - [ ] `node dist/selftest.js` sem `FAIL` (inclusive com `SELFTEST_DENY`)
 - [ ] Conta admin criada, com MFA ativo
 - [ ] MCP de teste instalado e chamado por um agente

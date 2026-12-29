@@ -7,7 +7,7 @@ import { lookup } from 'node:dns/promises';
 import { mkdirSync, writeFileSync, chownSync, rmSync } from 'node:fs';
 import { networkInterfaces } from 'node:os';
 import { join } from 'node:path';
-import { spawnJailed, workDir, cgroupReady, INSTALL_ROOT, JAIL_UID_MIN, LIMITS } from './jail';
+import { spawnJailed, workDir, cgroupReady, INSTALL_ROOT, JAIL_DIAGNOSTIC_UID_MIN, LIMITS } from './jail';
 
 const CGROUP_INFO = `mem=${LIMITS.memMb}MB pids=${LIMITS.pids} cpu=${LIMITS.cpuMsPerSec}ms/s`;
 
@@ -27,9 +27,9 @@ const record = (name: string, pass: boolean, detail: string) => {
   console.log(`${pass ? 'PASS' : 'FAIL'}  ${name}  ${detail}`);
 };
 
-const SELFTEST_UID = JAIL_UID_MIN + 900;
-const OTHER_UID = JAIL_UID_MIN + 901;
-const NPX_UID = JAIL_UID_MIN + 902;
+const SELFTEST_UID = JAIL_DIAGNOSTIC_UID_MIN + 1;
+const OTHER_UID = JAIL_DIAGNOSTIC_UID_MIN + 2;
+const NPX_UID = JAIL_DIAGNOSTIC_UID_MIN + 3;
 
 /** Roda um script node dentro do jail e devolve stdout/código. */
 function jailedNode(script: string, timeoutSec = 20): Promise<{ code: number | null; out: string; err: string }> {

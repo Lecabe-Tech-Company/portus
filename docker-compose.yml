@@ -144,6 +144,9 @@ services:
       RUNNER_SHARED_SECRET: ${RUNNER_SHARED_SECRET:?}
       # CIDRs extras bloqueados para os jails, ex. o IP público do host: 203.0.113.10/32
       RUNNER_DENY_EXTRA: ${RUNNER_DENY_EXTRA:-}
+      RUNNER_JAIL_MEM_MB: ${RUNNER_JAIL_MEM_MB:-512}
+      RUNNER_JAIL_PIDS: ${RUNNER_JAIL_PIDS:-128}
+      RUNNER_JAIL_CPU_MS: ${RUNNER_JAIL_CPU_MS:-500}
     # Teto do container inteiro (rede de segurança além dos limites por processo).
     mem_limit: ${RUNNER_MEM_LIMIT:-4g}
     memswap_limit: ${RUNNER_MEM_LIMIT:-4g}

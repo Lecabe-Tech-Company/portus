@@ -1,25 +1,25 @@
 #!/bin/sh
 # Firewall dos processos em sandbox (SPEC §9.1).
-# Os jails compartilham a rede do runner; o filtro é por uid (faixa JAIL_UID_MIN..MAX em src/jail.ts).
-set -eu
+# Os jails compartilham a rede do runner; o filtro inclui JAIL_DIAGNOSTIC_UID_MIN..JAIL_UID_MAX (src/jail.ts).
+set -efu
 
-UIDS="20000-29999"
+UIDS="19996-29999"
 
 apply_v4() {
-  iptables -N PLUGWAY_JAIL 2>/dev/null || iptables -F PLUGWAY_JAIL
+  iptables -N PLUGWAY_JAIL 2>/dev/null || iptables -F PLUGWAY_JAIL || return 1
   # DNS embutido do Docker (127.0.0.11, porta aleatória via NAT).
-  iptables -A PLUGWAY_JAIL -d 127.0.0.11/32 -j RETURN
+  iptables -A PLUGWAY_JAIL -d 127.0.0.11/32 -j RETURN || return 1
   for net in 0.0.0.0/8 10.0.0.0/8 100.64.0.0/10 127.0.0.0/8 169.254.0.0/16 172.16.0.0/12 192.168.0.0/16 224.0.0.0/4 240.0.0.0/4; do
-    iptables -A PLUGWAY_JAIL -d "$net" -j REJECT
+    iptables -A PLUGWAY_JAIL -d "$net" -j REJECT || return 1
   done
   iptables -C OUTPUT -m owner --uid-owner "$UIDS" -j PLUGWAY_JAIL 2>/dev/null \
     || iptables -I OUTPUT 1 -m owner --uid-owner "$UIDS" -j PLUGWAY_JAIL
 }
 
 apply_v6() {
-  ip6tables -N PLUGWAY_JAIL 2>/dev/null || ip6tables -F PLUGWAY_JAIL
+  ip6tables -N PLUGWAY_JAIL 2>/dev/null || ip6tables -F PLUGWAY_JAIL || return 1
   for net in ::1/128 ::/128 ::ffff:0:0/96 fc00::/7 fe80::/10 ff00::/8; do
-    ip6tables -A PLUGWAY_JAIL -d "$net" -j REJECT
+    ip6tables -A PLUGWAY_JAIL -d "$net" -j REJECT || return 1
   done
   ip6tables -C OUTPUT -m owner --uid-owner "$UIDS" -j PLUGWAY_JAIL 2>/dev/null \
     || ip6tables -I OUTPUT 1 -m owner --uid-owner "$UIDS" -j PLUGWAY_JAIL
@@ -27,10 +27,11 @@ apply_v6() {
 
 apply_extra() {
   # CIDRs extras, ex. o IP público do próprio host (painel do Coolify, SSH, portas publicadas).
-  for net in $(echo "${RUNNER_DENY_EXTRA:-}" | tr ',' ' '); do
+  extra=$(printf '%s' "${RUNNER_DENY_EXTRA:-}" | tr ',' ' ') || return 1
+  for net in $extra; do
     case "$net" in
-      *:*) ip6tables -A PLUGWAY_JAIL -d "$net" -j REJECT ;;
-      *) iptables -A PLUGWAY_JAIL -d "$net" -j REJECT ;;
+      *:*) ip6tables -A PLUGWAY_JAIL -d "$net" -j REJECT || return 1 ;;
+      *) iptables -A PLUGWAY_JAIL -d "$net" -j REJECT || return 1 ;;
     esac
   done
 }
@@ -49,10 +50,17 @@ setup_cgroup() {
   echo "runner: cgroup v2 pronto em $cg/jails"
 }
 
-apply_v4
-# IPv6 pode estar desligado no host; sem IPv6 não há o que filtrar.
-if ip6tables -L OUTPUT >/dev/null 2>&1; then apply_v6; else echo "runner: ip6tables indisponível, IPv6 não filtrado"; fi
-apply_extra
-setup_cgroup || echo "runner: AVISO — sem cgroup v2; limites de memória/PIDs/CPU por processo desligados"
+firewall_ready=1
+apply_v4 || firewall_ready=0
+apply_v6 || firewall_ready=0
+apply_extra || firewall_ready=0
+[ "$firewall_ready" = 1 ] || echo "runner: firewall do sandbox indisponível" >&2
+
+export RUNNER_SANDBOX_PREPARED=0
+if setup_cgroup; then
+  RUNNER_SANDBOX_PREPARED=$firewall_ready
+else
+  echo "runner: limites por processo indisponíveis" >&2
+fi
 
 exec "$@"

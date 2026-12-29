@@ -9,8 +9,8 @@ async function check(fn: () => Promise<unknown>) {
   try {
     await fn();
     return { ok: true };
-  } catch (err) {
-    return { ok: false, error: err instanceof Error ? err.message : String(err) };
+  } catch {
+    return { ok: false };
   }
 }
 

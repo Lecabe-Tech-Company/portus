@@ -19,21 +19,21 @@ app.disable('x-powered-by');
 app.set('trust proxy', 'loopback, uniquelocal');
 
 app.get('/mcp/health', async (_req, res) => {
-  let runner: { ok: boolean; error?: string };
-  try {
-    const r = await fetch(`${env.runnerUrl}/health`, { signal: AbortSignal.timeout(3000) });
-    runner = r.ok ? { ok: true } : { ok: false, error: `HTTP ${r.status}` };
-  } catch (err) {
-    runner = { ok: false, error: err instanceof Error ? err.message : String(err) };
-  }
+  const runner = await fetch(`${env.runnerUrl}/health`, { signal: AbortSignal.timeout(3000) })
+    .then(async (r) => {
+      if (!r.ok) {
+        await r.body?.cancel();
+        return { ok: false, sandboxOk: false };
+      }
+      const body = await r.json();
+      return { ok: true, sandboxOk: body?.sandbox?.ok === true };
+    })
+    .catch(() => ({ ok: false, sandboxOk: false }));
   const report = healthReport('mcp', {
-    runner,
-    redis: await redis.ping().then(
-      () => ({ ok: true }),
-      (err: Error) => ({ ok: false, error: err.message }),
-    ),
+    runner: { ok: runner.ok },
+    redis: await redis.ping().then(() => ({ ok: true }), () => ({ ok: false })),
   });
-  res.status(report.status === 'ok' ? 200 : 503).json(report);
+  res.status(report.status === 'ok' ? 200 : 503).json({ ...report, sandbox: { ok: runner.sandboxOk } });
 });
 
 // Authorization server OAuth 2.1 (SPEC §8.2): /authorize, /token, /register, /revoke e metadados .well-known.
