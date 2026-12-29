@@ -13,7 +13,7 @@ export function UsageFacts({ tokens, usage, installations = {} }: { tokens: Toke
   const facts: { label: string; value: string; hint: ReactNode; danger?: boolean }[] = [
     { label: 'Com erro', value: formatPercent(rate), hint: plural(totals.errors, 'chamada', 'chamadas'), danger: rate > 0.05 },
     usage
-      ? { label: 'Metade responde em até', value: formatDuration(usage.totals.p50Ms), hint: `95% em até ${formatDuration(usage.totals.p95Ms)}` }
+      ? { label: 'Metade em até', value: formatDuration(usage.totals.p50Ms), hint: `95% em até ${formatDuration(usage.totals.p95Ms)}` }
       : { label: 'Tempo médio', value: formatDuration(totals.avgMs), hint: 'por chamada' },
     { label: 'Tokens por chamada', value: formatNumber(totals.avgTotal), hint: `${formatNumber(totals.avgIn)} entrada, ${formatNumber(totals.avgOut)} saída` },
     { label: 'Saída por execução', value: formatNumber(execution.avgOut), hint: `95% até ${formatNumber(execution.p95Out)} tokens` },
