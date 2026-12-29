@@ -30,7 +30,8 @@ function npmCli() {
 }
 const npm = (args, cwd, label) => run(process.execPath, [npmCli(), ...args], cwd, label);
 
-const normalized = (text) => text.replace(/\r\n/g, '\n');
+// O Prisma grava a cópia do schema reformatada (espaços e ordem de alguns campos de relação mudam): compara o conjunto de linhas.
+const normalized = (text) => text.split(/\r?\n/).map((l) => l.trim().replace(/\s+/g, ' ')).filter(Boolean).sort().join('\n');
 const committedSchema = () => normalized(run('git', ['show', `${PREVIOUS_COMMIT}:${SCHEMA}`], repo, 'schema do commit anterior'));
 
 // Um cache só vale se foi construído deste commit e se o cliente Prisma gerado nele é o do schema deste commit:
