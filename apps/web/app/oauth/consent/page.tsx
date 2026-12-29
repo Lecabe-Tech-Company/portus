@@ -69,9 +69,9 @@ function CurrentConsent() {
 export default function ConsentPage() {
   return (
     // `clip` em vez de `hidden`: o desenho do fundo passa da borda e não pode virar área de rolagem.
-    <div className="watermark flex min-h-dvh flex-col items-center overflow-clip! px-4 py-6">
+    <div className="watermark flex min-h-dvh flex-col items-center overflow-clip! px-4 py-6 [@media(max-height:760px)]:py-4">
       <Logo href={null} />
-      <main className="grid w-full max-w-[960px] flex-1 items-center py-6">
+      <main className="grid w-full max-w-[960px] flex-1 items-center py-6 [@media(max-height:760px)]:py-3">
         <div className="min-w-0">
           <Suspense fallback={<ConsentSkeleton />}><CurrentConsent /></Suspense>
         </div>

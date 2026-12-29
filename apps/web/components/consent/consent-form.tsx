@@ -42,7 +42,7 @@ export function ConsentForm({ request, error, sending, onDecide }: {
   }
 
   return (
-    <div className="mt-6">
+    <div className="mt-6 [@media(max-height:760px)]:mt-4">
       <ConnectorChoice items={request.installations} mode={mode} onModeChange={setMode} scope={picked} onScopeChange={setPicked} />
 
       <div className="mt-4 grid items-start gap-x-8 border-b border-[var(--border)] sm:mt-6 sm:grid-cols-2 [&>div]:py-4">

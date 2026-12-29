@@ -20,7 +20,7 @@ const WIRE = {
   denied: { icon: X, line: 'bg-[linear-gradient(90deg,var(--danger)_0_24%,transparent_24%_76%,var(--danger)_76%)]', knot: 'border-2 border-[var(--danger)] bg-[var(--background)] text-[var(--danger)]' },
 };
 
-const SIDE = 'flex min-h-36 min-w-0 flex-col justify-between gap-3 rounded-3xl p-3 sm:min-h-[160px] sm:p-6';
+const SIDE = 'flex min-h-36 min-w-0 flex-col justify-between gap-3 rounded-3xl p-3 sm:min-h-[160px] sm:p-6 [@media(max-height:760px)]:sm:min-h-0 [@media(max-height:760px)]:sm:px-6 [@media(max-height:760px)]:sm:py-4';
 const NAME = 'display line-clamp-2 text-[18px] leading-6 [overflow-wrap:anywhere] sm:text-[28px] sm:leading-8';
 const ADDRESS = 'block text-[12px] leading-4 [overflow-wrap:anywhere] sm:text-[13px] sm:leading-5';
 const MARK = 'grid size-12 shrink-0 place-items-center rounded-2xl sm:size-12';
