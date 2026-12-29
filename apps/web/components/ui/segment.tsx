@@ -24,8 +24,8 @@ export function Segment<T extends string>({ label, options, value, onChange, dis
       {options.map((option) => (
         <button key={option.value} type="button" aria-pressed={option.value === value} disabled={disabled} onClick={() => onChange(option.value)}
           className="h-6 min-h-0! shrink-0 whitespace-nowrap rounded-md px-2 text-[13px] text-[var(--muted)] hover:text-[var(--title)] focus-visible:-outline-offset-2 disabled:opacity-50 aria-pressed:bg-[var(--selected)] aria-pressed:font-[475] aria-pressed:text-[var(--on-selected)] max-lg:h-8 max-lg:px-3">
-          {option.label}
-          {option.count !== undefined && <span className="tabular ml-1.5 text-[12px] opacity-80">{option.count}</span>}
+          {option.label}{' '}
+          {option.count !== undefined && <span className="tabular ml-1 text-[12px] opacity-80">{option.count}</span>}
         </button>
       ))}
     </div>

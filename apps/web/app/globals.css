@@ -339,8 +339,8 @@ h1, h2, .display { font-stretch: var(--wdth-display); font-weight: var(--wght-di
 .rich-text a { color: var(--accent-strong); text-decoration: underline; }
 .rich-text strong, .rich-text b { font-weight: 600; }
 
-/* Toasts adaptados ao tema */
-.Toastify__toast {
+/* Avisos no tema. A folha da biblioteca carrega depois desta, por isso o seletor é mais específico. */
+.Toastify .Toastify__toast {
   background: var(--surface);
   border: 1px solid var(--border);
   border-radius: var(--radius-card);
@@ -441,7 +441,7 @@ h1, h2, .display { font-stretch: var(--wdth-display); font-weight: var(--wght-di
 }
 
 /* Marca d'água da página: as formas do símbolo da Lecabe (barra, base e círculo), em cor sólida. */
-.watermark { position: relative; isolation: isolate; overflow: hidden; }
+.watermark { position: relative; isolation: isolate; overflow: clip; }
 .watermark::before {
   content: '';
   position: absolute;
