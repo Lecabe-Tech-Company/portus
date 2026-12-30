@@ -50,7 +50,7 @@ export function DeleteAccount() {
   }
 
   return (
-    <Setting title="Excluir conta" description="Apaga tudo na hora: conectores, conexões, chamadas e segredos. O registro de auditoria da company (quem mudou o quê) é mantido, sem o seu nome. Não dá para desfazer."
+    <Setting title="Excluir conta" description="Apaga na hora seus conectores, conexões, chamadas e segredos. O registro de auditoria da company (quem mudou o quê) é mantido, sem o seu nome. Não dá para desfazer."
       action={<Button variant={open ? 'outline' : 'destructive-outline'} aria-expanded={open} onClick={toggle} className="pointer-coarse:h-10">{open ? 'Cancelar' : 'Excluir conta'}</Button>}>
       {open && (
         <form onSubmit={remove} noValidate className="rounded-[var(--radius-tile)] bg-[var(--tile)] p-4 motion-safe:animate-[fade-in_160ms_ease-out] sm:p-6">
