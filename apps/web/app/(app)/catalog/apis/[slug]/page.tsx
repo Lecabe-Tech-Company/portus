@@ -1,73 +1,95 @@
 'use client';
 
 import Link from 'next/link';
-import { use } from 'react';
-import { ArrowUpRight, Download, Layers } from 'lucide-react';
-import { ErrorState } from '@/components/empty-state';
+import { use, useState } from 'react';
+import { ArrowUpRight, Download, Layers, SearchX } from 'lucide-react';
+import { MotionConfig } from 'motion/react';
+import { EmptyState, ErrorState } from '@/components/empty-state';
 import { PageHeader } from '@/components/page-header';
-import { Panel, PanelHead } from '@/components/panel';
-import { HttpMethodBadge } from '@/components/status';
-import { Badge } from '@/components/ui/badge';
+import { ApiMark, Awning, awningColor } from '@/components/rest-apis/awning';
+import { fold, plural, shortUrl } from '@/components/rest-apis/model';
+import styles from '@/components/rest-apis/street.module.css';
 import { Button } from '@/components/ui/button';
-import { SkeletonRows } from '@/components/ui/skeleton';
+import { SearchField } from '@/components/ui/search-field';
+import { Skeleton } from '@/components/ui/skeleton';
 import { useApi } from '@/lib/hooks';
 import { officialApiAuthLabels, type OfficialRestApi, type RestApiDefinitionSummary } from '@/lib/types';
 
+const BACK = { label: 'Modelos prontos', href: '/catalog/apis' };
+
+/** O que a pessoa precisa ter em mãos, no lugar onde depois ficará a fachada da instância. */
+function Requirements({ model }: { model: OfficialRestApi }) {
+  return (
+    <section aria-label="O que você precisa" className="flex min-w-0 flex-col">
+      <Awning color={awningColor(0)} />
+      <div className={`${styles.door} gap-4`}>
+        <h3 className="display text-[20px] leading-7 text-[var(--title)]">O que você precisa</h3>
+        <p className="text-[14px] leading-5 text-[var(--text)] [overflow-wrap:anywhere]">{model.setup}</p>
+        <dl className="grid w-full gap-3 text-[13px] leading-5">
+          <div><dt className="text-[var(--muted)]">Autenticação</dt><dd className="font-[475]">{officialApiAuthLabels[model.authentication]}</dd></div>
+          {model.baseUrl && <div><dt className="text-[var(--muted)]">Endereço</dt><dd className="font-mono text-[12px] [overflow-wrap:anywhere]">{shortUrl(model.baseUrl)}</dd></div>}
+        </dl>
+        <a href={model.docsUrl} target="_blank" rel="noreferrer" className="mt-auto inline-flex min-h-8 items-center gap-1 text-[13px] font-[475] text-[var(--accent-strong)] underline-offset-4 hover:underline max-lg:min-h-10">
+          Documentação oficial <ArrowUpRight className="size-4" aria-hidden="true" />
+        </a>
+      </div>
+    </section>
+  );
+}
+
+function CatalogSkeleton() {
+  return (
+    <div role="status" aria-label="Carregando" className="grid gap-8 lg:grid-cols-[minmax(0,1fr)_minmax(320px,440px)]">
+      <div className="grid gap-4"><Skeleton className="size-10" /><Skeleton className="h-10 w-56" />{Array.from({ length: 5 }, (_, index) => <Skeleton key={index} className="h-10" />)}</div>
+      <Skeleton className="h-80 rounded-[var(--radius-tile)]" />
+    </div>
+  );
+}
+
+/** Modelo pronto do Plugway antes de importar: o que ele traz e o que pede. */
 export default function RestApiCatalogDetail({ params }: { params: Promise<{ slug: string }> }) {
   const { slug } = use(params);
   const catalog = useApi<OfficialRestApi[]>('/rest-endpoints/import/official');
   const definitions = useApi<RestApiDefinitionSummary[]>('/rest-api-definitions');
-  const api = catalog.data?.find((item) => item.slug === slug);
-  const saved = api && definitions.data?.find(item =>
-    item.slug === api.slug && item.sourceFormat === 'official-rest' && item.docsUrl === api.docsUrl);
+  const [query, setQuery] = useState('');
+  const model = catalog.data?.find((item) => item.slug === slug);
+  const saved = model && definitions.data?.find((item) => item.slug === model.slug && item.sourceFormat === 'official-rest' && item.docsUrl === model.docsUrl);
+  const term = fold(query);
+  const operations = model?.operations.filter(({ name, path }) => fold(`${name} ${path}`).includes(term)) ?? [];
 
   return (
-    <div className="min-w-0">
-      <PageHeader title={api?.name ?? 'API oficial'} description={api?.summary}
-        breadcrumbs={[{ label: 'Marketplace', href: '/catalog?tipo=rest' }, { label: api?.name ?? 'API oficial' }]}>
-        {saved ? (
-          <Button asChild><Link href={`/endpoints/definitions/${saved.id}`}><Layers /> Abrir configuração</Link></Button>
-        ) : api && (
-          <Button asChild><Link href={`/endpoints/import?preset=${encodeURIComponent(api.slug)}`}><Download /> Importar API</Link></Button>
-        )}
+    <MotionConfig reducedMotion="user">
+      <PageHeader title={model?.name ?? 'Modelo de API'} description={model?.summary} back={BACK}
+        search={model && <SearchField label={`Buscar endpoint em ${model.name}`} value={query} onChange={setQuery} shortcut />}>
+        {saved
+          ? <Button asChild><Link href={`/endpoints/definitions/${saved.id}`}><Layers aria-hidden="true" /> Abrir API</Link></Button>
+          : model && <Button asChild><Link href={`/endpoints/import?preset=${encodeURIComponent(model.slug)}`}><Download aria-hidden="true" /> Importar API</Link></Button>}
       </PageHeader>
-      {catalog.loading && <SkeletonRows count={4} rowHeight={50} />}
+      {catalog.loading && <CatalogSkeleton />}
       {catalog.error && <ErrorState message={catalog.error} onRetry={catalog.reload} />}
-      {!catalog.loading && !catalog.error && !api && <ErrorState message="Esta API não foi encontrada no catálogo." />}
-      {api && (
-        <div className="grid min-w-0 gap-4 lg:grid-cols-[minmax(0,2fr)_minmax(250px,1fr)] lg:items-start">
-          <Panel className="min-w-0">
-            <PanelHead title={`Endpoints (${api.operations.length})`} />
-            <ul className="divide-y divide-[var(--border)] border-t border-[var(--border)]">
-              {api.operations.map((operation) => (
-                <li key={operation.id} className="flex min-w-0 items-start gap-3 px-4 py-3">
-                  <HttpMethodBadge method={operation.method} />
+      {catalog.data && !model && <EmptyState icon={SearchX} title="Este modelo não está no catálogo" description="Ele pode ter mudado de nome." action={<Button variant="outline" asChild><Link href={BACK.href}>Ver modelos</Link></Button>} />}
+      {model && (
+        <div className="-mx-2 grid min-h-0 flex-1 content-start gap-x-12 gap-y-8 overflow-y-auto px-2 pb-2 pt-2 [scrollbar-width:thin] max-lg:flex-none max-lg:overflow-visible lg:grid-cols-[minmax(0,1040px)_minmax(320px,440px)]">
+          <div className="min-w-0">
+            <ApiMark name={model.name} />
+            <h2 className="mt-4 text-[40px] leading-12 text-[var(--title)] [overflow-wrap:anywhere] max-sm:text-[32px] max-sm:leading-10">{model.name}</h2>
+            <p className="mt-1 text-[14px] leading-5">{model.summary} {plural(model.operations.length, 'endpoint', 'endpoints')} em {model.category}. Oficial do Plugway.</p>
+            <ul className="mt-6" aria-label="Endpoints">
+              {operations.map((operation) => (
+                <li key={operation.id} className="flex min-h-14 items-center gap-3 border-t border-[var(--border)] py-2">
+                  <span className="w-14 shrink-0 font-mono text-[12px] text-[var(--muted)]">{operation.method}</span>
                   <div className="min-w-0">
-                    <p className="text-sm font-medium text-[var(--title)]">{operation.name}</p>
-                    <code className="mt-0.5 block break-all text-xs text-[var(--muted)]">{operation.path}</code>
+                    <p className="text-[14px] font-[475] leading-5 text-[var(--title)] [overflow-wrap:anywhere]">{operation.name}</p>
+                    <code className="block font-mono text-[11px] leading-4 text-[var(--muted)] [overflow-wrap:anywhere]">{operation.path}</code>
                   </div>
                 </li>
               ))}
             </ul>
-          </Panel>
-          <Panel className="min-w-0">
-            <PanelHead title="Configuração" />
-            <div className="grid min-w-0 gap-3 px-4 pb-4 text-sm">
-              <div className="flex flex-wrap gap-1.5">
-                <Badge variant="secondary">API REST</Badge>
-                <Badge variant="highlight">Oficial do Plugway</Badge>
-                <Badge variant="outline">{api.category}</Badge>
-                <Badge variant="outline">{officialApiAuthLabels[api.authentication]}</Badge>
-              </div>
-              <p className="leading-relaxed text-[var(--muted)]">{api.setup}</p>
-              {api.baseUrl && <div className="grid gap-1 text-xs"><span className="font-medium text-[var(--title)]">URL base</span><code className="break-all text-[var(--muted)]">{api.baseUrl}</code></div>}
-              <a href={api.docsUrl} target="_blank" rel="noreferrer" className="inline-flex w-fit items-center gap-1.5 font-medium text-[var(--accent-strong)] underline underline-offset-4">
-                Documentação oficial <ArrowUpRight className="size-3.5" aria-hidden />
-              </a>
-            </div>
-          </Panel>
+            {!operations.length && <p className="border-t border-[var(--border)] py-4 text-[13px] text-[var(--muted)]">Nada encontrado para “{query.trim()}”.</p>}
+          </div>
+          <Requirements model={model} />
         </div>
       )}
-    </div>
+    </MotionConfig>
   );
 }

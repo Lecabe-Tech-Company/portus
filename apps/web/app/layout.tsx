@@ -12,7 +12,7 @@ const geistMono = Geist_Mono({ subsets: ['latin'], variable: '--font-geist-mono'
 export const metadata: Metadata = {
   title: { default: 'Plugway · Ferramentas e skills para seus agentes', template: '%s · Plugway' },
   description:
-    'Centralize conectores MCP, APIs REST e skills, controle permissões por credencial e conecte qualquer agente em um único endpoint.',
+    'Centralize conectores MCP, APIs REST e skills, controle permissões por conexão e conecte qualquer agente em um único endpoint.',
   icons: { icon: '/icon.svg', apple: '/apple-touch-icon.png' },
   appleWebApp: { capable: true, title: 'Plugway', statusBarStyle: 'default' },
 };

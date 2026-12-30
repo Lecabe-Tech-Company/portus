@@ -2,8 +2,8 @@
 
 import { Suspense, useState } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
-import { AuthLayout } from '@/components/auth/auth-layout';
-import { AuthField, FormAlert, SubmitButton } from '@/components/auth/auth-field';
+import { AuthField, FormAlert, SubmitButton, linkButton } from '@/components/auth/auth-field';
+import { AuthLayout, AuthLink } from '@/components/auth/auth-layout';
 import { Checkbox } from '@/components/ui/checkbox';
 import { api, errorMessage } from '@/lib/api';
 import { safeNext } from '@/lib/auth';
@@ -13,7 +13,7 @@ function MfaForm() {
   const next = safeNext(useSearchParams().get('next'));
   const [code, setCode] = useState('');
   const [recovery, setRecovery] = useState(false);
-  const [remember, setRemember] = useState(true);
+  const [remember, setRemember] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
 
@@ -31,40 +31,39 @@ function MfaForm() {
   }
 
   return (
-    <form onSubmit={submit} className="grid gap-5" noValidate>
+    <form onSubmit={submit} className="grid gap-4" noValidate>
       {error && <FormAlert>{error}</FormAlert>}
       <AuthField
         key={recovery ? 'recovery' : 'totp'}
         id="code"
-        label={recovery ? 'Código de recuperação' : 'Código de 6 dígitos do app'}
+        label={recovery ? 'Código de recuperação' : 'Código de 6 números'}
+        hint={recovery ? 'Cada código de recuperação vale uma vez.' : 'Copie do seu aplicativo de autenticação.'}
         inputMode={recovery ? 'text' : 'numeric'}
         autoComplete="one-time-code"
-        autoFocus
+        focusFirst
         required
         value={code}
         onChange={(e) => setCode(e.target.value)}
-        className="code-block tracking-[0.2em]"
-        aside={
-          <button type="button" onClick={() => { setRecovery((v) => !v); setCode(''); setError(null); }} className="cursor-pointer text-[12.5px] font-medium text-[var(--accent-strong)] hover:underline">
-            {recovery ? 'Usar o app autenticador' : 'Usar código de recuperação'}
-          </button>
-        }
+        className="code-block h-14 tracking-[0.2em] sm:text-[20px]"
       />
-      <label className="flex cursor-pointer items-start gap-2.5 text-[13px] text-[var(--text)]">
-        <Checkbox checked={remember} onCheckedChange={(v) => setRemember(v === true)} className="mt-0.5" />
+      <label className="flex min-h-10 items-start gap-3 text-[14px]">
+        <Checkbox checked={remember} onCheckedChange={(v) => setRemember(v === true)} className="mt-px" />
         <span>
           Lembrar este computador por 30 dias
-          <span className="block text-[12px] text-[var(--muted)]">Não marque em computador compartilhado.</span>
+          <span className="block text-[13px] text-[var(--muted)]">Não marque em computador compartilhado.</span>
         </span>
       </label>
-      <SubmitButton loading={loading}>Verificar</SubmitButton>
+      <SubmitButton loading={loading}>Confirmar</SubmitButton>
+      <button type="button" onClick={() => { setRecovery((v) => !v); setCode(''); setError(null); }} className={`${linkButton} min-h-10 justify-self-start text-[14px]`}>
+        {recovery ? 'Usar o aplicativo de autenticação' : 'Usar código de recuperação'}
+      </button>
     </form>
   );
 }
 
 export default function MfaPage() {
   return (
-    <AuthLayout title="Verificação em duas etapas">
+    <AuthLayout title="Digite o código" footer={<>Não é você? <AuthLink href="/login">Voltar para a entrada</AuthLink></>}>
       <Suspense>
         <MfaForm />
       </Suspense>

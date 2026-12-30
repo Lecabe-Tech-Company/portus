@@ -1,0 +1,77 @@
+/*
+ * A rua: cada instância de uma API é uma fachada com toldo e os endpoints são as linhas que cruzam a rua.
+ * As colunas vêm de --columns, igual em todas as linhas, para barras e fachadas ficarem alinhadas.
+ */
+
+/* Toldo ondulado. `--awning` é a cor da instância; a faixa clara mistura com o fundo claro nos dois temas. */
+.awning {
+  --stripe: 24px;
+  position: relative;
+  z-index: 1;
+  display: block;
+  height: 32px;
+  margin: 0 -8px -12px;
+  border-radius: 8px 8px 0 0;
+  background: repeating-linear-gradient(90deg, var(--awning) 0 var(--stripe), color-mix(in srgb, var(--awning) 32%, #F6F3EE) var(--stripe) calc(2 * var(--stripe)));
+  mask:
+    radial-gradient(circle at calc(var(--stripe) / 2) 20px, #000 calc(var(--stripe) / 2), #0000 calc(var(--stripe) / 2 + .5px)) 0 0 / var(--stripe) 100% repeat-x,
+    linear-gradient(#000 0 0) 0 0 / 100% 20px no-repeat;
+}
+.awningSmall {
+  --stripe: 16px;
+  height: 20px;
+  margin: 0 -4px -8px;
+  border-radius: 6px 6px 0 0;
+  mask:
+    radial-gradient(circle at 8px 12px, #000 8px, #0000 8.5px) 0 0 / 16px 100% repeat-x,
+    linear-gradient(#000 0 0) 0 0 / 100% 12px no-repeat;
+}
+
+.street {
+  --gap: 24px;
+  --name: 264px;
+  --shop: 176px;
+  --edge: 8px;
+  --columns: var(--name) repeat(var(--shops), minmax(var(--shop), 640px));
+  padding: 0 var(--edge);
+}
+.street[data-lot='true'] { --columns: var(--name) repeat(var(--shops), minmax(var(--shop), 640px)) 128px; }
+.street[data-crowded='true'] {
+  --gap: 8px;
+  --name: 168px;
+  --shop: 112px;
+  --columns: var(--name) repeat(var(--shops), minmax(var(--shop), 1fr));
+  min-width: calc(var(--name) + var(--shops) * (var(--shop) + var(--gap)) + 2 * var(--edge));
+}
+
+.row { display: grid; grid-template-columns: var(--columns); column-gap: var(--gap); align-items: center; min-height: 48px; border-top: 1px solid var(--border); }
+.top { align-items: stretch; min-height: 0; margin-bottom: 8px; border-top: 0; }
+.band { margin: 0 calc(-1 * var(--edge)); padding: 0 var(--edge); background: var(--surface-muted); }
+
+.facade { position: relative; display: flex; min-width: 0; flex-direction: column; }
+.door { display: flex; min-width: 0; flex: 1; flex-direction: column; align-items: flex-start; border-radius: 0 0 16px 16px; background: var(--tile); padding: 32px 24px 16px; text-align: left; color: var(--title); }
+button.door:hover, a.door:hover { background: var(--surface-hover); }
+.lot { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8px; margin-top: 8px; border: 2px dashed var(--border-field); border-radius: 16px; padding: 16px 8px; text-align: center; font-size: 13px; font-weight: var(--wght-label); color: var(--accent-strong); }
+.lot:hover { background: var(--surface-muted); }
+
+.bar { display: block; height: 24px; min-width: 2px; border-radius: 2px 8px 8px 2px; background: var(--awning); }
+
+/* Muitas instâncias: fachadas estreitas e o nome do endpoint preso à esquerda quando a rua rola de lado. */
+.street[data-crowded='true'] .row > :first-child { position: sticky; left: 0; z-index: 2; align-self: stretch; background: var(--background); }
+.street[data-crowded='true'] .band > :first-child { background: var(--surface-muted); }
+.street[data-crowded='true'] .door { padding: 24px 8px 12px; }
+.street[data-crowded='true'] .awning { margin-inline: -2px; }
+
+@media (max-width: 1023px) {
+  .street, .street[data-lot='true'] { --gap: 16px; --columns: repeat(var(--shops), minmax(0, 1fr)); }
+  .row { row-gap: 4px; padding-block: 8px; }
+  .row > :first-child, .lot { grid-column: 1 / -1; }
+  .top { row-gap: 16px; padding-block: 0; }
+  /* Uma instância por vez: nome e casa cabem lado a lado. */
+  .street[data-solo='true'] { --columns: repeat(2, minmax(0, 1fr)); }
+  .street[data-solo='true'][data-mode='state'] { --columns: minmax(0, 1fr) 144px; }
+  .street[data-solo='true'] .row:not(.top) > :first-child { grid-column: auto; }
+  .street[data-solo='true'] .top > * { grid-column: 1 / -1; }
+  .door { padding: 32px 12px 12px; }
+  .lot { min-height: 56px; margin-top: 0; flex-direction: row; }
+}

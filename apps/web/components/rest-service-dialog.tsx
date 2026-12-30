@@ -24,6 +24,9 @@ export function RestServiceDialog({
   onSaved: (svc: RestServiceSummary) => void;
 }) {
   const editing = Boolean(initial);
+  // Instância de um modelo: o servidor não aceita trocar o endereço, porque os endpoints já nasceram com ele.
+  const fixedUrl = Boolean(initial?.definitionId);
+  const noun = fixedUrl ? 'instância' : 'API';
   const [name, setName] = useState('');
   const [slug, setSlug] = useState('');
   const [slugTouched, setSlugTouched] = useState(false);
@@ -64,7 +67,7 @@ export function RestServiceDialog({
       const saved = editing
         ? await api.patch<RestServiceSummary>(`/rest-services/${initial!.id}`, payload)
         : await api.post<RestServiceSummary>('/rest-services', payload);
-      toast.success(editing ? 'Serviço atualizado.' : 'Serviço criado.');
+      toast.success(editing ? 'Dados salvos.' : 'API criada.');
       onSaved(saved);
       onOpenChange(false);
     } catch (err) {
@@ -78,17 +81,17 @@ export function RestServiceDialog({
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent size="sm">
         <DialogHeader>
-          <DialogTitle>{editing ? 'Editar serviço (App)' : 'Novo serviço (App)'}</DialogTitle>
+          <DialogTitle>{editing ? `Editar ${noun}` : 'Criar API sem importar'}</DialogTitle>
           <DialogDescription>
-            Agrupe os endpoints REST de um mesmo sistema ou API para organizar sua lista e liberar permissões por app nas credenciais.
+            {editing ? 'O nome e a descrição ajudam a reconhecer na lista e nas permissões.' : 'Use quando não há documentação para ler. Depois você cria os endpoints um a um.'}
           </DialogDescription>
         </DialogHeader>
         <form onSubmit={submit} className="flex min-h-0 flex-1 flex-col" noValidate>
           <DialogBody className="grid gap-4">
-            <FormField id="svc-name" label="Nome do serviço" required error={errors.name}>
+            <FormField id="svc-name" label="Nome" required error={errors.name}>
               <Input placeholder="Ex.: CRM, ERP Financeiro, Loja" value={name} onChange={(e) => onNameChange(e.target.value)} />
             </FormField>
-            <FormField id="svc-slug" label="Slug" required hint="2–40 letras minúsculas, números ou hífen." error={errors.slug}>
+            <FormField id="svc-slug" label="Identificador" required hint="De 2 a 40 letras minúsculas, números ou hífen." error={errors.slug}>
               <Input
                 className="code-block"
                 placeholder="erp-financeiro"
@@ -101,14 +104,15 @@ export function RestServiceDialog({
             </FormField>
             <FormField
               id="svc-base-url"
-              label="URL base da API"
-              optional
-              hint="Referência do host/prefixo do serviço (ex.: https://api.empresa.com/v1)."
+              label="Endereço da API"
+              optional={!fixedUrl}
+              hint={fixedUrl ? 'Fixo nesta instância. Para usar outro endereço, crie uma nova instância.' : 'O começo comum dos endpoints.'}
               error={errors.baseUrl}
             >
               <Input
                 className="code-block"
                 placeholder="https://api.empresa.com/v1"
+                disabled={fixedUrl}
                 value={baseUrl}
                 onChange={(e) => setBaseUrl(e.target.value)}
               />
@@ -116,7 +120,7 @@ export function RestServiceDialog({
             <FormField id="svc-desc" label="Descrição" optional error={errors.description}>
               <Textarea
                 rows={2}
-                placeholder="Endpoints de pedidos, clientes e faturamento do ERP."
+                placeholder="Pedidos, clientes e faturamento"
                 value={description}
                 onChange={(e) => setDescription(e.target.value)}
               />
@@ -127,8 +131,8 @@ export function RestServiceDialog({
             <Button type="button" variant="outline" onClick={() => onOpenChange(false)}>
               Cancelar
             </Button>
-            <Button type="submit" disabled={saving || !name.trim() || !slug.trim()}>
-              {saving ? 'Salvando…' : editing ? 'Salvar alterações' : 'Criar serviço'}
+            <Button type="submit" loading={saving} disabled={!name.trim() || !slug.trim()}>
+              {editing ? 'Salvar' : 'Criar API'}
             </Button>
           </DialogFooter>
         </form>
