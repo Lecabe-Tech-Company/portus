@@ -35,7 +35,7 @@ export function ConnectorAccessList({ items, scope, onToggle, onOpen, activeId, 
   const shown = term ? ordered.filter((i) => `${i.name} ${i.slug}`.toLowerCase().includes(term)) : ordered;
 
   if (!ordered.length) {
-    return <p className="border-t border-[var(--selected)] py-4 text-[13px] text-[var(--muted)]">Nenhum conector ainda. <Link href="/catalog" className="font-[475] text-[var(--accent-strong)] underline underline-offset-4">Adicionar no Marketplace</Link></p>;
+    return <p className="border-t border-[var(--selected)] py-4 text-[13px] text-[var(--muted)]">Nenhum conector ainda. <Link href="/installations?tab=all" className="font-[475] text-[var(--accent-strong)] underline underline-offset-4">Adicionar no Marketplace</Link></p>;
   }
   return (
     <>

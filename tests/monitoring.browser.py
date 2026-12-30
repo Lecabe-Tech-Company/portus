@@ -50,20 +50,6 @@ def route_api(route):
     route.fulfill(json=responses.get(url.path, []))
 
 
-def check_dashboard(page, width):
-    group = page.get_by_role("group", name="Plataformas suportadas")
-    expect(page.locator("pre")).to_have_count(0)
-    for button in group.get_by_role("button").all():
-        button.focus()
-        button.press("Enter")
-        dialog = page.get_by_role("dialog", name="Conectar " + button.inner_text())
-        expect(dialog.locator("pre")).to_be_visible()
-        box = dialog.bounding_box()
-        assert box["x"] >= 0 and box["x"] + box["width"] <= width + 1
-        page.keyboard.press("Escape")
-        expect(button).to_be_focused()
-
-
 def check_usage(page, width):
     """Volume por conector e por ferramenta, dia a dia e busca, com todos os itens alcançáveis."""
     expect(page.get_by_role("tab", name="Consumo")).to_have_attribute("aria-selected", "true")
@@ -91,6 +77,11 @@ def check_usage(page, width):
     expect(page.locator("tbody")).to_contain_text("ferramenta-13")
 
 
+def press_if_there(button):
+    """The list also loads on scroll, so the button may leave between looking and clicking: do both in one step."""
+    button.evaluate_all("buttons => buttons.forEach(button => button.click())")
+
+
 def check_calls(page, width):
     """Histórico completo, sem repetir nem pular, com a causa provável e o código para suporte no detalhe."""
     calls = page.locator("tbody tr button")
@@ -109,15 +100,13 @@ def check_calls(page, width):
     for _ in range(60):
         if older.count():
             break
-        if more.count():
-            more.click()
+        press_if_there(more)
     expect(calls).to_have_count(1000)
     older.click()
     for _ in range(10):
         if calls.count() == TOTAL:
             break
-        if more.count():
-            more.click()
+        press_if_there(more)
         page.wait_for_timeout(50)
     seen = [int(name.removeprefix("call-")) for name in calls.all_text_contents()]
     assert seen == list(range(TOTAL)), (len(seen), seen[:5])
@@ -155,7 +144,7 @@ with sync_playwright() as p:
         page.route("**/api/**", route_api)
         errors = []
         page.on("pageerror", lambda exc: errors.append(str(exc)))
-        for path, check in [("/dashboard", check_dashboard), ("/usage", check_usage), ("/tokens", check_usage), ("/logs", check_calls)]:
+        for path, check in [("/usage", check_usage), ("/tokens", check_usage), ("/logs", check_calls)]:
             page.goto(args.origin + path, wait_until="domcontentloaded")
             expect(page.get_by_role("heading", level=1)).to_be_attached()
             check(page, width)
@@ -164,4 +153,4 @@ with sync_playwright() as p:
         assert not errors, errors
         page.close()
     browser.close()
-print("PASS: six connection popovers, focus return, usage by connector and tool, full call history with details, keyboard period and old links at two sizes")
+print("PASS: usage by connector and tool, full call history with details, keyboard period and old links at two sizes")

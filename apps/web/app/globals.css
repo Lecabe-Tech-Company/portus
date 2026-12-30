@@ -395,7 +395,8 @@ h1, h2, .display { font-stretch: var(--wdth-display); font-weight: var(--wght-di
 @keyframes sheet-right { from { transform: translateX(100%); } to { transform: translateX(0); } }
 
 @media (prefers-reduced-motion: reduce) {
-  *, *::before, *::after {
+  /* A barra de tempo dos avisos fica de fora: é o fim da animação dela que fecha o aviso. */
+  *:not(.Toastify__progress-bar), *::before, *::after {
     animation-duration: 0.01ms !important;
     animation-iteration-count: 1 !important;
     transition-duration: 0.01ms !important;

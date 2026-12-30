@@ -17,7 +17,7 @@ export function TokenReveal({ name, token, onCopied, onDone }: { name: string; t
       <p role="status" className="mb-4 mt-1 text-[13px] leading-5">Copie agora e guarde em lugar seguro. Ele não aparece de novo.</p>
       <CopyLine value={token} label="Copiar token" primary={!copied} onCopied={() => { setCopied(true); onCopied(); }} />
       <DetailSection title="Ligar um agente com este token">
-        <PlatformConnect token={token} className="mt-2" />
+        <PlatformConnect token={token} initial="cursor" className="mt-2" />
       </DetailSection>
       <DetailActions><Button type="button" variant="outline" onClick={onDone}>Pronto</Button></DetailActions>
     </>
