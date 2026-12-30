@@ -1,306 +1,112 @@
 'use client';
 
 import { useEffect, useState } from 'react';
-import { Check, ExternalLink, Terminal, X } from 'lucide-react';
-import { CodeBlock } from '@/components/copy-button';
 import * as Popover from '@radix-ui/react-popover';
+import { Check, ExternalLink, Terminal } from 'lucide-react';
+import { CopyLine } from '@/components/copy-line';
+import { CodeBlock } from '@/components/copy-button';
+import { Button } from '@/components/ui/button';
+import { Segment } from '@/components/ui/segment';
+import { PLATFORMS, SCOPES, type Platform, type PlatformId, type Scope } from '@/lib/platforms';
 import { cn } from '@/lib/utils';
 
-export const CLIENTS = ['cursor', 'vscode', 'claude', 'claude-code', 'codex', 'other'] as const;
-export type ClientId = (typeof CLIENTS)[number];
+const PUBLIC_ENDPOINT = 'https://plugway.lecabe.com.br/mcp';
 
-export const SCOPES = ['local', 'user', 'project'] as const;
-export type Scope = (typeof SCOPES)[number];
-
-export function mcpEndpoint() {
-  if (typeof window === 'undefined') return 'https://plugway.lecabe.com.br/mcp';
-  return `${window.location.origin}/mcp`;
+/** O endereço certo depende de onde o Plugway está aberto; antes de montar, vale o público. */
+function useEndpoint() {
+  const [url, setUrl] = useState(PUBLIC_ENDPOINT);
+  useEffect(() => setUrl(`${window.location.origin}/mcp`), []);
+  return url;
 }
 
-function toBase64(input: string) {
-  if (typeof window === 'undefined') return '';
-  try {
-    return window.btoa(unescape(encodeURIComponent(input)));
-  } catch {
-    return '';
-  }
-}
-
-function cursorDeepLink(url: string, token?: string) {
-  const cfg = token ? { url, headers: { Authorization: `Bearer ${token}` } } : { url };
-  return `cursor://anysphere.cursor-deeplink/mcp/install?name=plugway&config=${encodeURIComponent(toBase64(JSON.stringify(cfg)))}`;
-}
-
-function vscodeDeepLink(url: string, token?: string) {
-  const cfg = { name: 'plugway', type: 'http', url, ...(token ? { headers: { Authorization: `Bearer ${token}` } } : {}) };
-  return `vscode:mcp/install?${encodeURIComponent(JSON.stringify(cfg))}`;
-}
-
-interface PlatformMeta {
-  id: ClientId;
-  label: string;
-  subtitle: string;
-  bg: string;
-  fg: string;
-  icon?: string;
-  deepLink?: (url: string, token?: string) => string;
-  deepLinkLabel?: string;
-}
-
-const PLATFORMS: PlatformMeta[] = [
-  {
-    id: 'cursor',
-    label: 'Cursor',
-    subtitle: 'Instalação em 1 clique',
-    bg: '#14120B',
-    fg: '#EDECEC',
-    icon: '/platforms/cursor.svg',
-    deepLink: cursorDeepLink,
-    deepLinkLabel: 'Abrir no Cursor',
-  },
-  {
-    id: 'vscode',
-    label: 'VS Code',
-    subtitle: 'Instalação em 1 clique',
-    bg: '#0065A9',
-    fg: '#FFFFFF',
-    icon: '/platforms/vscode.svg',
-    deepLink: vscodeDeepLink,
-    deepLinkLabel: 'Abrir no VS Code',
-  },
-  {
-    id: 'claude',
-    label: 'Claude',
-    subtitle: 'App / Web via OAuth',
-    bg: '#FAF9F5',
-    fg: '#141413',
-    icon: '/platforms/claude.svg',
-  },
-  {
-    id: 'claude-code',
-    label: 'Claude Code',
-    subtitle: 'CLI via terminal',
-    bg: '#D97757',
-    fg: '#141413',
-    icon: '/platforms/claude-code.png',
-  },
-  {
-    id: 'codex',
-    label: 'Codex',
-    subtitle: 'OpenAI Codex CLI',
-    bg: '#000000',
-    fg: '#FFFFFF',
-    icon: '/platforms/codex.png',
-  },
-  {
-    id: 'other',
-    label: 'Outro cliente',
-    subtitle: 'HTTP / mcp-remote',
-    bg: 'var(--surface-muted)',
-    fg: 'var(--title)',
-  },
-];
-
-function PlatformIcon({ platform }: { platform: PlatformMeta }) {
-  if (!platform.icon) return <Terminal aria-hidden="true" className="size-5 shrink-0" />;
+function PlatformLogo({ logo }: Pick<Platform, 'logo'>) {
+  if (!logo) return <span aria-hidden="true" className="grid size-6 place-items-center rounded-md bg-[var(--surface-muted)]"><Terminal className="size-3.5" /></span>;
   return (
-    <img
-      src={platform.icon}
-      alt=""
-      width={20}
-      height={20}
-      className={cn('size-5 shrink-0 object-contain', platform.id === 'vscode' && 'rounded-sm bg-white p-0.5')}
-    />
+    <span aria-hidden="true" className="grid size-6 shrink-0 place-items-center overflow-hidden rounded-md" style={{ background: logo.background }}>
+      {/* eslint-disable-next-line @next/next/no-img-element */}
+      <img src={logo.src} alt="" style={{ width: logo.size, height: logo.size }} className="object-contain" />
+    </span>
   );
 }
 
-const SCOPE_INFO: Record<Scope, { label: string; hint: string }> = {
-  local: { label: 'Local', hint: 'Padrão. Só você, no projeto atual (~/.claude.json).' },
-  user: { label: 'Usuário', hint: 'Só você, em todos os projetos desta máquina.' },
-  project: {
-    label: 'Projeto',
-    hint: 'Todo o time: grava .mcp.json na raiz do repositório usando ${PLUGWAY_TOKEN}.',
-  },
-};
-
-const FILE_HINT: Partial<Record<ClientId, string>> = {
-  cursor: '~/.cursor/mcp.json',
-  vscode: '.vscode/mcp.json',
-};
-
-function claudeCode(url: string, scope: Scope, token?: string) {
-  const base = `claude mcp add --transport http --scope ${scope} plugway ${url}`;
-  if (!token) return base;
-  return scope === 'project'
-    ? `${base} --header 'Authorization: Bearer \${PLUGWAY_TOKEN}'`
-    : `${base} --header "Authorization: Bearer ${token}"`;
+function PlatformGuide({ platform, token, connected }: { platform: Platform; token?: string; connected?: boolean }) {
+  const [scope, setScope] = useState<Scope>('user');
+  const url = useEndpoint();
+  const { link, manual, code } = platform.guide({ url, token, scope });
+  return (
+    <div className="grid gap-3 text-[13px] leading-5">
+      <div>
+        <h3 className="text-[15px] font-semibold leading-6 text-[var(--title)]">{connected ? `${platform.name} já está conectado` : platform.name === 'Outro' ? 'Outro agente' : `Conectar o ${platform.name}`}</h3>
+        {link && <p className="text-[var(--muted)]">{link.text}</p>}
+      </div>
+      {link && (
+        <Button asChild size="lg">
+          <a href={link.href} {...(link.href.startsWith('https') && { target: '_blank', rel: 'noopener noreferrer' })}>{link.label} <ExternalLink aria-hidden="true" /></a>
+        </Button>
+      )}
+      {platform.id === 'claude-code' && (
+        <div className="grid justify-items-start gap-1">
+          <Segment label="Escopo da instalação" value={scope} onChange={setScope} options={(Object.keys(SCOPES) as Scope[]).map((value) => ({ value, label: SCOPES[value].label }))} />
+          <p className="text-[12px] text-[var(--muted)]">{SCOPES[scope].hint}</p>
+        </div>
+      )}
+      <p className="text-[var(--muted)]">{manual}</p>
+      {code.includes('\n') ? <CodeBlock code={code} /> : <CopyLine value={code} label="Copiar" />}
+      {platform.id === 'claude-code' && scope === 'project' && token && (
+        <>
+          <p className="text-[var(--muted)]">Antes de abrir o Claude Code, defina a variável. No macOS e no Linux:</p>
+          <CopyLine value={`export PLUGWAY_TOKEN=${token}`} label="Copiar para macOS e Linux" />
+          <p className="text-[var(--muted)]">No PowerShell:</p>
+          <CopyLine value={`$env:PLUGWAY_TOKEN = "${token}"`} label="Copiar para PowerShell" />
+        </>
+      )}
+    </div>
+  );
 }
 
-function snippet(client: ClientId, url: string, token: string | undefined, scope: Scope) {
-  const t = token ?? 'plw_SEU_TOKEN';
-  switch (client) {
-    case 'claude-code':
-      return claudeCode(url, scope, token);
-    case 'claude':
-      return `Configurações → Conectores → Adicionar conector personalizado\n\nNome: Plugway\nURL:  ${url}\n\nO Claude abre o Plugway para você escolher quais conectores liberar (OAuth).`;
-    case 'cursor':
-      return JSON.stringify(
-        { mcpServers: { plugway: token ? { url, headers: { Authorization: `Bearer ${t}` } } : { url } } },
-        null,
-        2,
-      );
-    case 'vscode':
-      return JSON.stringify(
-        { servers: { plugway: { type: 'http', url, ...(token ? { headers: { Authorization: `Bearer ${t}` } } : {}) } } },
-        null,
-        2,
-      );
-    case 'codex':
-      return `# ~/.codex/config.toml\n[mcp_servers.plugway]\nurl = "${url}"\nbearer_token_env_var = "PLUGWAY_TOKEN"\n\n# no shell:\nexport PLUGWAY_TOKEN=${t}`;
-    case 'other':
-      return `Transporte: Streamable HTTP\nURL:        ${url}\nHeader:     Authorization: Bearer ${t}\n\nSem suporte a HTTP? Use a ponte stdio:\nnpx -y mcp-remote ${url} --header "Authorization: Bearer ${t}"`;
-  }
-}
+const PILL = 'inline-flex h-8 items-center gap-2 rounded-[var(--radius-control)] border border-[var(--border)] bg-[var(--surface)] pl-1 pr-3 text-[13px] font-[475] text-[var(--title)] hover:bg-[var(--surface-hover)] aria-expanded:border-[var(--title)] aria-pressed:border-[var(--title)] max-lg:h-10 max-lg:pl-2 lg:max-[1400px]:gap-1.5 lg:max-[1400px]:pr-2';
 
 /**
- * Botões oficiais com logo e cor de cada plataforma + deep link direto quando suportado
- * (Cursor, VS Code) e instruções/snippet manual logo abaixo.
+ * Um botão por agente. Com `popover`, as instruções abrem sobre o botão; sem ele, ficam logo abaixo.
+ * `connected` marca quem já usa o Plugway.
  */
-export function PlatformConnect({
-  token,
-  popover = false,
-  initial = 'cursor',
-  className,
-}: {
+export function PlatformConnect({ token, popover = false, initial = 'claude', connected, className }: {
   token?: string;
-  initial?: ClientId;
   popover?: boolean;
+  initial?: PlatformId;
+  connected?: ReadonlySet<PlatformId>;
   className?: string;
 }) {
-  const [selected, setSelected] = useState<ClientId>(initial);
-  const [scope, setScope] = useState<Scope>('local');
-  const [url, setUrl] = useState('https://plugway.lecabe.com.br/mcp');
-
-  useEffect(() => setUrl(mcpEndpoint()), []);
-
-  const current = PLATFORMS.find((p) => p.id === selected) ?? PLATFORMS[0];
-  const deepUrl = current.deepLink ? current.deepLink(url, token) : null;
-
-  const instructions = (
-    <div>
-        <div className="mb-3 flex flex-wrap items-center justify-between gap-3">
-          <div>
-            <p className="text-[13.5px] font-semibold text-[var(--title)]">
-              {current.label} <span className="font-normal text-[var(--muted)]">· {current.subtitle}</span>
-            </p>
-            {FILE_HINT[selected] && (
-              <p className="mt-0.5 text-[12px] text-[var(--muted)]">
-                Configuração manual em <code className="code-block text-[var(--title)]">{FILE_HINT[selected]}</code>
-              </p>
-            )}
-          </div>
-          {deepUrl && (
-            <a
-              href={deepUrl}
-              style={{ backgroundColor: current.bg, color: current.fg }}
-              className="inline-flex min-h-11 items-center gap-2 rounded-[var(--radius-control)] px-3.5 text-[13px] font-medium transition-opacity hover:underline underline-offset-4 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--focus-ring)] focus-visible:ring-offset-1 focus-visible:ring-offset-[var(--surface)]"
-            >
-              <PlatformIcon platform={current} />
-              <span>{current.deepLinkLabel}</span>
-              <ExternalLink className="h-3.5 w-3.5 opacity-80" aria-hidden="true" />
-            </a>
-          )}
-        </div>
-
-        {selected === 'claude-code' && (
-          <div className="mb-3">
-            <div
-              role="radiogroup"
-              aria-label="Escopo da instalação"
-              className="inline-flex rounded-[var(--radius-control)] border border-[var(--border)] bg-[var(--surface-muted)] p-0.5"
-            >
-              {SCOPES.map((s) => (
-                <button
-                  key={s}
-                  type="button"
-                  role="radio"
-                  aria-checked={scope === s}
-                  onClick={() => setScope(s)}
-                  className={cn(
-                    'h-7 cursor-pointer rounded-[6px] px-3 text-[12px] font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--focus-ring)]',
-                    scope === s ? 'bg-[var(--surface)] text-[var(--title)]' : 'text-[var(--muted)] hover:text-[var(--title)]',
-                  )}
-                >
-                  {SCOPE_INFO[s].label}
-                </button>
-              ))}
-            </div>
-            <p className="mt-1.5 text-[12px] text-[var(--muted)]">{SCOPE_INFO[scope].hint}</p>
-          </div>
-        )}
-
-        <CodeBlock code={snippet(selected, url, token, scope)} />
-
-        {selected === 'claude-code' && token && scope === 'project' && (
-          <div className="mt-2 grid gap-1.5">
-            <p className="text-[12px] text-[var(--muted)]">Defina a variável antes de abrir o Claude Code:</p>
-            <CodeBlock code={`export PLUGWAY_TOKEN=${token}`} />
-            <p className="text-[12px] text-[var(--muted)]">PowerShell:</p>
-            <CodeBlock code={`$env:PLUGWAY_TOKEN = "${token}"`} />
-          </div>
-        )}
-        {selected === 'claude-code' && !token && (
-          <p className="mt-2 text-[12px] text-[var(--muted)]">
-            Depois rode <code className="code-block">/mcp</code> no Claude Code e autorize no navegador (OAuth).
-          </p>
-        )}
-      </div>
-  );
+  const [selected, setSelected] = useState<PlatformId>(initial);
+  const current = PLATFORMS.find(({ id }) => id === selected) ?? PLATFORMS[0];
 
   return (
-    <div className={cn('space-y-4', className)}>
-      <div className="flex flex-wrap gap-2" role="group" aria-label="Plataformas suportadas">
-        {PLATFORMS.map((p) => {
-          const active = selected === p.id;
-          const trigger = (
-            <button
-              key={p.id}
-              type="button"
-              aria-pressed={popover ? undefined : active}
-              onClick={() => setSelected(p.id)}
-              style={{
-                backgroundColor: p.bg,
-                color: p.fg,
-              }}
-              className={cn(
-                'group inline-flex min-h-11 border border-[var(--border-strong)] cursor-pointer items-center gap-2.5 rounded-[var(--radius-control)] px-3.5 text-[13px] font-medium transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--focus-ring)] focus-visible:ring-offset-1 focus-visible:ring-offset-[var(--surface)]',
-                'hover:underline underline-offset-4',
-                !popover && active && 'ring-2 ring-[var(--title)] ring-offset-2 ring-offset-[var(--background)]',
-              )}
-            >
-              <PlatformIcon platform={p} />
-              <span>{p.label}</span>
-              {!popover && <Check className={cn('size-3.5 shrink-0', !active && 'invisible')} aria-hidden="true" />}
+    <div className={cn('grid gap-4', className)}>
+      <div className="flex flex-wrap gap-2 lg:max-[1400px]:gap-1.5" role="group" aria-label="Agentes">
+        {PLATFORMS.map((platform) => {
+          const done = connected?.has(platform.id);
+          const button = (
+            <button key={platform.id} type="button" className={PILL} {...(!popover && { 'aria-pressed': platform.id === selected, onClick: () => setSelected(platform.id) })}>
+              <PlatformLogo logo={platform.logo} />
+              {platform.name}
+              {done && <Check className="size-4 text-[var(--positive)]" role="img" aria-label="já conectado" />}
             </button>
           );
-          if (!popover) return trigger;
+          if (!popover) return button;
           return (
-            <Popover.Root key={p.id}>
-              <Popover.Trigger asChild>{trigger}</Popover.Trigger>
+            <Popover.Root key={platform.id}>
+              <Popover.Trigger asChild>{button}</Popover.Trigger>
               <Popover.Portal>
-                <Popover.Content side="top" align="start" sideOffset={8} collisionPadding={12}
-                  aria-label={"Conectar " + p.label}
-                  className="z-[75] max-h-[var(--radix-popover-content-available-height)] w-[min(34rem,calc(100vw-1.5rem))] overflow-y-auto overscroll-contain rounded-[var(--radius-card)] border border-[var(--border-strong)] bg-[var(--surface)] p-4 text-[var(--text)] shadow-[var(--shadow-modal)]">
-                  <Popover.Close aria-label="Fechar instruções" className="float-right ml-2 grid size-9 place-items-center rounded-md hover:bg-[var(--surface-muted)]"><X size={18} /></Popover.Close>
-                  {instructions}
+                <Popover.Content align="start" sideOffset={8} collisionPadding={12} aria-label={`Conectar ${platform.name}`}
+                  className="z-[70] max-h-[var(--radix-popover-content-available-height)] w-[min(420px,calc(100vw-24px))] overflow-y-auto overscroll-contain rounded-[var(--radius-card)] border border-[var(--border-field)] bg-[var(--surface)] p-4 shadow-[var(--shadow-modal)] outline-none motion-safe:animate-[dialog-in_180ms_cubic-bezier(.2,.8,.2,1)]">
+                  <PlatformGuide platform={platform} token={token} connected={done} />
                 </Popover.Content>
               </Popover.Portal>
             </Popover.Root>
           );
         })}
       </div>
-
-      {!popover && <div className="border-t border-[var(--border)] pt-4">{instructions}</div>}
+      {!popover && <div className="border-t border-[var(--border)] pt-4"><PlatformGuide key={current.id} platform={current} token={token} /></div>}
     </div>
   );
 }

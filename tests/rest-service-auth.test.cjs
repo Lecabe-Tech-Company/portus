@@ -220,3 +220,93 @@ test('parseEndpointHooks safely normalizes pre/post hooks and rejects malformed 
   assert.deepEqual(valid.post[0].extract, []);
 });
 
+
+test('custom endpoint token fetch and renewal carry only the owning instance headers', async t => {
+  const net = require('../packages/core/dist/net');
+  const pinned = require('../packages/core/dist/pinned-http');
+  const { prisma, encryptEndpointHeaders, resolveServiceAuthHeader, refreshServiceAuthToken } = require('../packages/core/dist/index');
+
+  const keys = { a: 'fixture-shop-key-a', b: 'fixture-shop-key-b' };
+  const services = new Map();
+  const endpoints = new Map();
+  for (const [shop, basePath] of [['a', '/v1'], ['b', '/conta-b/v1']]) {
+    services.set(`svc-${shop}`, {
+      id: `svc-${shop}`, userId: 'owner', definitionId: 'definition', baseUrl: `https://example.test${basePath}`,
+      instanceHeaders: encryptEndpointHeaders([
+        { name: 'X-Shared-Key', value: keys[shop], secret: true },
+        { name: 'X-Plugway-Omie-App-Secret', value: 'fixture-omie-secret', secret: true },
+        { name: 'Proxy-Authorization', value: 'fixture-proxy-secret', secret: true },
+        { name: 'accept', value: 'application/vnd.fixture+json', secret: true },
+      ]),
+      authType: 'custom_token', authToken: null,
+      authConfig: encryptServiceAuthConfig({
+        type: 'custom_token', source: 'endpoint', authEndpointId: `login-${shop}`, method: 'POST', headers: [],
+        bodyFormat: 'json', body: '', requestBody: '{"grant":"fixture"}', tokenPath: 'token', expiresInPath: 'ttl', expiresAtPath: '',
+        fallbackTtlSec: 3600, headerName: 'Authorization', tokenPrefix: 'Bearer ', refreshMarginSec: 60,
+        retryOn401: true, retryOn403: false,
+      }),
+    });
+    endpoints.set(`login-${shop}`, {
+      id: `login-${shop}`, userId: 'owner', serviceId: `svc-${shop}`, useServiceAuth: true, method: 'POST',
+      url: `https://example.test${basePath}/login`, urlParams: [],
+      headers: encryptEndpointHeaders([
+        { name: 'x-shared-key', value: 'endpoint-placeholder', secret: false },
+        { name: 'X-Trace', value: 'from-endpoint', secret: false },
+      ]),
+    });
+  }
+  const find = rows => async ({ where }) => {
+    const row = rows.get(where.id);
+    return row && row.userId === where.userId ? { ...row } : null;
+  };
+  // Os delegates do Prisma são proxies sem métodos próprios; t.mock.method não os alcança.
+  t.mock.property(prisma, 'restEndpoint', { findFirst: find(endpoints) });
+  t.mock.property(prisma, 'restService', {
+    findFirst: find(services),
+    update: async ({ where, data }) => Object.assign(services.get(where.id), data),
+  });
+  t.mock.method(net, 'assertPublicUrl', async raw => new URL(raw));
+
+  let respond = headers => Response.json({ token: `token-for-${headers.get('x-shared-key')}`, ttl: 600 });
+  const dispatch = t.mock.method(pinned, 'pinnedHttpRequest', async (_url, options) => respond(new Headers(options.headers)));
+  const lastHeaders = () => new Headers(dispatch.mock.calls.at(-1).arguments[1].headers);
+
+  const obtained = await Promise.all(['a', 'b'].map(shop => resolveServiceAuthHeader(`svc-${shop}`, 'owner')));
+  assert.deepEqual(obtained.map(auth => auth.headerValue), [`Bearer token-for-${keys.a}`, `Bearer token-for-${keys.b}`]);
+  assert.equal(lastHeaders().get('x-trace'), 'from-endpoint');
+  assert.equal(lastHeaders().get('content-type'), 'application/json');
+  assert.equal(lastHeaders().get('x-plugway-omie-app-secret'), null);
+  assert.equal(lastHeaders().get('proxy-authorization'), null);
+  assert.equal(lastHeaders().get('accept'), 'application/vnd.fixture+json');
+
+  for (const shop of ['a', 'b']) {
+    const renewed = await resolveServiceAuthHeader(`svc-${shop}`, 'owner', { forceRefresh: true });
+    assert.equal(renewed.fromCache, false);
+    assert.equal(lastHeaders().get('x-shared-key'), keys[shop]);
+    assert.equal(String(dispatch.mock.calls.at(-1).arguments[0]), endpoints.get(`login-${shop}`).url);
+  }
+  assert.equal(dispatch.mock.callCount(), 4);
+
+  respond = headers => Response.json({ error: headers.get('x-shared-key') }, { status: 401 });
+  await assert.rejects(refreshServiceAuthToken('svc-a', 'owner'), error => !error.message.includes(keys.a) && error.message.includes('401'));
+  assert.ok(!services.get('svc-a').authLastError.includes(keys.a));
+
+  // As lojas dividem a mesma origem: só o caminho base separa uma da outra.
+  respond = () => new Response(null, { status: 307, headers: { location: '/conta-b/v1/login' } });
+  await assert.rejects(refreshServiceAuthToken('svc-a', 'owner'), { code: 'AUTH_URL_INVALID' });
+  assert.equal(dispatch.mock.callCount(), 6);
+  const loginA = endpoints.get('login-a');
+  const ownUrl = loginA.url;
+  loginA.url = endpoints.get('login-b').url;
+  await assert.rejects(refreshServiceAuthToken('svc-a', 'owner'), { code: 'AUTH_URL_INVALID' });
+  assert.equal(dispatch.mock.callCount(), 6);
+
+  respond = () => Response.json({ token: 'fixture-token', ttl: 600 });
+  loginA.url = ownUrl;
+  for (const change of [{ useServiceAuth: false }, { useServiceAuth: true, serviceId: 'svc-b' }]) {
+    Object.assign(loginA, change);
+    await refreshServiceAuthToken('svc-a', 'owner');
+    assert.equal(lastHeaders().get('x-shared-key'), 'endpoint-placeholder');
+    assert.equal(lastHeaders().get('accept'), 'application/json');
+  }
+});

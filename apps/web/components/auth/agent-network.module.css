@@ -1,0 +1,27 @@
+/* O desenho fica sempre sobre grafite, então as cores não mudam com o tema. */
+.wires {
+  width: 100%;
+  height: 100%;
+  fill: none;
+  stroke-linecap: round;
+}
+
+.wire { stroke: #55514a; stroke-width: 3; }
+
+/* Traço curto com intervalo longo: parece um pedido andando pelo fio. Medidas em pixels da tela. */
+.pulse {
+  stroke: var(--copper);
+  stroke-width: 4;
+  stroke-dasharray: 4 44;
+  animation: travel 2.4s linear infinite;
+}
+
+.pulse[data-side='systems'] { stroke: var(--lichen); }
+
+@keyframes travel {
+  to { stroke-dashoffset: -96; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .pulse { animation: none; }
+}

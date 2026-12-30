@@ -11,8 +11,8 @@ export default function manifest(): MetadataRoute.Manifest {
     start_url: '/dashboard',
     scope: '/',
     display: 'standalone',
-    background_color: '#FAF7F2',
-    theme_color: '#0F3D3A',
+    background_color: '#F6F3EE',
+    theme_color: '#F2A17B',
     categories: ['developer', 'productivity'],
     icons: [
       { src: '/icon.svg', sizes: 'any', type: 'image/svg+xml', purpose: 'any' },
@@ -21,8 +21,8 @@ export default function manifest(): MetadataRoute.Manifest {
       { src: '/icon-maskable-512.png', sizes: '512x512', type: 'image/png', purpose: 'maskable' },
     ],
     shortcuts: [
-      { name: 'Credenciais', url: '/credentials' },
-      { name: 'Instalar MCP', url: '/installations/new' },
+      { name: 'Conexões', url: '/credentials' },
+      { name: 'Conectores', url: '/installations' },
     ],
   };
 }

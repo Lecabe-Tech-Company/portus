@@ -1,10 +1,10 @@
 'use client';
 
-import Link from 'next/link';
 import { Suspense, useState } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
-import { AuthLayout } from '@/components/auth/auth-layout';
 import { AuthField, FormAlert, SubmitButton } from '@/components/auth/auth-field';
+import { AuthLayout, AuthLink } from '@/components/auth/auth-layout';
+import { ResendVerification } from '@/components/auth/resend-verification';
 import { ApiError, api, errorMessage, fieldErrors } from '@/lib/api';
 import { safeNext } from '@/lib/auth';
 
@@ -17,7 +17,6 @@ function LoginForm() {
   const [error, setError] = useState<string | null>(null);
   const [fields, setFields] = useState<Record<string, string>>({});
   const [unverified, setUnverified] = useState(false);
-  const [resendStatus, setResendStatus] = useState<'idle' | 'sending' | 'sent'>('idle');
   const [loading, setLoading] = useState(false);
 
   async function submit(e: React.FormEvent) {
@@ -26,7 +25,6 @@ function LoginForm() {
     setError(null);
     setFields({});
     setUnverified(false);
-    setResendStatus('idle');
     try {
       const res = await api.post<{ mfaRequired: boolean }>('/auth/login', { email, password });
       router.replace(res.mfaRequired ? `/mfa?next=${encodeURIComponent(next)}` : next);
@@ -38,68 +36,28 @@ function LoginForm() {
     }
   }
 
-  async function resend() {
-    setResendStatus('sending');
-    try {
-      await api.post('/auth/resend-verification', { email });
-      setResendStatus('sent');
-      setError(null);
-    } catch (err) {
-      setResendStatus('idle');
-      setError(errorMessage(err));
-    }
-  }
-
   return (
-    <form onSubmit={submit} className="grid gap-5" noValidate>
-      {params.get('verified') && <FormAlert tone="success">Email confirmado. Agora é só entrar.</FormAlert>}
-      {params.get('reset') && <FormAlert tone="success">Senha redefinida. Entre com a nova senha.</FormAlert>}
-      {resendStatus === 'sent' && <FormAlert tone="success">Confira seu email para confirmar a conta.</FormAlert>}
+    <form onSubmit={submit} className="grid gap-4" noValidate>
+      {params.get('verified') && !error && <FormAlert tone="success">Email confirmado. Agora é só entrar.</FormAlert>}
+      {params.get('reset') && !error && <FormAlert tone="success">Senha redefinida. Entre com a nova senha.</FormAlert>}
       {error && (
         <FormAlert>
           {error}
-          {unverified && (
-            <button type="button" disabled={resendStatus === 'sending'} onClick={resend} className="ml-1 rounded-sm font-medium underline underline-offset-2">
-              {resendStatus === 'sending' ? 'Reenviando…' : 'Reenviar link'}
-            </button>
-          )}
+          {unverified && <ResendVerification email={email} />}
         </FormAlert>
       )}
-      <AuthField id="email" label="Email" type="email" autoComplete="email" required value={email} disabled={resendStatus === 'sending'} onChange={(e) => { setEmail(e.target.value); setUnverified(false); setResendStatus('idle'); setError(null); }} error={fields.email} placeholder="voce@empresa.com" />
-      <AuthField
-        id="password"
-        label="Senha"
-        type="password"
-        showToggle
-        autoComplete="current-password"
-        required
-        value={password}
-        onChange={(e) => setPassword(e.target.value)}
-        error={fields.password}
-        aside={
-          <Link href="/forgot-password" className="text-[12.5px] font-medium text-[var(--accent)] hover:underline">
-            Esqueci a senha
-          </Link>
-        }
-      />
-      <SubmitButton loading={loading || resendStatus === 'sending'}>Entrar</SubmitButton>
+      <AuthField id="email" label="Email" type="email" autoComplete="email" focusFirst required value={email} error={fields.email} placeholder="voce@empresa.com"
+        onChange={(e) => { setEmail(e.target.value); setUnverified(false); setError(null); }} />
+      <AuthField id="password" label="Senha" type="password" autoComplete="current-password" required value={password} error={fields.password} onChange={(e) => setPassword(e.target.value)} />
+      <SubmitButton loading={loading}>Entrar</SubmitButton>
+      <span><AuthLink href="/forgot-password">Esqueci a senha</AuthLink></span>
     </form>
   );
 }
 
 export default function LoginPage() {
   return (
-    <AuthLayout
-      title="Entrar no Plugway"
-      footer={
-        <>
-          Novo no Plugway?{' '}
-          <Link href="/register" className="font-medium text-[var(--accent)] hover:underline">
-            Criar conta
-          </Link>
-        </>
-      }
-    >
+    <AuthLayout title="Entre no Plugway" footer={<>Ainda não tem conta? <AuthLink href="/register">Criar conta</AuthLink></>}>
       <Suspense>
         <LoginForm />
       </Suspense>

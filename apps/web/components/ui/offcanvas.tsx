@@ -29,8 +29,8 @@ export const OffcanvasContent = React.forwardRef<
         'fixed inset-y-0 z-[70] flex w-full flex-col bg-[var(--surface)] text-[var(--text)] outline-none shadow-[var(--shadow-modal)]',
         'md:w-[50vw] md:min-w-[420px] xl:w-[30vw] xl:min-w-[420px] max-w-[720px]',
         side === 'right'
-          ? 'right-0 border-l border-[var(--border)] data-[state=open]:animate-[sheet-right_180ms_ease-out]'
-          : 'left-0 border-r border-[var(--border)] data-[state=open]:animate-[sheet-left_180ms_ease-out]',
+          ? 'right-0 border-l border-[var(--border)] data-[state=open]:animate-[sheet-right_240ms_cubic-bezier(.2,.8,.2,1)]'
+          : 'left-0 border-r border-[var(--border)] data-[state=open]:animate-[sheet-left_240ms_cubic-bezier(.2,.8,.2,1)]',
         className,
       )}
       {...props}
@@ -38,7 +38,7 @@ export const OffcanvasContent = React.forwardRef<
       {children}
       {!hideClose && (
         <DialogPrimitive.Close
-          className="absolute right-4 top-4 grid h-8 w-8 cursor-pointer place-items-center rounded-[var(--radius-control)] border border-[var(--border)] bg-[var(--surface)] text-[var(--muted)] transition-colors hover:bg-[var(--surface-muted)] hover:text-[var(--title)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--focus-ring)] focus-visible:ring-offset-1 focus-visible:ring-offset-[var(--surface)]"
+          className="absolute right-4 top-4 grid h-8 w-8 cursor-pointer place-items-center rounded-[var(--radius-control)] text-[var(--muted)] hover:bg-[var(--surface-hover)] hover:text-[var(--title)]"
           aria-label="Fechar painel"
         >
           <X className="h-4 w-4" aria-hidden="true" />
@@ -59,7 +59,7 @@ export const OffcanvasTitle = React.forwardRef<
 >(({ className, ...props }, ref) => (
   <DialogPrimitive.Title
     ref={ref}
-    className={cn('text-[16px] font-semibold leading-6 tracking-[-0.01em] text-[var(--title)]', className)}
+    className={cn('text-[16px] leading-6 text-[var(--title)]', className)}
     {...props}
   />
 ));
@@ -85,7 +85,7 @@ export function OffcanvasFooter({ className, ...props }: React.HTMLAttributes<HT
   return (
     <div
       className={cn(
-        'flex shrink-0 items-center justify-between gap-3 border-t border-[var(--border)] bg-[var(--surface-footer)] px-5 py-3.5',
+        'flex shrink-0 items-center justify-between gap-3 border-t border-[var(--border)] px-5 py-3.5',
         className,
       )}
       {...props}

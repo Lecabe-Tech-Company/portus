@@ -2,7 +2,7 @@ import * as React from 'react';
 import { cn } from '@/lib/utils';
 
 export const Table = React.forwardRef<HTMLTableElement, React.HTMLAttributes<HTMLTableElement>>(({ className, ...props }, ref) => (
-  <div className="relative w-full overflow-x-auto rounded-[var(--radius-card)] border border-[var(--border)] bg-[var(--surface)]">
+  <div className="relative w-full overflow-x-auto border-y border-[var(--border-field)]">
     <table ref={ref} className={cn('w-full caption-bottom text-[13px]', className)} {...props} />
   </div>
 ));
@@ -12,7 +12,7 @@ export const TableHeader = React.forwardRef<HTMLTableSectionElement, React.HTMLA
   ({ className, ...props }, ref) => (
     <thead
       ref={ref}
-      className={cn('bg-[var(--surface-muted)]/70 [&_tr]:border-b [&_tr]:border-[var(--border)] [&_tr:hover]:bg-transparent', className)}
+      className={cn('[&_tr]:border-b [&_tr]:border-[var(--border-field)] [&_tr:hover]:bg-transparent', className)}
       {...props}
     />
   ),
@@ -25,7 +25,7 @@ export const TableBody = React.forwardRef<HTMLTableSectionElement, React.HTMLAtt
 TableBody.displayName = 'TableBody';
 
 export const TableRow = React.forwardRef<HTMLTableRowElement, React.HTMLAttributes<HTMLTableRowElement>>(({ className, ...props }, ref) => (
-  <tr ref={ref} className={cn('border-b border-[var(--border)] transition-colors hover:bg-[var(--surface-muted)]/60 data-[state=selected]:bg-[var(--surface-warm)]/60', className)} {...props} />
+  <tr ref={ref} className={cn('border-b border-[var(--border)] transition-colors hover:bg-[var(--surface-hover)] data-[state=selected]:bg-[var(--selected)]', className)} {...props} />
 ));
 TableRow.displayName = 'TableRow';
 

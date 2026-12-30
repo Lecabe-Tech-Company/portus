@@ -9,7 +9,7 @@ export function Skeleton({ className, ...props }: React.HTMLAttributes<HTMLDivEl
   return (
     <div
       aria-hidden="true"
-      className={cn('motion-safe:animate-pulse rounded-[var(--radius-control)] bg-[var(--surface-muted)]', className)}
+      className={cn('motion-safe:animate-pulse rounded-[var(--radius-control)] bg-[var(--skeleton)]', className)}
       {...props}
     />
   );
