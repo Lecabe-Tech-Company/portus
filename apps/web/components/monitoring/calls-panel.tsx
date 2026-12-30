@@ -58,6 +58,7 @@ export function CallsPanel({ data, calls, filters, query, connectors, onClear, o
   );
   const filtered = Boolean(filters.installationId || filters.grantId || filters.status || term);
   const length = data.until - data.from;
+  const canLoadOlder = !data.complete && !listed.length;
 
   if (!calls.length && !data.previous && !filtered && data.complete) {
     return <QuietScene title="Nenhuma chamada ainda" text="Cada pedido dos agentes vira um ponto aqui, com a duração e o resultado." />;
@@ -83,8 +84,9 @@ export function CallsPanel({ data, calls, filters, query, connectors, onClear, o
           older={data.complete || range ? undefined : { load: data.loadOlder, busy: data.busy }} />
       ) : (
         <EmptyState icon={ScrollText} title={listed.length ? 'Nenhuma chamada neste trecho' : `Nenhuma chamada ${filtered ? 'com esses filtros' : ''} ${period.text}`.replace(/\s+/g, ' ')}
-          description={listed.length ? 'Escolha outro trecho do gráfico.' : data.previous ? `A última foi ${relativeTime(data.previous.createdAt)}.` : 'Mude o período ou os filtros.'}
-          action={data.previous && filters.period !== '30d' && !listed.length ? <Button onClick={onWiden}>Ver 30 dias</Button> : undefined} />
+          description={listed.length ? 'Escolha outro trecho do gráfico.' : canLoadOlder ? `Procurei nas ${formatNumber(calls.length)} mais recentes.` : data.previous ? `A última foi ${relativeTime(data.previous.createdAt)}.` : 'Mude o período ou os filtros.'}
+          action={canLoadOlder ? <Button loading={data.busy} onClick={data.loadOlder}>Procurar nas mais antigas</Button>
+            : data.previous && filters.period !== '30d' && !listed.length ? <Button onClick={onWiden}>Ver 30 dias</Button> : undefined} />
       )}
       <CallDetail call={calls.find((call) => call.id === openId)} connectors={connectors} onClose={() => setOpenId('')} />
     </div>

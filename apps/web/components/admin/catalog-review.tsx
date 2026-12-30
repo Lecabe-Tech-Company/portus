@@ -1,6 +1,6 @@
 'use client';
 
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { PackageCheck, SearchX } from 'lucide-react';
 import { TemplateDetail } from '@/components/admin/template-detail';
 import { TEMPLATE_STATUS } from '@/components/admin/template-status';
@@ -61,6 +61,12 @@ export function CatalogReview({ query, detailOpen, onDetailOpenChange, onChanged
   const found = (data ?? []).filter((t) => !needle || `${t.name} ${t.slug} ${t.author?.name ?? ''} ${t.author?.email ?? ''}`.toLocaleLowerCase('pt-BR').includes(needle));
   const { visible, hasMore, showMore, endRef } = useInfinite(found, { resetKey: `${filter} ${needle}` });
   const selected = found.find((t) => t.id === selectedId) ?? found[0];
+  const nothingToShow = Boolean(error) || (!loading && !selected);
+
+  // Sem item aberto não há botão de voltar: a página precisa mostrar as abas de novo.
+  useEffect(() => {
+    if (detailOpen && nothingToShow) onDetailOpenChange(false);
+  }, [detailOpen, nothingToShow, onDetailOpenChange]);
 
   async function changed() {
     onDetailOpenChange(false);

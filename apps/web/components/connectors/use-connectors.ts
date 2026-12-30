@@ -38,13 +38,15 @@ export const plain = (text: string) => text.normalize('NFD').replace(/\p{M}/gu, 
 const searchText = (...parts: (string | null | undefined)[]) => plain(parts.filter(Boolean).join(' '));
 
 const POLL_MS = 15_000;
+/** O uso muda devagar, mas decide quem aparece como instável. */
+const USAGE_POLL_MS = 60_000;
 
 /** Junta o que está instalado, o catálogo e o uso da semana. O(instalados + catálogo). */
 export function useConnectors() {
   const installations = useApi<InstallationSummary[]>('/installations', { pollMs: POLL_MS });
   const catalog = useApi<Template[]>('/catalog');
   // O uso só define tamanho e destaque: sem ele a página funciona igual.
-  const usage = useApi<Usage>('/stats/usage?days=7');
+  const usage = useApi<Usage>('/stats/usage?days=7', { pollMs: USAGE_POLL_MS });
 
   const installed = useMemo<InstalledConnector[]>(() => {
     const bySlug = new Map(catalog.data?.flatMap((template) => [[template.id, template], [template.slug, template]] as const));
@@ -65,7 +67,7 @@ export function useConnectors() {
           health,
           calls: calls.get(installation.slug)?.calls ?? 0,
           topTools: (usage.data?.topTools ?? []).filter((row) => row.mcp === installation.slug),
-          searchable: searchText(installation.name, installation.slug, category, origin?.packageRef, installation.url, TRANSPORT_LABEL[installation.transport], INSTALLATION_STATUS_LABEL[health.status]),
+          searchable: searchText(installation.name, installation.slug, category, origin?.packageRef, installation.url, TRANSPORT_LABEL[installation.transport], INSTALLATION_STATUS_LABEL[health.status], template?.description, template && sourceOf(template)),
         };
       })
       .sort((a, b) => byUrgency(a.health, b.health) || b.calls - a.calls || a.name.localeCompare(b.name, 'pt-BR'));
@@ -94,7 +96,7 @@ export function useConnectors() {
     available,
     loading: !installations.data || !catalog.data || (!usage.data && !usage.error),
     error: installations.error ?? catalog.error,
-    reload: () => Promise.all([installations.reload(), catalog.reload()]).then(() => undefined),
+    reload: () => Promise.all([installations.reload(), catalog.reload(), usage.reload()]).then(() => undefined),
   };
 }
 

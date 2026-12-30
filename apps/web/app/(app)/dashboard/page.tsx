@@ -1,7 +1,7 @@
 'use client';
 
 import Link from 'next/link';
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { RefreshCw } from 'lucide-react';
 import { MotionConfig } from 'motion/react';
 import { useConnectors } from '@/components/connectors/use-connectors';
@@ -47,6 +47,18 @@ export default function OverviewPage() {
   const alerts = useMemo(() => alertsOf(me, installed, grants.data ?? []), [me, installed, grants.data]);
   const connected = useMemo(() => connectedPlatforms(grants.data ?? []), [grants.data]);
   const step = ready ? currentStep(installed.length, grants.data!) : null;
+
+  // A primeira chamada tira a conta dos primeiros passos: o uso lido antes dela ainda está zerado.
+  const wasStarting = useRef(false);
+  const { reload: reloadConnectors } = connectors;
+  useEffect(() => {
+    if (step !== null) wasStarting.current = true;
+    else if (ready && wasStarting.current) {
+      wasStarting.current = false;
+      void refresh(reloadConnectors);
+    }
+  }, [step, ready, refresh, reloadConnectors]);
+
   const failure = connectors.error ?? grants.error ?? error;
   const retry = () => void refresh(connectors.reload, grants.reload);
 

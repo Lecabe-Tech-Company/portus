@@ -71,6 +71,9 @@ def fulfill(route):
         state["services"].append({**service(9, "x"), "id": "svc-9", "name": body["name"], "definitionId": "def-bling", "baseUrl": body["baseUrl"]})
         state["endpoints"].append({**endpoint(0, 2, enabled=False), "id": "ep-9", "slug": "bling-9", "name": "Listar produtos", "serviceId": "svc-9"})
         return route.fulfill(json={"id": "svc-9"})
+    if (request.method, path) == ("POST", "/rest-services"):
+        state["services"].append({**service(8, "x"), "id": "svc-8", "name": body["name"], "definitionId": None, "endpointCount": 0, "activeEndpointCount": 0})
+        return route.fulfill(status=201, json=state["services"][-1])
     if path.startswith("/rest-services/"):
         item = next(item for item in state["services"] if item["id"] == path.split("/")[2])
         return route.fulfill(json={**item, "headerFields": [], "instanceHeaders": []})
@@ -157,6 +160,15 @@ with sync_playwright() as playwright:
     assert calls.pop()[2] == {"ids": ["ep-9"], "enabled": True}
     expect(page.get_by_role("link", name="Abrir Bling ERP")).to_have_attribute("href", "/endpoints/definitions/def-bling")
     assert fits()
+
+    # Criar sem importar abre a API nova sem recarregar a página.
+    page.goto(args.origin + "/endpoints")
+    page.get_by_role("button", name="Mais ações").click()
+    page.get_by_role("menuitem", name="Criar API sem importar").click()
+    page.get_by_role("dialog").get_by_label("Nome").fill("Frete próprio")
+    page.get_by_role("dialog").get_by_role("button", name="Criar").click()
+    page.wait_for_url("**/endpoints?api=svc-8")
+    expect(page.get_by_role("heading", name="Frete próprio", level=1)).to_be_visible()
     browser.close()
 
 print("PASS: APIs em rua, uso por instância, ativação e exclusão em lote, celular e importação em etapas.")

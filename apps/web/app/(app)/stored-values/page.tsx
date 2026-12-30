@@ -42,7 +42,8 @@ export default function StoredValuesPage() {
     () => all.filter((v) => (tab === 'all' || v.kind === tab) && (!term || `${v.name} ${v.description} ${v.allowedOrigins.join(' ')}`.toLowerCase().includes(term))),
     [all, tab, term],
   );
-  const selected = rows.find((v) => v.id === selectedId) ?? rows[0] ?? null;
+  // Quem está em edição continua aberto mesmo que a busca o tire da lista.
+  const selected = (panel === 'edit' ? all.find((v) => v.id === selectedId) : rows.find((v) => v.id === selectedId) ?? rows[0]) ?? null;
   const pending = panel !== 'detail' && dirty;
   useLeaveGuard(pending, LEAVE_TEXT);
 

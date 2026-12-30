@@ -79,6 +79,11 @@ export function ApiHome({ apis }: { apis: RestApis }) {
   const [query, setQuery] = useState('');
   const [creating, setCreating] = useState(false);
   const { groups, usage, rest, error, reload } = apis;
+  /** A página da API lê as mesmas listas: elas precisam conhecer a API nova antes de abrir. */
+  const openCreated = async (id: string) => {
+    await reload();
+    router.push(`/endpoints?api=${id}`);
+  };
   const term = fold(query);
   const shown = (groups ?? []).filter((group) => !term || matches(group, term));
   const { visible, hasMore, showMore, endRef } = useInfinite(shown, { size: 12, resetKey: term });
@@ -117,7 +122,7 @@ export function ApiHome({ apis }: { apis: RestApis }) {
         </div>
       )}
 
-      <RestServiceDialog open={creating} onOpenChange={setCreating} onSaved={(service) => router.push(`/endpoints?api=${service.id}`)} />
+      <RestServiceDialog open={creating} onOpenChange={setCreating} onSaved={(service) => void openCreated(service.id)} />
     </MotionConfig>
   );
 }

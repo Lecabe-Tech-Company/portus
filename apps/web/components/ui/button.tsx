@@ -86,6 +86,7 @@ export const IconButton = React.forwardRef<
 >(({ size = 'default', variant = 'ghost', title, ...props }, ref) => (
   <Button
     ref={ref}
+    type="button"
     variant={variant}
     size={size === 'sm' ? 'icon-sm' : 'icon'}
     title={title ?? props['aria-label']}

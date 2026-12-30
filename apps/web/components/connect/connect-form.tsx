@@ -7,7 +7,7 @@ import { EndpointScope } from '@/components/connector/endpoint-scope';
 import { OAuthClientFields, ScopesField } from '@/components/oauth-client-fields';
 import { Button } from '@/components/ui/button';
 import { FormField } from '@/components/ui/form-field';
-import { targetName, targetTemplate, type ConnectMethod, type ConnectTarget } from './connect-model';
+import { looseError, targetName, targetTemplate, type ConnectMethod, type ConnectTarget } from './connect-model';
 import { ConnectOptions } from './connect-options';
 import { SecretInput } from './secret-input';
 import type { ConnectState } from './use-connect';
@@ -46,7 +46,7 @@ export function ConnectForm({ target, connect }: { target: ConnectTarget; connec
   const { values, edit, method, errors, registration, savedText, change, submit, checking } = connect;
   const template = targetTemplate(target);
   const installed = target.kind === 'installed' ? target.inst : null;
-  const problem = errors.form ?? errors.headers ?? errors.endpointIds;
+  const problem = looseError(errors);
   const defaultScopes = target.kind === 'catalog' ? target.template.oauthScopes : installed?.oauth?.defaultScopes;
   const copy = copyFor(method, targetName(target, values), target.kind === 'url', Boolean(savedText), Boolean(installed));
 

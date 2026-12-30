@@ -5,6 +5,7 @@ import { useApi } from '@/lib/hooks';
 import type { OverviewFilters, OverviewUsage } from './types';
 
 const DAY = 86_400_000;
+const POLL_MS = 60_000;
 /** O histórico guarda 30 dias: só dá para comparar janelas que cabem duas vezes nele. */
 const COMPARABLE: Partial<Record<OverviewFilters['period'], number>> = { 1: 1, 7: 7 };
 
@@ -30,7 +31,7 @@ export function useOverview(filters: OverviewFilters) {
   const path = useMemo(() => pathOf(filters), [filters]);
   // O instante entra no endereço: recalcular a cada desenho pediria a mesma coisa sem parar.
   const previousPath = useMemo(() => previousPathOf(filters), [filters]);
-  const usage = useApi<OverviewUsage>(path);
+  const usage = useApi<OverviewUsage>(path, { pollMs: POLL_MS });
   const previous = useApi<OverviewUsage>(previousPath);
   const [refreshing, setRefreshing] = useState(false);
   const { reload: reloadUsage } = usage;

@@ -117,6 +117,13 @@ export function validate(target: ConnectTarget, method: ConnectMethod, values: C
   return errors;
 }
 
+const FIELDS_WITH_MESSAGE = /^(name|slug|url|logoUrl|token|oauthScopes|oauthClient\.client(Id|Secret)|values\..+)$/;
+
+/** Primeiro erro que nenhum campo mostra. Fica ao lado do botão, para o envio nunca falhar calado. */
+export function looseError(errors: ConnectErrors) {
+  return errors.form ?? Object.entries(errors).find(([key, message]) => message && !FIELDS_WITH_MESSAGE.test(key))?.[1];
+}
+
 export function isHttps(value: string) {
   try {
     return new URL(value.trim()).protocol === 'https:';
@@ -151,20 +158,29 @@ export function createBody(target: Exclude<ConnectTarget, { kind: 'installed' }>
   };
 }
 
+/** Só os campos do catálogo que mudaram; segredo vazio mantém o que está salvo. */
+function changedFields(inst: InstallationDetail, values: ConnectValues) {
+  const changed = Object.entries(values.fields).filter(([key, value]) => value !== '' && value !== (inst.config.values[key] ?? ''));
+  return changed.length ? { values: Object.fromEntries(changed) } : null;
+}
+
 /** Corpo de PATCH /installations/:id. `null` quando nada muda e basta testar de novo. */
 export function updateBody(inst: InstallationDetail, method: ConnectMethod, values: ConnectValues, saved: boolean) {
   if (saved) return null;
   if (method === 'endpoints') return { endpointIds: values.endpointIds ?? [] };
   if (method === 'fields') return { values: values.fields };
   const custom = isCustomRemote(inst);
+  // O catálogo pode pedir dados além do acesso, como o endereço da conta; eles valem em qualquer forma de conectar.
+  const fields = changedFields(inst, values);
   if (method === 'oauth') {
     const scopes = values.oauth.scopes.trim();
     const changed = !inst.oauth || inst.oauth.clientId || scopes !== (inst.oauth.scopes ?? '');
-    return changed ? { ...(custom ? { upstreamAuth: 'oauth' } : {}), oauthClient: null, oauthScopes: scopes } : null;
+    const login = changed ? { ...(custom ? { upstreamAuth: 'oauth' } : {}), oauthClient: null, oauthScopes: scopes } : null;
+    return login || fields ? { ...login, ...fields } : null;
   }
-  if (method === 'none') return custom && inst.upstreamAuth !== 'none' ? { upstreamAuth: 'none' } : null;
+  if (method === 'none') return custom && inst.upstreamAuth !== 'none' ? { upstreamAuth: 'none' } : fields;
   const { upstreamAuth, ...body } = authBody(method, values);
-  return { ...(custom ? { upstreamAuth } : {}), ...body, ...(method === 'app' ? { oauthScopes: values.oauth.scopes.trim() } : {}) };
+  return { ...(custom ? { upstreamAuth } : {}), ...body, ...fields, ...(method === 'app' ? { oauthScopes: values.oauth.scopes.trim() } : {}) };
 }
 
 /** Frase da ficha: o que a pessoa ganha ou, na reconexão, o que está acontecendo. */

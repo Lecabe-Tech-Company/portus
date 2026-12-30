@@ -12,11 +12,13 @@ const DEFAULT_SIZE = 30;
  */
 export function useInfinite<T>(items: readonly T[], { size = DEFAULT_SIZE, resetKey }: { size?: number; resetKey?: string } = {}) {
   const [limit, setLimit] = useState({ count: size, key: resetKey });
+  // Trocou a busca ou o filtro: volta ao começo agora, para não reabrir comprida ao desfazer a troca.
+  if (limit.key !== resetKey) setLimit({ count: size, key: resetKey });
   const count = limit.key === resetKey ? limit.count : size;
   const hasMore = items.length > count;
   const showMore = useCallback(
-    () => setLimit((current) => ({ count: (current.key === resetKey ? current.count : size) + size, key: resetKey })),
-    [resetKey, size],
+    () => setLimit((current) => ({ ...current, count: current.count + size })),
+    [size],
   );
   const endRef = useEndReached<HTMLDivElement>(hasMore ? showMore : null);
   return { visible: items.slice(0, count), hasMore, showMore, endRef };

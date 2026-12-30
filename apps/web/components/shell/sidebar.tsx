@@ -1,7 +1,8 @@
 'use client';
 
 import Link from 'next/link';
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { flushSync } from 'react-dom';
 import { usePathname, useRouter } from 'next/navigation';
 import { AnimatePresence, motion } from 'motion/react';
 import { ChevronLeft, ChevronRight, LogOut, Settings } from 'lucide-react';
@@ -65,20 +66,25 @@ function AccountMenu({ user, collapsed, onLogout }: { user: Me; collapsed: boole
 }
 
 /** Segunda barra: abre ao lado da primeira, por cima da página. No celular ocupa o lugar do menu. */
-function PanelNav({ panel, touch, onClose, onNavigate }: { panel: NavPanel; touch: boolean; onClose: () => void; onNavigate: () => void }) {
+function PanelNav({ panel, touch, onClose, onBack, onNavigate }: {
+  panel: NavPanel;
+  touch: boolean;
+  onClose: () => void;
+  /** Fecha e devolve o foco ao item que abriu. */
+  onBack: () => void;
+  onNavigate: () => void;
+}) {
   const pathname = usePathname();
   const ref = useRef<HTMLElement>(null);
 
   useEffect(() => {
-    const opener = document.activeElement as HTMLElement | null;
     const nav = ref.current;
     (nav?.querySelector<HTMLElement>('[aria-current=page]') ?? nav?.querySelector<HTMLElement>('a'))?.focus({ preventScroll: true });
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.key !== 'Escape') return;
       // Escape fecha só a segunda barra; o menu do celular continua aberto.
       event.stopPropagation();
-      opener?.focus();
-      onClose();
+      onBack();
     };
     const onPointerDown = (event: PointerEvent) => {
       if (!(event.target instanceof Element) || nav?.contains(event.target) || event.target.closest('[data-nav-panel]')) return;
@@ -90,7 +96,7 @@ function PanelNav({ panel, touch, onClose, onNavigate }: { panel: NavPanel; touc
       window.removeEventListener('keydown', onKeyDown, true);
       document.removeEventListener('pointerdown', onPointerDown);
     };
-  }, [onClose]);
+  }, [onClose, onBack]);
 
   return (
     <motion.nav ref={ref} aria-label={panel.label} id={`nav-${panel.id}`}
@@ -98,7 +104,7 @@ function PanelNav({ panel, touch, onClose, onNavigate }: { panel: NavPanel; touc
       className={cn('absolute inset-y-0 z-10 flex flex-col gap-3 overflow-y-auto bg-[var(--sidebar)] px-4 pb-4', touch ? 'inset-x-0' : 'left-full w-[264px] border-r border-[var(--sidebar-border)] shadow-[16px_0_32px_-24px_rgba(34,33,31,.45)]')}>
       <div className="-mx-4 flex h-[var(--bar-height)] shrink-0 items-center gap-2 border-b border-[var(--sidebar-border)] px-4">
         {touch && (
-          <button type="button" onClick={onClose} aria-label="Voltar ao menu" className="-ml-2 grid size-10 place-items-center rounded-[var(--radius-control)] hover:bg-[var(--sidebar-hover)]">
+          <button type="button" onClick={onBack} aria-label="Voltar ao menu" className="-ml-2 grid size-10 place-items-center rounded-[var(--radius-control)] hover:bg-[var(--sidebar-hover)]">
             <ChevronLeft className="size-5" aria-hidden="true" />
           </button>
         )}
@@ -129,7 +135,13 @@ export function Sidebar({ user, onLogout, onNavigate, collapsed = false, touch =
 }) {
   const pathname = usePathname();
   const [panel, setPanel] = useState<NavPanel | null>(null);
-  const closePanel = useRef(() => setPanel(null)).current;
+  const openedBy = useRef<HTMLElement | null>(null);
+  const closePanel = useCallback(() => setPanel(null), []);
+  // O item só volta a aceitar foco depois que o menu deixa de ser inerte.
+  const backToMenu = useCallback(() => {
+    flushSync(() => setPanel(null));
+    openedBy.current?.focus();
+  }, []);
   const size = touch ? 'h-11 text-[16px]' : 'h-8 text-[13px]';
   const navigate = () => { closePanel(); onNavigate?.(); };
 
@@ -144,7 +156,7 @@ export function Sidebar({ user, onLogout, onNavigate, collapsed = false, touch =
   const opener = (item: NavPanel) => {
     const open = panel?.id === item.id;
     return (
-      <button key={item.id} type="button" data-nav-panel title={collapsed ? item.label : undefined} onClick={() => setPanel(open ? null : item)}
+      <button key={item.id} type="button" data-nav-panel title={collapsed ? item.label : undefined} onClick={(event) => { openedBy.current = event.currentTarget; setPanel(open ? null : item); }}
         aria-expanded={open} aria-controls={open ? `nav-${item.id}` : undefined}
         aria-current={open || (!panel && isPanelCurrent(pathname, item)) ? 'page' : undefined} className={cn(ITEM, size)}>
         <item.icon className="size-4 shrink-0" strokeWidth={1.8} aria-hidden="true" />
@@ -156,7 +168,8 @@ export function Sidebar({ user, onLogout, onNavigate, collapsed = false, touch =
 
   return (
     <div className="relative h-full border-r border-[var(--sidebar-border)] bg-[var(--sidebar)] text-[var(--sidebar-text)]">
-      <div className="flex h-full flex-col gap-4 overflow-hidden px-4 pb-4">
+      {/* No celular a segunda barra cobre esta: o foco não pode parar no que está escondido. */}
+      <div inert={touch && Boolean(panel)} className="flex h-full flex-col gap-4 overflow-hidden px-4 pb-4">
         <div className="-mx-4 flex h-[var(--bar-height)] shrink-0 items-center border-b border-[var(--sidebar-border)] px-4">
           <Logo href="/dashboard" compact={collapsed} />
         </div>
@@ -177,7 +190,7 @@ export function Sidebar({ user, onLogout, onNavigate, collapsed = false, touch =
         </div>
       </div>
       <AnimatePresence>
-        {panel && <PanelNav key={panel.id} panel={panel} touch={touch} onClose={closePanel} onNavigate={navigate} />}
+        {panel && <PanelNav key={panel.id} panel={panel} touch={touch} onClose={closePanel} onBack={backToMenu} onNavigate={navigate} />}
       </AnimatePresence>
     </div>
   );

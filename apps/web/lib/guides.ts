@@ -44,11 +44,16 @@ const RELEASE: GuideStep = {
 const signIn = (name: string, portal: string): GuideStep[] => [
   {
     title: 'Copiar o endereço de retorno',
-    text: `Na instância criada, clique em Credenciais. O Plugway mostra um endereço de retorno. Copie e registre no aplicativo, ${portal}, sem mudar nada.`,
+    text: `Na instância criada, clique em Credenciais, abra a aba Token e escolha OAuth com login. O Plugway mostra um endereço de retorno. Copie e registre no aplicativo, ${portal}, sem mudar nada.`,
+  },
+  {
+    title: 'Preencher os dados do aplicativo',
+    text: 'Na mesma tela, preencha Endereço de login e Endereço do token com os endereços de autorização e de token que estão na documentação para desenvolvedores do sistema. Cole também o Client ID e o Client Secret.',
+    tip: 'Abra Ajustes do token e, em Como enviar as credenciais, escolha No cabeçalho (Basic). O sistema recusa as credenciais no corpo da chamada.',
   },
   {
     title: 'Autorizar a conta',
-    text: `Volte às Credenciais, cole o Client ID e o Client Secret e salve. Abre a página do ${name}: entre com a conta da empresa certa e autorize.`,
+    text: `Clique em Salvar e entrar na conta. Abre a página do ${name}: entre com a conta da empresa certa e autorize.`,
     tip: 'Se você administra mais de uma empresa, confira o nome dela antes de autorizar.',
   },
 ];
