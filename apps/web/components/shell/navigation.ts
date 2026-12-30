@@ -2,6 +2,7 @@ import {
   Activity,
   BookOpen,
   Braces,
+  Building2,
   KeyRound,
   Library,
   LayoutDashboard,
@@ -66,7 +67,7 @@ export function navigationFor(user: Pick<Me, 'role'>): NavSection[] {
   const sections: NavSection[] = [
     { entries: [overview, monitoring] },
     { label: 'Conectar', entries: [connectors, skills] },
-    { label: 'Administrar', entries: [{ href: '/settings', label: 'Configurações', icon: Settings }, { href: '/guides', label: 'Guias', icon: BookOpen }] },
+    { label: 'Administrar', entries: [{ href: '/settings', label: 'Configurações', icon: Settings }, { href: '/company', label: 'Company', icon: Building2 }, { href: '/guides', label: 'Guias', icon: BookOpen }] },
   ];
   if (user.role === 'admin') {
     sections.push({ label: 'Só a administração vê', entries: [{ href: '/admin', label: 'Operação', icon: ShieldCheck }] });

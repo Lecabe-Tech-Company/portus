@@ -89,6 +89,9 @@ Objetivos:
 | **Runner** | Serviço que executa processos stdio em sandbox. |
 | **Upstream** | O MCP de destino que o hub chama em nome do usuário. |
 | **Cache de tools** | Resultado de `tools/list` de uma instalação, guardado no banco. |
+| **Company** | Organização dona de MCPs, skills, APIs e chaves de agente. Cada conta tem exatamente uma, criada junto com a conta. |
+| **Dono da company** | A conta (`User`) a que a company pertence (`Company.ownerId`). Usa tudo da company e é o único que renomeia a company. |
+| **Admin da company** | Papel dentro de uma company, sem relação com o `Admin` da plataforma (§4). Entra com a entrega de pessoas. |
 
 ---
 
@@ -100,6 +103,9 @@ Objetivos:
 | **Usuário** | Gerenciar suas instalações, credenciais, logs; submeter templates; excluir/exportar a conta. |
 | **Admin** | Tudo do usuário + aprovar/rejeitar templates, suspender usuários, cadastrar clients OAuth upstream. MFA obrigatório. |
 | **Agente** | Chamar `/mcp` com uma credencial válida; só vê instalações do escopo dela. |
+| **Dono da company** | Tudo que o usuário já fazia com os recursos da própria conta, agora como recursos da company; ver o nome e renomear a company. |
+| **Admin da company** | Previsto para a entrega de pessoas: convidar, remover membros, gerir teams e cadastrar, editar e apagar recursos da company. Não renomeia a company, não promove nem rebaixa admins e não transfere a propriedade. O Admin da plataforma não herda este papel. |
+| **Membro da company** | Previsto: usa só o que os teams dele liberam. Nenhuma ação de gestão. |
 
 ---
 
@@ -112,6 +118,9 @@ User 1──* Template (autor)
 Installation 1──1 ToolCache
 Installation 1──0..1 UpstreamOAuthToken
 AccessGrant 1──* CallLog
+User 1──1 Company   (ownerId único; criada junto com a conta)
+Company 1──* Installation, RestService, RestEndpoint, RestApiDefinition, SkillPackage, StoredValue, AccessGrant
+Company 1··* AuditLog   (id da company sem chave estrangeira: a auditoria sobrevive à exclusão)
 ```
 
 ### Entidades
@@ -127,6 +136,14 @@ AccessGrant 1──* CallLog
 
 **RestEndpoint**
 `id`, `userId`, `slug` (único por usuário), `name`, `description`, `method` (`GET`|`POST`|`PUT`|`PATCH`|`DELETE`), `url` (suporta placeholders `{param}` no path), `headers` (JSON cifrado AES-256-GCM: `[{ name, value, secret }]`), `urlParams` (JSON: mapeamento de parâmetros `path` e `query` com `name`, `sourceKey`, `type`, `required`, `defaultValue`, `description`), `inputSchema` (JSON Schema validado antes da requisição), `outputSchema` (JSON Schema exposto como contrato na descoberta), `timeoutMs`, `enabled`, `createdAt`, `updatedAt`.
+
+**Company**
+`id`, `ownerId` (único, FK para `User`, exclusão em cascata), `name` (1 a 80 caracteres, nome inicial "Company de <nome da conta>"), `permissionVersion` (inteiro, começa em 1; reservado para invalidar permissões), `createdAt`, `updatedAt`.
+
+**AuditLog**
+`id`, `companyId` (sem chave estrangeira: excluir a company não apaga a auditoria), `actorId` (nulo se a conta do autor foi excluída), `action`, `targetType`, `targetId`, `outcome` (`allowed`|`denied`), `createdAt`. Nenhum campo livre: a lista de campos é fixa para não guardar credenciais.
+
+**Companhia dos recursos.** `Installation`, `RestService`, `RestEndpoint`, `RestApiDefinition`, `SkillPackage`, `StoredValue` e `AccessGrant` ganham `companyId` (FK para `Company`, exclusão em cascata, aceita vazio no banco para a versão anterior continuar gravando). Um gatilho preenche o valor com a company do `userId` quando a gravação não informa. `Skill` herda do `SkillPackage`.
 
 **ToolCache**
 `installationId`, `tools` (JSON: nome, descrição, `inputSchema`), `refreshedAt`.
@@ -163,9 +180,10 @@ AccessGrant 1──* CallLog
 - **CU-11 Conectar agente via OAuth.** Cliente MCP faz DCR + PKCE no hub → usuário loga (com MFA) → tela de consentimento lista instalações para marcar → cria `AccessGrant type=oauth`.
 - **CU-12 Gerenciar credenciais.** Lista única de tokens e grants OAuth: editar escopo, revogar, ver último uso.
 - **CU-13 Ver logs.** Lista filtrável de `CallLog` por credencial, instalação, status, período.
-- **CU-14 Excluir conta.** Confirmação por senha + MFA → encerra processos, apaga instalações, segredos, grants, logs; templates públicos aprovados ficam anonimizados.
+- **CU-14 Excluir conta.** Confirmação por senha + MFA → encerra processos, apaga instalações, segredos, grants, a company e o histórico de chamadas; templates públicos aprovados ficam anonimizados. A auditoria de gestão da company (RN-COMP-06) não é apagada: fica com a ação, o alvo e o id da company, sem o autor.
 - **CU-15 Exportar dados.** JSON com perfil, instalações (sem segredos), credenciais (sem hash), templates, logs e total acumulado de tokens.
 - **CU-16 Consultar tokens acumulados.** Usuário abre Visão geral → vê total de entrada + saída, sem filtro temporal e com indicação da limitação histórica → link para `/tokens`. Conta nova mostra zero; falha de consulta oferece nova tentativa.
+- **CU-17 Ver e renomear a company.** Usuário abre Company → vê o nome, o papel dele e o que pode fazer → o dono altera o nome e salva; qualquer outra pessoa vê o nome sem campo de edição.
 
 ---
 
@@ -176,7 +194,7 @@ AccessGrant 1──* CallLog
 - **RN-03** Template nunca guarda valores de campos `secret`. Compartilhar publica só a estrutura.
 - **RN-04** Slug de instalação: `^[a-z0-9-]{2,40}, único por usuário.
 - **RN-05** Token: 32 bytes aleatórios, prefixo `plw_`, guardado só como SHA-256. Exibido uma vez.
-- **RN-06** Credencial só alcança instalações do próprio dono e do seu escopo. Fora disso: erro `denied`, logado.
+- **RN-06** Credencial só alcança instalações do próprio dono e do seu escopo. Fora disso: erro `denied`, logado. Vale para a chave do dono da company; chaves usadas como membro, com escopo próprio, entram com a entrega de teams (§16, PERM-01).
 - **RN-07** Excluir uma instalação remove-a de todos os escopos.
 - **RN-08** Segredos e tokens upstream: AES-256-GCM, chave mestra em `ENCRYPTION_KEY` (env). Nunca retornados pela API após gravados.
 - **RN-09** Admin sem MFA ativo não acessa o painel admin.
@@ -185,7 +203,14 @@ AccessGrant 1──* CallLog
 - **RN-12** Usuário suspenso: credenciais param de funcionar e processos são encerrados.
 - **RN-13** Login: rate limit por IP e por email; bloqueio progressivo após falhas.
 - **RN-14** O dashboard exibe o total acumulado de tokens de entrada + saída das chamadas registradas (descoberta e execução), incluindo erros, de todos os MCPs e credenciais da conta autenticada. O acumulador começa com os logs ainda disponíveis na migração; registros já eliminados não podem ser recuperados. Para contagens nulas, usar `ceil(bytes / 4)` por direção. A limpeza de logs de 30 dias não reduz o acumulado. O agregado integra a exportação e é excluído com a conta. Não representa cobrança de modelos.
-
+- **RN-COMP-01** Toda conta tem exatamente uma company. O banco garante com `Company.ownerId` único. Uma segunda company para a mesma conta é rejeitada pelo banco e pela API (409). Ao fim de cada transação, toda conta tem a sua company: apagá-la ou passá-la a outra conta é recusado no commit, salvo quando a própria conta é excluída.
+- **RN-COMP-02** A company de uma conta nova nasce na mesma transação da conta, por gatilho no banco. Se a company falha, a conta não é criada. O gatilho cobre qualquer caminho de criação, inclusive a versão anterior do Plugway.
+- **RN-COMP-03** MCPs, skills, APIs REST (serviços, endpoints e definições), valores guardados e chaves de agente pertencem sempre a uma company. Na migração, os recursos existentes passam para a company da conta. Uma gravação da versão anterior sem `companyId` recebe a company do dono. O banco recusa um recurso cujo `companyId` não seja o da company do seu dono, ao gravar, ao mudar dono ou company e ao mudar o dono da company: a chave estrangeira composta de cada tabela de recursos exige o par dono e company da própria Company.
+- **RN-COMP-04** `canUse` e `canManage` (`packages/core`) são os únicos pontos de decisão. O dono usa tudo. Qualquer caso não coberto, entrada inválida ou exceção resulta em negação. `canManage` recebe a ação e o papel: dono e admin podem convidar, remover membros, gerir teams e liberações e cadastrar, editar e apagar recursos; só o dono promove, rebaixa, remove admin, transfere a propriedade e renomeia a company.
+- **RN-COMP-05** A recusa por falta de acesso é a mesma para recurso inexistente e para recurso de outra company. O servidor decide; a tela só desenha o que a resposta da API permite.
+- **RN-COMP-06** Cada ação de gestão e cada negação gera um registro em `AuditLog` com quem, ação, alvo, company, resultado e quando. A lista de campos é fixa e o registro nunca guarda credenciais. O registro guarda o id da company sem chave estrangeira, então excluir a company não o apaga. Nesta entrega o registro existe quando há uma company de contexto: as decisões de `PATCH` e `POST /api/company` de uma conta com company (renomear, recusa por papel, segunda company recusada). Pedidos sem sessão, entrada inválida e contas sem company são recusados antes de haver company e não geram registro; a entrega de pessoas estende a auditoria a quem não pertence à company.
+- **RN-COMP-07** A migração só acrescenta tabelas e colunas. Nenhuma coluna existente muda e as linhas antigas ficam idênticas. Voltar para a versão anterior do aplicativo funciona sobre o banco migrado; as tabelas e colunas novas ficam sem uso.
+- **RN-COMP-08** Cada usuário tem uma única company nesta fase: não há seletor de company nem company pausada.
 
 ---
 
@@ -376,6 +401,7 @@ Três resources:
 | ADR-19 | Endpoints REST nativos via MCP oficial `plugway-rest` (`transport=builtin`) | Permite comunicação via MCP e REST mantendo o hub estritamente com 2 tools (`list_mcp_tools` e `call_mcp_tool`). Endpoints validam `body` contra `inputSchema`, expõem `outputSchema` na descoberta, suportam mapeamento de path/query params e mesclam cabeçalhos padrões (protegendo cabeçalhos marcados como `secret` contra sobrescrita pelo agente). |
 | ADR-20 | Acumulador de tokens por conta, com trigger PostgreSQL após inserção de `CallLog` e backfill transacional | Evita perda pela retenção, dupla contagem na migração e alteração dos caminhos de logging; API retorna BigInt como strings decimais. |
 | ADR-21 | Escopo granular por tool e por endpoint REST em `AccessGrantInstallation` (`allowedTools` e `allowedEndpoints`) | Permite restringir quais tools de cada MCP e quais endpoints REST (no MCP `builtin`) uma credencial (token ou OAuth) pode descobrir e executar. `null` mantém compatibilidade (todos, inclusive futuros); array restringe `list_mcp_tools`, `list_api_endpoints` e bloqueia em `call_mcp_tool` sem vazar slugs/identificadores não autorizados. |
+| ADR-22 | Company criada por gatilho no banco, com `companyId` aceitando vazio e preenchido por gatilho | Roda na mesma transação do cadastro e cobre qualquer caminho de criação, inclusive a versão anterior do Plugway sobre o banco migrado. A migração só acrescenta. |
 | ADR-SKILLS-01 | Adicionar três operações estáveis ao gateway | A descoberta de skills funciona em conversas abertas. A regra de cinco ferramentas em §8 substitui o limite histórico de duas em ADR-08, ADR-19 e ADR-EVO-01. |
 | ADR-EVO-01 | Preservar exatamente as duas tools públicas do hub durante a evolução; novas capacidades por MCPs nativos ou contratos internos | Compatibilidade com consumidores atuais e redução do contexto; reafirma ADR-08/19. Processo incremental descrito em §16. |
 
@@ -523,3 +549,13 @@ Proposta em [OC-CONECTORES-OAUTH](docs/OC-CONECTORES-OAUTH.md), com análise pr�
 - O manifesto de uma revisão (imutável) fica em cache no processo `mcp` (16 revisões, as mais antigas saem primeiro). A autorização continua consultando o banco a cada chamada.
 - O cache de embeddings da busca semântica descarta só os vetores mais antigos. Antes, ao estourar o limite, ele apagava tudo, inclusive os vetores da própria chamada, e a busca semântica falhava nessa chamada.
 - Fora desta etapa, até haver medição (p95 de `read_skill` e `search_skills` no `CallLog`): metadados de skill materializados por revisão, espera em vez de `BUSY` no leitor de arquivos e bloco padrão maior em `read_skill`.
+
+### PERM-01 — Company e permissões, entrega 1: company automática
+
+Documento: [docs/PERM-01-COMPANY.md](docs/PERM-01-COMPANY.md). Regras: RN-COMP-01 a RN-COMP-08 (§7), ADR-22 (§14), CU-17 (§6).
+
+- Tabelas `Company` e `AuditLog`; `companyId` em `Installation`, `RestService`, `RestEndpoint`, `RestApiDefinition`, `SkillPackage`, `StoredValue` e `AccessGrant`. A migração preenche a company de cada conta e de cada recurso sem alterar nenhuma coluna existente.
+- Gatilho `User` cria a company na mesma transação; gatilhos nos recursos preenchem `companyId` quando a gravação da versão anterior o omite.
+- Core: `canUse` e `canManage`, mais gravação de auditoria. API: `GET`, `POST` e `PATCH /api/company`. Web: página Company, com nome editável só pelo dono.
+- Fora desta entrega: membros, convites, transferência, teams, credenciais por pessoa e cache de permissões. Entram nas entregas seguintes do plano PORT-24; membros ainda não usam recursos.
+- **Aceite:** `tests/company-migration.test.cjs`, `tests/company-signup.test.cjs`, `tests/company-management.test.cjs` e `tests/company-permissions.test.cjs`; telas em `tests/company.browser.py`.
