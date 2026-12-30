@@ -2,7 +2,7 @@ import Link from 'next/link';
 import type { ReactNode } from 'react';
 import { ArrowRight, Check, Gauge, KeyRound, Layers, ShieldCheck } from 'lucide-react';
 import { Logo } from '@/components/brand';
-import { ClientSnippets } from '@/components/client-snippets';
+import { PlatformConnect } from '@/components/platform-connect';
 import { Faq } from '@/components/landing/faq';
 import { Hero, LandingHeader } from '@/components/landing/hero';
 import { ConnectionsMockup, InstallationMockup, OAuthMockup, ObservabilityMockup, Protections } from '@/components/landing/mockups';
@@ -134,7 +134,7 @@ export default function Landing() {
               <h2 className="section-title text-balance">Conecte o cliente que você já usa.</h2>
               <p className="mt-4 text-[16px] leading-7">Copie a configuração do seu cliente. Com OAuth, nem precisa de token: o cliente abre o Plugway e você escolhe os MCPs.</p>
             </div>
-            <div className="min-w-0"><ClientSnippets /></div>
+            <div className="min-w-0"><PlatformConnect /></div>
           </div>
         </section>
         <section id="faq" className={cn(wrap, 'grid scroll-mt-20 gap-8 py-12 sm:py-16 lg:grid-cols-[2fr_3fr] lg:gap-16')}>

@@ -1,400 +1,95 @@
 'use client';
 
-import { DailyCallsChart } from '@/components/daily-chart';
-import { MobileSectionTabs, useMobileSections } from '@/components/mobile-sections';
-
 import Link from 'next/link';
 import { useMemo, useState } from 'react';
-import { Check, ShieldAlert, X } from 'lucide-react';
+import { RefreshCw } from 'lucide-react';
+import { MotionConfig } from 'motion/react';
+import { useConnectors } from '@/components/connectors/use-connectors';
 import { ErrorState } from '@/components/empty-state';
-import { SearchSelect } from '@/components/ui/search-select';
+import { AlertStrip } from '@/components/overview/alert-strip';
+import { alertsOf } from '@/components/overview/alerts';
+import { ConnectorsHealth, HealthSkeleton } from '@/components/overview/connectors-health';
+import { ConsumptionChart } from '@/components/overview/consumption-chart';
+import { currentStep, FirstSteps } from '@/components/overview/first-steps';
+import { Indicators, IndicatorsSkeleton } from '@/components/overview/indicators';
+import { OverviewFiltersBar } from '@/components/overview/overview-filters';
+import { OverviewSearch } from '@/components/overview/overview-search';
+import { TopConsumers } from '@/components/overview/top-consumers';
+import { defaultFilters, periodText, type Measure } from '@/components/overview/types';
+import { useOverview } from '@/components/overview/use-overview';
 import { PageHeader } from '@/components/page-header';
 import { PlatformConnect } from '@/components/platform-connect';
 import { Button } from '@/components/ui/button';
-import { KpiStrip } from '@/components/ui/kpi-strip';
 import { Skeleton } from '@/components/ui/skeleton';
 import { useMe } from '@/lib/auth';
 import { useApi } from '@/lib/hooks';
-import type { Grant, InstallationSummary } from '@/lib/types';
+import { PLATFORMS, type PlatformId } from '@/lib/platforms';
+import type { Grant } from '@/lib/types';
 import { cn } from '@/lib/utils';
 
-interface DashboardUsage {
-  days: number;
-  from: string;
-  to: string;
-  totals: {
-    calls: number;
-    errors: number;
-    errorRate: number;
-    p50Ms: number;
-    p95Ms: number;
-    inTokens: number;
-    outTokens: number;
-    totalTokens: number;
-    accountInputTokens: string;
-    accountOutputTokens: string;
-    accountTotalTokens: string;
-  };
-  byDay: { day: string; calls: number; errors: number }[];
-  byGrant: { grantId: string | null; grantName: string; calls: number; errors: number; share: number }[];
-  activeGrants: number;
-}
+const POLL_MS = 15_000;
 
-type Preset = '1' | '7' | '30' | 'custom';
+/** Agentes que já entraram e ainda têm acesso, pelo nome com que se apresentaram. */
+const connectedPlatforms = (grants: Grant[]) => new Set<PlatformId>(
+  grants.filter((grant) => !grant.revokedAt).flatMap((grant) => PLATFORMS.find(({ client }) => client?.test(grant.clientName ?? grant.name))?.id ?? []),
+);
 
-const nf = new Intl.NumberFormat('pt-BR');
-const cf = new Intl.NumberFormat('pt-BR', { notation: 'compact', maximumFractionDigits: 1 });
-const selectCls =
-  'h-8 rounded-[var(--radius-control)] border border-[var(--border)] bg-[var(--surface)] px-2.5 text-[12.5px] text-[var(--title)] outline-none focus-visible:border-[var(--accent)] focus-visible:ring-2 focus-visible:ring-[var(--focus-ring)] focus-visible:ring-offset-1 focus-visible:ring-offset-[var(--surface)]';
-
-function isoDaysAgo(daysAgo: number) {
-  return new Date(Date.now() - daysAgo * 86400_000).toISOString().slice(0, 10);
-}
-
-function CallsByGrantChart({
-  data,
-  selectedGrantId,
-  onSelectGrant,
-}: {
-  data: DashboardUsage['byGrant'];
-  selectedGrantId: string;
-  onSelectGrant: (grantId: string) => void;
-}) {
-  if (!data.length) {
-    return (
-      <div className="flex h-48 items-center justify-center text-[13px] text-[var(--muted)]">
-        Nenhuma chamada por credencial neste período.
-      </div>
-    );
-  }
-
-  const max = Math.max(1, ...data.map((g) => g.calls));
-  const top = data.slice(0, 6);
-
-  return (
-    <ul className="space-y-2 pt-3">
-      {top.map((g) => {
-        const pct = Math.max(4, Math.round((g.calls / max) * 100));
-        const active = Boolean(g.grantId && selectedGrantId === g.grantId);
-        return (
-          <li key={g.grantId ?? g.grantName}>
-            <button
-              type="button"
-              disabled={!g.grantId}
-              onClick={() => g.grantId && onSelectGrant(active ? '' : g.grantId)}
-              className={cn(
-                'group block w-full text-left transition-opacity',
-                g.grantId ? 'cursor-pointer' : 'cursor-default',
-              )}
-              title={g.grantId ? 'Clique para filtrar por esta credencial' : undefined}
-            >
-              <div className="mb-1 flex items-baseline justify-between gap-2 text-[12.5px]">
-                <span className={cn('truncate font-medium', active ? 'text-[var(--accent-strong)]' : 'text-[var(--title)]')}>
-                  {g.grantName}
-                </span>
-                <span className="tabular shrink-0 text-[12px] text-[var(--muted)]">
-                  <strong className="font-semibold text-[var(--title)]">{nf.format(g.calls)}</strong>{' '}
-                  ({Math.round(g.share * 100)}%)
-                  {g.errors > 0 && <span className="ml-1.5 text-[var(--danger)]">· {g.errors} err</span>}
-                </span>
-              </div>
-              <div className="h-1.5 w-full overflow-hidden rounded-full bg-[var(--surface-muted)]">
-                <div
-                  className={cn(
-                    'h-full rounded-full transition-all',
-                    active ? 'bg-[var(--accent)]' : 'bg-[var(--chart-1)] group-hover:bg-[var(--accent)]',
-                  )}
-                  style={{ width: `${pct}%` }}
-                />
-              </div>
-            </button>
-          </li>
-        );
-      })}
-    </ul>
-  );
-}
-
-function OnboardingStrip({ installs, grants }: { installs: number; grants: number }) {
-  const steps = [
-    { done: installs > 0, title: 'Instale um conector ou API', href: '/installations', cta: 'Conectores' },
-    { done: grants > 0, title: 'Crie uma credencial', href: '/credentials/new', cta: 'Nova credencial' },
-    { done: false, title: 'Conecte seu agente abaixo', href: '#conectar', cta: 'Ver opções' },
-  ];
-  return (
-    <section className="mb-6 border-y border-[var(--border)] bg-[var(--surface-warm)]/45 px-4 py-3.5 sm:px-5">
-      <p className="eyebrow mb-2.5">Primeiros passos</p>
-      <ol className="grid gap-3 md:grid-cols-3">
-        {steps.map((s, i) => (
-          <li key={s.title} className="flex items-center gap-3">
-            <span
-              className={cn(
-                'grid size-6 shrink-0 place-items-center rounded-full text-[11.5px] font-semibold',
-                s.done
-                  ? 'bg-[var(--positive-soft)] text-[var(--positive)]'
-                  : 'border border-[var(--border-strong)] bg-[var(--surface)] text-[var(--title)]',
-              )}
-            >
-              {s.done ? <Check className="h-3.5 w-3.5" aria-label="Concluído" /> : i + 1}
-            </span>
-            <span className={cn('min-w-0 flex-1 text-[13px]', s.done ? 'text-[var(--muted)] line-through' : 'font-medium text-[var(--title)]')}>
-              {s.title}
-            </span>
-            {!s.done && (
-              <Link
-                href={s.href}
-                className="shrink-0 text-[12px] font-medium text-[var(--accent-strong)] underline-offset-4 hover:underline"
-              >
-                {s.cta}
-              </Link>
-            )}
-          </li>
-        ))}
-      </ol>
-    </section>
-  );
-}
-
-export default function DashboardPage() {
+export default function OverviewPage() {
   const me = useMe();
-  const installs = useApi<InstallationSummary[]>('/installations');
-  const grants = useApi<Grant[]>('/grants');
+  const connectors = useConnectors();
+  const grants = useApi<Grant[]>('/grants', { pollMs: POLL_MS });
+  const [filters, setFilters] = useState(defaultFilters);
+  const [measure, setMeasure] = useState<Measure>('calls');
+  const { usage, previous, error, busy, refresh } = useOverview(filters);
 
-  const [preset, setPreset] = useState<Preset>('7');
-  const [from, setFrom] = useState(() => isoDaysAgo(7));
-  const [to, setTo] = useState(() => isoDaysAgo(0));
-  const [installationId, setInstallationId] = useState('');
-  const [grantId, setGrantId] = useState('');
-
-  const usagePath = useMemo(() => {
-    const qs = new URLSearchParams();
-    if (preset === 'custom') {
-      if (from) qs.set('from', from);
-      if (to) qs.set('to', to);
-    } else {
-      qs.set('days', preset);
-    }
-    if (installationId) qs.set('installationId', installationId);
-    if (grantId) qs.set('grantId', grantId);
-    return `/stats/usage?${qs.toString()}`;
-  }, [preset, from, to, installationId, grantId]);
-
-  const logFilters = new URLSearchParams();
-  if (installationId) logFilters.set('installationId', installationId);
-  if (grantId) logFilters.set('grantId', grantId);
-
-  const usage = useApi<DashboardUsage>(usagePath);
-  const firstName = me.name.split(' ')[0];
-  const nInst = installs.data?.length ?? 0;
-  const nGrants = grants.data?.filter((g) => !g.revokedAt).length ?? 0;
-  const ready = installs.data && grants.data;
-  const hasFilters = preset !== '7' || Boolean(installationId) || Boolean(grantId);
-
-  function clearFilters() {
-    setPreset('7');
-    setFrom(isoDaysAgo(7));
-    setTo(isoDaysAgo(0));
-    setInstallationId('');
-    setGrantId('');
-  }
-  const sections = useMobileSections(['resumo', 'graficos', 'conectar'] as const);
+  const { installed, available } = connectors;
+  const ready = !connectors.loading && Boolean(grants.data);
+  const alerts = useMemo(() => alertsOf(me, installed, grants.data ?? []), [me, installed, grants.data]);
+  const connected = useMemo(() => connectedPlatforms(grants.data ?? []), [grants.data]);
+  const step = ready ? currentStep(installed.length, grants.data!) : null;
+  const failure = connectors.error ?? grants.error ?? error;
+  const retry = () => void refresh(connectors.reload, grants.reload);
 
   return (
-    <>
-      <PageHeader title={`Olá, ${firstName}`} description="Atividade do seu hub, chamadas por credencial e conexão rápida com seus agentes." />
-      <MobileSectionTabs {...sections} labels={{ resumo: 'Resumo', graficos: 'Gráficos', conectar: 'Conectar agente' }} />
-
-      {me.role === 'admin' && !me.mfaEnabled && (
-        <div className="mb-5 flex flex-wrap items-center gap-3 rounded-[var(--radius-card)] border border-[var(--warning-border)] bg-[var(--warning-soft)] px-4 py-3 text-[13px] text-[var(--warning)]">
-          <ShieldAlert className="h-4 w-4 shrink-0" aria-hidden="true" />
-          <span className="flex-1">Administradores precisam do MFA ativo para abrir o painel admin.</span>
-          <Link href="/settings#mfa" className="font-medium underline underline-offset-2">
-            Ativar MFA
-          </Link>
-        </div>
-      )}
-
-      {ready && (nInst === 0 || nGrants === 0) && <OnboardingStrip installs={nInst} grants={nGrants} />}
-
-      {/* Barra de filtros do Dashboard */}
-      <section aria-label="Filtros do painel" className={`mb-5 flex flex-wrap items-center gap-2 ${sections.current === 'conectar' ? 'max-lg:hidden' : ''}`}>
-        <div
-          role="group"
-          aria-label="Período"
-          className="inline-flex rounded-[var(--radius-control)] border border-[var(--border)] bg-[var(--surface)] p-0.5"
-        >
-          {(
-            [
-              ['1', '24 h'],
-              ['7', '7 dias'],
-              ['30', '30 dias'],
-              ['custom', 'Personalizado'],
-            ] as const
-          ).map(([val, label]) => (
-            <button
-              key={val}
-              type="button"
-              aria-pressed={preset === val}
-              onClick={() => setPreset(val)}
-              className={cn(
-                'h-7 cursor-pointer rounded-[6px] px-2.5 text-[12px] font-medium transition-colors',
-                preset === val
-                  ? 'bg-[var(--accent)] text-[var(--on-accent)]'
-                  : 'text-[var(--muted)] hover:text-[var(--title)]',
-              )}
-            >
-              {label}
-            </button>
-          ))}
-        </div>
-
-        {preset === 'custom' && (
-          <div className="flex items-center gap-1.5">
-            <input
-              type="date"
-              aria-label="Data inicial"
-              value={from}
-              max={to}
-              onChange={(e) => setFrom(e.target.value)}
-              className={selectCls}
-            />
-            <span className="text-[12px] text-[var(--muted)]">até</span>
-            <input
-              type="date"
-              aria-label="Data final"
-              value={to}
-              min={from}
-              max={isoDaysAgo(0)}
-              onChange={(e) => setTo(e.target.value)}
-              className={selectCls}
-            />
-          </div>
+    <MotionConfig reducedMotion="user">
+      <PageHeader title="Visão geral" description="Alertas, uso e saúde dos seus conectores." search={<OverviewSearch installed={installed} available={available} />}>
+        {ready && step === null && (
+          <>
+            <OverviewFiltersBar filters={filters} onChange={setFilters} connectors={installed.map(({ installation }) => installation)} grants={grants.data!} busy={busy} />
+            <Button size="icon" variant="outline" className="border-[var(--border-field)] bg-[var(--surface)]" aria-label="Atualizar dados" title="Atualizar dados" disabled={busy} onClick={retry}><RefreshCw className={cn(busy && 'animate-spin')} aria-hidden="true" /></Button>
+          </>
         )}
+        <Button variant="outline" asChild className="max-lg:hidden"><Link href="/installations?tab=all">Explorar conectores</Link></Button>
+      </PageHeader>
 
-        <SearchSelect
-          aria-label="Filtrar por conector"
-          className="w-full sm:w-48"
-          value={installationId}
-          onValueChange={setInstallationId}
-        >
-          <option value="">Todos os conectores</option>
-          {(installs.data ?? []).map((i) => (
-            <option key={i.id} value={i.id}>
-              {i.name}
-            </option>
-          ))}
-        </SearchSelect>
-
-        <SearchSelect
-          aria-label="Filtrar por credencial"
-          className="w-full sm:w-48"
-          value={grantId}
-          onValueChange={setGrantId}
-        >
-          <option value="">Todas as credenciais</option>
-          {(grants.data ?? []).map((g) => (
-            <option key={g.id} value={g.id}>
-              {g.name}
-              {g.revokedAt ? ' (revogada)' : ''}
-            </option>
-          ))}
-        </SearchSelect>
-
-        {hasFilters && (
-          <Button variant="ghost" size="sm" onClick={clearFilters}>
-            <X className="h-3.5 w-3.5" /> Limpar
-          </Button>
-        )}
-      </section>
-
-      {usage.error && <ErrorState message={usage.error} onRetry={usage.reload} />}
-
-      {usage.loading && !usage.data && (
-        <div className="space-y-6">
-          <Skeleton className="h-24 w-full" />
-          <div className="grid gap-6 lg:grid-cols-2">
-            <Skeleton className="h-56 w-full" />
-            <Skeleton className="h-56 w-full" />
-          </div>
-        </div>
-      )}
-
-      {usage.data && (
-        <div className="space-y-8 max-lg:space-y-0">
-          {/* Barra única de KPIs (incluindo tokens integrados) */}
-          <div className={sections.hiddenUnless('resumo')}><KpiStrip
-            items={[
-              {
-                label: 'Chamadas no período',
-                value: nf.format(usage.data.totals.calls),
-                hint: `${usage.data.from} → ${usage.data.to}`,
-              },
-              {
-                label: 'Tokens movimentados',
-                value: cf.format(usage.data.totals.totalTokens),
-                hint: `Acumulado da conta: ${nf.format(BigInt(usage.data.totals.accountTotalTokens))}`,
-              },
-              {
-                label: 'Taxa de sucesso',
-                value: usage.data.totals.calls
-                  ? `${Math.round((1 - usage.data.totals.errorRate) * 100)}%`
-                  : '—',
-                hint: `${nf.format(usage.data.totals.errors)} erro${usage.data.totals.errors === 1 ? '' : 's'}`,
-                tone: usage.data.totals.errorRate > 0.1 ? 'danger' : 'positive',
-              },
-              {
-                label: 'Latência mediana (p50)',
-                value: usage.data.totals.calls ? `${nf.format(usage.data.totals.p50Ms)} ms` : '—',
-                hint: usage.data.totals.calls ? `p95: ${nf.format(usage.data.totals.p95Ms)} ms` : 'Sem chamadas ainda',
-              },
-            ]}
-          /></div>
-
-          {/* Dois gráficos lado a lado em seção plana */}
-          <section className={`grid gap-6 border-b border-[var(--border)] pb-6 lg:grid-cols-2 lg:gap-0 lg:divide-x lg:divide-[var(--border)] ${sections.hiddenUnless('graficos')}`}>
-            <div className="min-w-0 lg:pr-8">
-              <div className="flex items-baseline justify-between gap-2">
-                <div>
-                  <h2 className="text-base font-semibold text-[var(--title)]">Chamadas totais por dia</h2>
-                  <p className="text-[12.5px] text-[var(--muted)]">Volume diário de execuções e erros no período selecionado.</p>
-                </div>
-                <Link href={logFilters.size ? `/logs?${logFilters}` : "/logs"} className="shrink-0 text-[12px] font-medium text-[var(--accent-strong)] hover:underline">
-                  Histórico de 30 dias
-                </Link>
-              </div>
-              <DailyCallsChart data={usage.data.byDay} />
-            </div>
-
-            <div className="min-w-0 lg:pl-8">
-              <div className="flex items-baseline justify-between gap-2">
-                <div>
-                  <h2 className="text-base font-semibold text-[var(--title)]">Chamadas por credencial</h2>
-                  <p className="text-[12.5px] text-[var(--muted)]">Distribuição por chave/OAuth. Clique em uma barra para filtrar.</p>
-                </div>
-                <Link href="/credentials" className="shrink-0 text-[12px] font-medium text-[var(--accent-strong)] hover:underline">
-                  Credenciais
-                </Link>
-              </div>
-              <CallsByGrantChart
-                data={usage.data.byGrant}
-                selectedGrantId={grantId}
-                onSelectGrant={(next) => setGrantId(next)}
-              />
-            </div>
+      {failure && <ErrorState message={failure} onRetry={retry} className="mb-4 shrink-0" />}
+      {step !== null && <FirstSteps step={step} installed={installed} available={available} />}
+      {step === null && !failure && (
+        <div aria-busy={busy} className="flex flex-1 flex-col gap-4 lg:-mx-1 lg:min-h-0 lg:overflow-y-auto lg:px-1 lg:[scrollbar-width:thin] [@media(max-height:740px)]:gap-2.5 [@media(min-height:860px)]:gap-6">
+          {ready && <AlertStrip alerts={alerts} />}
+          <section aria-labelledby="connect" className="shrink-0">
+            <h2 id="connect" className="mb-2 text-[16px] leading-6 text-[var(--title)]">Conectar ao Plugway</h2>
+            <PlatformConnect popover connected={connected} />
           </section>
+          {usage ? <Indicators usage={usage} previous={previous} period={filters.period} /> : <IndicatorsSkeleton />}
+          <div className="grid flex-1 gap-x-8 gap-y-4 lg:min-h-[232px] lg:grid-cols-[4fr_3fr] min-[1400px]:grid-cols-[3fr_2fr]">
+            {usage ? (
+              <>
+                <ConsumptionChart usage={usage} measure={measure} onMeasure={setMeasure} busy={busy} text={periodText(filters)} />
+                <TopConsumers usage={usage} measure={measure} />
+              </>
+            ) : <><ChartSkeleton /><ChartSkeleton /></>}
+          </div>
+          {ready && usage ? <ConnectorsHealth connectors={installed} usage={usage} /> : <HealthSkeleton />}
         </div>
       )}
-
-      {/* Seção Conecte seu agente com botões coloridos e logos oficiais */}
-      <section id="conectar" className={`mt-6 ${sections.hiddenUnless('conectar')}`}>
-        <div className="mb-4">
-          <h2 className="text-[15px] font-semibold text-[var(--title)]">Conecte seu agente</h2>
-          <p className="mt-0.5 text-[12.5px] text-[var(--muted)]">
-            Escolha a plataforma para abrir o instalador direto ou copiar a configuração pronta.
-          </p>
-        </div>
-        <PlatformConnect popover />
-      </section>
-    </>
+    </MotionConfig>
   );
 }
+
+const ChartSkeleton = () => (
+  <div aria-hidden="true" className="flex min-h-52 flex-col gap-3 border-t border-[var(--border-field)] pt-3">
+    <div className="flex justify-between"><Skeleton className="h-6 w-32" /><Skeleton className="h-8 w-40" /></div>
+    <Skeleton className="flex-1" />
+  </div>
+);

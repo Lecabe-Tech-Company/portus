@@ -101,9 +101,9 @@ function AvailableTile({ item, size, actions }: { item: AvailableConnector; size
 
 function TileHead({ logo, name, category, href, aside, strong }: { logo: ReactNode; name: string; category: string; href: string; aside?: ReactNode; strong?: boolean }) {
   return (
-    <div className="flex items-start gap-3">
+    <div className="flex flex-wrap items-start gap-x-3 gap-y-1">
       {logo}
-      <div className="min-w-0 flex-1">
+      <div className="min-w-0 flex-[1_1_9rem]">
         <h3 className={cn('display text-[16px] leading-6 [overflow-wrap:anywhere]', !strong && 'text-[var(--title)]')}><Link href={href} className="line-clamp-2 underline-offset-4 hover:underline">{name}</Link></h3>
         <p className={cn('truncate text-[12px] leading-4', strong ? 'opacity-70' : 'text-[var(--muted)]')} title={category}>{category}</p>
       </div>
