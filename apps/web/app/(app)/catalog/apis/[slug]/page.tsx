@@ -15,7 +15,7 @@ import { Skeleton } from '@/components/ui/skeleton';
 import { useApi } from '@/lib/hooks';
 import { officialApiAuthLabels, type OfficialRestApi, type RestApiDefinitionSummary } from '@/lib/types';
 
-const BACK = { label: 'Marketplace', href: '/catalog?tipo=rest' };
+const BACK = { label: 'Modelos prontos', href: '/catalog/apis' };
 
 /** O que a pessoa precisa ter em mãos, no lugar onde depois ficará a fachada da instância. */
 function Requirements({ model }: { model: OfficialRestApi }) {

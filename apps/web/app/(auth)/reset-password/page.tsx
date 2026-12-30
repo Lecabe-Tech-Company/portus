@@ -1,17 +1,16 @@
 'use client';
 
-import Link from 'next/link';
 import { Suspense, useState } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
-import { AuthLayout } from '@/components/auth/auth-layout';
-import { AuthField, FormAlert, SubmitButton } from '@/components/auth/auth-field';
+import { FormAlert, NewPasswordField, SubmitButton } from '@/components/auth/auth-field';
+import { AuthLayout, AuthLink } from '@/components/auth/auth-layout';
 import { api, errorMessage, fieldErrors } from '@/lib/api';
 
 function ResetForm() {
   const router = useRouter();
   const token = useSearchParams().get('token') ?? '';
   const [password, setPassword] = useState('');
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(token ? null : 'O link está incompleto. Abra o link do email de novo ou peça outro.');
   const [fields, setFields] = useState<Record<string, string>>({});
   const [loading, setLoading] = useState(false);
 
@@ -30,32 +29,23 @@ function ResetForm() {
     }
   }
 
-  if (!token) return <FormAlert>O link está incompleto. <Link className="font-medium underline" href="/forgot-password">Pedir outro link</Link></FormAlert>;
-
   return (
-    <form onSubmit={submit} className="grid gap-5" noValidate>
-      {error && !fields.password && <FormAlert>{error} <Link className="font-medium underline" href="/forgot-password">Pedir outro link</Link></FormAlert>}
-      <AuthField
-        id="password"
-        label="Nova senha"
-        type="password"
-        showToggle
-        autoComplete="new-password"
-        required
-        minLength={10}
-        value={password}
-        onChange={(e) => setPassword(e.target.value)}
-        error={fields.password}
-      />
-      <p className="-mt-3 text-[12.5px] text-[var(--muted)]">Mínimo de 10 caracteres. Todas as sessões abertas serão encerradas.</p>
-      <SubmitButton loading={loading}>Salvar nova senha</SubmitButton>
+    <form onSubmit={submit} className="grid gap-4" noValidate>
+      {error && !fields.password && <FormAlert>{error}</FormAlert>}
+      {error && !fields.password && <span><AuthLink href="/forgot-password">Pedir outro link</AuthLink></span>}
+      {token && (
+        <>
+          <NewPasswordField id="password" label="Nova senha" focusFirst value={password} onChange={(e) => setPassword(e.target.value)} error={fields.password} />
+          <SubmitButton loading={loading}>Salvar senha</SubmitButton>
+        </>
+      )}
     </form>
   );
 }
 
 export default function ResetPasswordPage() {
   return (
-    <AuthLayout title="Escolha uma nova senha">
+    <AuthLayout title="Crie outra senha" description="Ao salvar, todas as sessões abertas são encerradas." footer={<AuthLink href="/login">Voltar para a entrada</AuthLink>}>
       <Suspense>
         <ResetForm />
       </Suspense>

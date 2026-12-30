@@ -2,10 +2,10 @@ import { Badge, StatusBadge, type StatusTone } from '@/components/ui/badge';
 import type { CallStatus, HttpMethod, InstallationStatus, Transport } from '@/lib/types';
 
 const installation: Record<InstallationStatus, { tone: StatusTone; label: string }> = {
-  ok: { tone: 'positive', label: 'Saudável' },
+  ok: { tone: 'positive', label: 'Conectado' },
   pending: { tone: 'neutral', label: 'Conectando' },
-  error: { tone: 'destructive', label: 'Com erro' },
-  needs_auth: { tone: 'warning', label: 'Autorizar' },
+  error: { tone: 'warning', label: 'Instável' },
+  needs_auth: { tone: 'destructive', label: 'Requer autenticação' },
   disabled: { tone: 'neutral', label: 'Desativado' },
 };
 
@@ -13,9 +13,10 @@ export const INSTALLATION_STATUS_LABEL = Object.fromEntries(
   Object.entries(installation).map(([k, v]) => [k, v.label]),
 ) as Record<InstallationStatus, string>;
 
-export function InstallationStatusBadge({ status }: { status: InstallationStatus }) {
+/** `compact` deixa só o ícone, para quando estar tudo bem é o esperado; o rótulo continua para leitor de tela. */
+export function InstallationStatusBadge({ status, compact, className }: { status: InstallationStatus; compact?: boolean; className?: string }) {
   const s = installation[status];
-  return <StatusBadge tone={s.tone} label={s.label} />;
+  return <StatusBadge tone={s.tone} label={s.label} compact={compact} className={className} />;
 }
 
 const call: Record<CallStatus, { tone: StatusTone; label: string }> = {

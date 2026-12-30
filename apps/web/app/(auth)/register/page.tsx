@@ -1,10 +1,10 @@
 'use client';
 
-import Link from 'next/link';
 import { useState } from 'react';
 import { MailCheck } from 'lucide-react';
-import { AuthLayout } from '@/components/auth/auth-layout';
-import { AuthField, FormAlert, SubmitButton } from '@/components/auth/auth-field';
+import { AuthField, FormAlert, NewPasswordField, SubmitButton, linkButton } from '@/components/auth/auth-field';
+import { AuthLayout, AuthLink } from '@/components/auth/auth-layout';
+import { ResendVerification } from '@/components/auth/resend-verification';
 import { api, errorMessage, fieldErrors } from '@/lib/api';
 
 export default function RegisterPage() {
@@ -34,47 +34,28 @@ export default function RegisterPage() {
 
   if (done) {
     return (
-      <AuthLayout title="Confira seu email" description={<>Enviamos um link de confirmação para <strong className="text-[var(--title)]">{form.email}</strong>. Ele vale por 24 horas.</>}>
-        <div role="status" className="grid place-items-center rounded-[var(--radius-card)] border border-[var(--border)] px-6 py-8 text-center">
-          <MailCheck className="h-8 w-8 text-[var(--accent-strong)]" aria-hidden="true" />
-          <p className="mt-3 text-[13.5px] text-[var(--muted)]">Não chegou? Veja o spam ou tente entrar para reenviar o link.</p>
-          <Link href="/login" className="mt-4 text-[13.5px] font-medium text-[var(--accent-strong)] hover:underline">
-            Ir para o login
-          </Link>
+      <AuthLayout
+        icon={MailCheck}
+        title="Abra seu email"
+        description={<span role="status">Enviamos um link de confirmação para <strong className="font-semibold text-[var(--title)]">{form.email}</strong>. Ele vale por 24 horas.</span>}
+        footer={<>Email errado? <button type="button" onClick={() => setDone(false)} className={`${linkButton} min-h-10 text-[14px]`}>Corrigir</button></>}
+      >
+        <p className="text-[14px] text-[var(--muted)]">Não chegou? Veja o spam ou peça outro link.</p>
+        <div className="mt-4 flex flex-wrap items-start gap-x-6">
+          <AuthLink href="/login">Ir para a entrada</AuthLink>
+          <ResendVerification email={form.email} startWaiting />
         </div>
       </AuthLayout>
     );
   }
 
   return (
-    <AuthLayout
-      title="Crie sua conta"
-      footer={
-        <>
-          Já tem conta?{' '}
-          <Link href="/login" className="font-medium text-[var(--accent-strong)] hover:underline">
-            Entrar
-          </Link>
-        </>
-      }
-    >
-      <form onSubmit={submit} className="grid gap-5" noValidate>
+    <AuthLayout title="Crie sua conta" footer={<>Já tem conta? <AuthLink href="/login">Entrar</AuthLink></>}>
+      <form onSubmit={submit} className="grid gap-4" noValidate>
         {error && !Object.keys(fields).length && <FormAlert>{error}</FormAlert>}
-        <AuthField id="name" label="Nome" autoComplete="name" required value={form.name} onChange={set('name')} error={fields.name} />
+        <AuthField id="name" label="Nome" autoComplete="name" focusFirst required value={form.name} onChange={set('name')} error={fields.name} />
         <AuthField id="email" label="Email" type="email" autoComplete="email" required value={form.email} onChange={set('email')} error={fields.email} placeholder="voce@empresa.com" />
-        <AuthField
-          id="password"
-          label="Senha"
-          type="password"
-          showToggle
-          autoComplete="new-password"
-          required
-          minLength={10}
-          value={form.password}
-          onChange={set('password')}
-          error={fields.password}
-        />
-        <p className="-mt-3 text-[12.5px] text-[var(--muted)]">Mínimo de 10 caracteres.</p>
+        <NewPasswordField id="password" label="Senha" value={form.password} onChange={set('password')} error={fields.password} />
         <SubmitButton loading={loading}>Criar conta</SubmitButton>
       </form>
     </AuthLayout>
