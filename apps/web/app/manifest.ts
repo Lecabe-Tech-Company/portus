@@ -21,8 +21,8 @@ export default function manifest(): MetadataRoute.Manifest {
       { src: '/icon-maskable-512.png', sizes: '512x512', type: 'image/png', purpose: 'maskable' },
     ],
     shortcuts: [
-      { name: 'Credenciais', url: '/credentials' },
-      { name: 'Instalar MCP', url: '/installations/new' },
+      { name: 'Conexões', url: '/credentials' },
+      { name: 'Conectores', url: '/installations' },
     ],
   };
 }

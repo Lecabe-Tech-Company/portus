@@ -2,7 +2,7 @@ import Link from 'next/link';
 import { ArrowUpCircle, BookOpen, RefreshCw, Wrench } from 'lucide-react';
 import { ConnectorLogo } from '@/components/connector-logo';
 import { InstallationStatusBadge } from '@/components/status';
-import { Badge, StatusBadge } from '@/components/ui/badge';
+import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import type { InstallationDetail, Transport } from '@/lib/types';
 import { ConnectorHero, HERO_LOGO } from './connector-hero';
@@ -41,7 +41,7 @@ export function ConnectorSummary({ inst, category, description, diagnosis, busy,
 }) {
   const fix = diagnosis?.fix;
   const tone = diagnosis && diagnosis.tone !== 'neutral' ? diagnosis.tone : 'default';
-  const showsRawError = diagnosis?.tone === 'danger' && inst.lastError && !inst.lastError.endsWith(diagnosis.text);
+  const showsRawError = diagnosis?.canRetry && inst.lastError && !inst.lastError.endsWith(diagnosis.text);
   return (
     <ConnectorHero
       tone={tone}
@@ -66,10 +66,9 @@ export function ConnectorSummary({ inst, category, description, diagnosis, busy,
       }
       aside={
         <>
-          {/* O rótulo da lista é "Autorizar"; ao lado de um botão ele pareceria outra ação. */}
-          {inst.status === 'needs_auth' ? <StatusBadge tone="warning" label="Sem acesso" /> : <InstallationStatusBadge status={inst.status} />}
+          <InstallationStatusBadge status={inst.status} />
           {onGuide && <Button variant="ghost" onClick={onGuide}><BookOpen /> Ver guia</Button>}
-          {diagnosis?.tone === 'danger' && (
+          {diagnosis?.canRetry && (
             <Button variant="ghost" onClick={onRetry} loading={busy === 'refresh'}><RefreshCw /> Tentar de novo</Button>
           )}
           {fix?.kind === 'reconnect' && <Button asChild><Link href={reconnectHref(inst.id)}>{fix.label}</Link></Button>}
