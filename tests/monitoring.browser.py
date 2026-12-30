@@ -77,6 +77,11 @@ def check_usage(page, width):
     expect(page.locator("tbody")).to_contain_text("ferramenta-13")
 
 
+def press_if_there(button):
+    """The list also loads on scroll, so the button may leave between looking and clicking: do both in one step."""
+    button.evaluate_all("buttons => buttons.forEach(button => button.click())")
+
+
 def check_calls(page, width):
     """Histórico completo, sem repetir nem pular, com a causa provável e o código para suporte no detalhe."""
     calls = page.locator("tbody tr button")
@@ -95,15 +100,13 @@ def check_calls(page, width):
     for _ in range(60):
         if older.count():
             break
-        if more.count():
-            more.click()
+        press_if_there(more)
     expect(calls).to_have_count(1000)
     older.click()
     for _ in range(10):
         if calls.count() == TOTAL:
             break
-        if more.count():
-            more.click()
+        press_if_there(more)
         page.wait_for_timeout(50)
     seen = [int(name.removeprefix("call-")) for name in calls.all_text_contents()]
     assert seen == list(range(TOTAL)), (len(seen), seen[:5])

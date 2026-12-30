@@ -19,10 +19,13 @@ function ThemeToggle() {
 }
 
 /** Barra das páginas de leitura, abertas a quem não entrou. */
-export function PublicHeader() {
+export function PublicHeader({ section }: { section?: { label: string; href: string } }) {
   return (
     <header className="sticky top-0 z-20 flex min-h-14 items-center justify-between gap-4 border-b border-[var(--border)] bg-[var(--background)] px-4 sm:px-8">
-      <Logo />
+      <div className="flex items-center gap-3">
+        <Logo />
+        {section && <Link href={section.href} className="inline-flex max-[359px]:hidden min-h-10 items-center text-[14px] text-[var(--muted)] hover:text-[var(--title)] hover:underline">{section.label}</Link>}
+      </div>
       <div className="flex items-center gap-2">
         <ThemeToggle />
         <Link href="/login" className="inline-flex h-10 items-center rounded-[var(--radius-control)] px-3 text-[14px] font-[475] text-[var(--accent-strong)] hover:bg-[var(--accent-soft)]">Entrar</Link>
