@@ -5,7 +5,7 @@ Uso sem sessão (o que o Baseline roda): python tests/company.browser.py --origi
 Uso com a API real: ... --api http://127.0.0.1:3001 --session <cookie da sessão> [--shots pasta]
   O dono usa a API real. A visão de quem não é dono sempre é simulada: o papel de membro não existe na API desta entrega.
 Capturas (--shots pasta, com a API real do dono; cada nome vale para desktop e mobile):
-  settings-data-<desktop|mobile>.png        Configurações, "Seus dados"; --settings-only tira só esta, também na versão sem a página Company
+  settings-data-<desktop|mobile>.png        Configurações, "Dados e conta"; --settings-only tira só esta, também na versão sem a página Company
   company-owner-<...>.png                   Company do dono
   company-error-<...>.png                   erro local do campo (nome vazio)
   company-server-error-<...>.png            recusa do servidor ("Nome recusado"), simulada, só sem --session
@@ -116,10 +116,10 @@ def shot(page, name):
 
 def settings_shot(page, label):
     page.goto(args.origin + "/settings", wait_until="networkidle")
-    heading = page.get_by_text("Seus dados", exact=True).first
+    heading = page.get_by_role("heading", name="Dados e conta", exact=True)
     expect(heading).to_be_visible()
     heading.scroll_into_view_if_needed()
-    no_overflow(page, "Seus dados " + label)
+    no_overflow(page, "Dados e conta " + label)
     shot(page, f"settings-data-{label}.png")
 
 
@@ -275,4 +275,4 @@ with sync_playwright() as runtime:
         assert not errors, errors
         context.close()
     browser.close()
-print("company.browser.py passou (" + ("só Configurações, Seus dados" if args.settings_only else "API real do dono; membro simulado" if real else "API simulada; membro simulado") + ")")
+print("company.browser.py passou (" + ("só Configurações, Dados e conta" if args.settings_only else "API real do dono; membro simulado" if real else "API simulada; membro simulado") + ")")
