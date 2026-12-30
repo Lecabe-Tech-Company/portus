@@ -1,10 +1,11 @@
 'use client';
 
-import Link from 'next/link';
 import { Suspense, useEffect, useRef, useState } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
-import { AuthLayout } from '@/components/auth/auth-layout';
+import { MailCheck, MailX } from 'lucide-react';
 import { FormAlert } from '@/components/auth/auth-field';
+import { AuthLayout, AuthLink } from '@/components/auth/auth-layout';
+import { Pending } from '@/components/ui/skeleton';
 import { api, errorMessage } from '@/lib/api';
 
 function Verify() {
@@ -14,6 +15,7 @@ function Verify() {
   const once = useRef(false);
 
   useEffect(() => {
+    // O link vale uma vez: em desenvolvimento o efeito roda em dobro e gastaria o código.
     if (once.current) return;
     once.current = true;
     if (!token) {
@@ -26,23 +28,20 @@ function Verify() {
       .catch((err) => setError(errorMessage(err)));
   }, [token, router]);
 
-  if (!error) return <p className="text-[14px] text-[var(--muted)]" role="status">Confirmando…</p>;
+  if (!error) {
+    return <AuthLayout icon={MailCheck} title="Confirmando seu email"><Pending label="Leva só um instante" /></AuthLayout>;
+  }
   return (
-    <div className="grid gap-4">
+    <AuthLayout icon={MailX} title="O link não funcionou" footer={<AuthLink href="/login">Entrar e pedir outro link</AuthLink>}>
       <FormAlert>{error}</FormAlert>
-      <Link href="/login" className="text-[13.5px] font-medium text-[var(--accent-strong)] hover:underline">
-        Entrar e pedir um novo link
-      </Link>
-    </div>
+    </AuthLayout>
   );
 }
 
 export default function VerifyEmailPage() {
   return (
-    <AuthLayout title="Confirmando seu email">
-      <Suspense>
-        <Verify />
-      </Suspense>
-    </AuthLayout>
+    <Suspense>
+      <Verify />
+    </Suspense>
   );
 }

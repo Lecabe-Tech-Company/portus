@@ -5,7 +5,7 @@ import { Search } from 'lucide-react';
 import { controlClasses } from '@/components/ui/input';
 import { cn } from '@/lib/utils';
 
-const isTyping = (target: EventTarget | null) => target instanceof HTMLElement && Boolean(target.closest('input, textarea, select, [contenteditable]'));
+export const isTyping = (target: EventTarget | null) => target instanceof HTMLElement && Boolean(target.closest('input, textarea, select, [contenteditable]'));
 
 /** Busca da página. `shortcut` liga a tecla "/" a este campo; use em um só por tela. */
 export function SearchField({ label, value, onChange, shortcut = false, className }: {

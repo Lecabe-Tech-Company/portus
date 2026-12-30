@@ -20,7 +20,7 @@ export function embedAllowed(src: string | null | undefined): src is string {
 export function ConnectorVideo({ src, title }: { src: string | null | undefined; title: string }) {
   if (!embedAllowed(src)) return null;
   return (
-    <div className="relative w-full overflow-hidden rounded-[var(--radius-control)] border border-[var(--border)] bg-black pt-[56.25%]">
+    <div className="relative w-full overflow-hidden rounded-xl bg-black pt-[56.25%]">
       <iframe
         src={src}
         title={title}
@@ -39,7 +39,7 @@ type GuideVars = { callbackUrl?: string | null; clientMetadataUrl?: string | nul
 /** Guia de configuração do autor (RN-OC-013), com a URL de callback inserida pelo sistema. */
 export function SetupGuide({ source, vars, title = 'Como configurar este conector' }: { source: string; vars?: GuideVars; title?: string }) {
   return (
-    <section className="grid min-w-0 gap-2 rounded-[var(--radius-control)] border border-[var(--border)] bg-[var(--surface)]/75 px-4 py-3">
+    <section className="grid min-w-0 gap-2 rounded-xl bg-[var(--tile)] px-4 py-3">
       <p className="flex items-center gap-2 text-[13px] font-semibold text-[var(--title)]">
         <Wrench className="h-3.5 w-3.5" aria-hidden="true" /> {title}
       </p>
@@ -63,7 +63,7 @@ export function ConnectorGuides({
   vars?: GuideVars;
 }) {
   return (
-    <div className="grid min-w-0 max-w-3xl gap-6">
+    <div className="grid min-w-0 max-w-[760px] gap-6">
       {embedAllowed(videoUrl) && (
         <section className="grid gap-2">
           <p className="flex items-center gap-2 text-[13px] font-semibold text-[var(--title)]">
@@ -81,7 +81,7 @@ export function ConnectorGuides({
         </section>
       )}
       {setupGuide && <SetupGuide source={setupGuide} vars={vars} />}
-      <p className="text-[12px] text-[var(--muted)]">Conteúdo escrito pelo autor do conector e revisado na aprovação do catálogo.</p>
+      <p className="text-[13px] text-[var(--muted)]">Conteúdo escrito pelo autor do conector e revisado na aprovação do catálogo.</p>
     </div>
   );
 }

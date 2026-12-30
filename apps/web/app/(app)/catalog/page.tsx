@@ -1,7 +1,7 @@
-import { Suspense } from 'react';
-import { SkeletonRows } from '@/components/ui/skeleton';
-import { Marketplace } from './marketplace';
+import { redirect } from 'next/navigation';
 
-export default function CatalogPage() {
-  return <Suspense fallback={<SkeletonRows count={5} rowHeight={70} />}><Marketplace /></Suspense>;
+/** O antigo Marketplace virou o catálogo de Conectores; as APIs prontas têm página própria. */
+export default async function CatalogPage({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
+  const { tipo } = await searchParams;
+  redirect(tipo === 'rest' ? '/catalog/apis' : '/installations?tab=all');
 }

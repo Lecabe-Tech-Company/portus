@@ -41,12 +41,12 @@ const STATUS_COLOR: Partial<Record<StatusTone, string>> = {
 };
 
 /** Estado discreto: ícone e texto, sem fundo. A cor só reforça o rótulo. */
-export function StatusBadge({ tone = 'neutral', label, className }: { tone?: StatusTone; label: string; className?: string }) {
+export function StatusBadge({ tone = 'neutral', label, compact, className }: { tone?: StatusTone; label: string; compact?: boolean; className?: string }) {
   const Icon = STATUS_ICON[tone] ?? Circle;
   return (
-    <span className={cn('inline-flex min-h-5 items-center gap-1 whitespace-nowrap text-[13px] font-[475] leading-5', STATUS_COLOR[tone] ?? 'text-[var(--muted)]', className)}>
+    <span title={compact ? label : undefined} className={cn('inline-flex min-h-5 items-center gap-1 whitespace-nowrap text-[13px] font-[475] leading-5', STATUS_COLOR[tone] ?? 'text-[var(--muted)]', className)}>
       <Icon className="size-3.5 shrink-0" strokeWidth={2} aria-hidden="true" />
-      {label}
+      {compact ? <span className="sr-only">{label}</span> : label}
     </span>
   );
 }
