@@ -8,7 +8,7 @@ export interface KpiItem {
   tone?: 'default' | 'positive' | 'warning' | 'danger';
 }
 
-
+/** Números abertos na página, separados por uma linha fina, sem caixa. */
 export function KpiStrip({ items, className }: { items: KpiItem[]; className?: string }) {
   const cols =
     items.length === 2
@@ -19,19 +19,19 @@ export function KpiStrip({ items, className }: { items: KpiItem[]; className?: s
   return (
     <dl
       className={cn(
-        'grid grid-cols-2 gap-2.5',
+        'grid grid-cols-2 gap-x-6 gap-y-4',
         cols,
         className,
       )}
     >
       {items.map((item) => (
-        <div key={item.label} className="min-w-0 rounded-[var(--radius-card)] border border-[var(--border)] bg-[var(--surface)] px-3 py-3 sm:px-4">
-          <dt className="text-xs font-medium text-[var(--muted)]">
+        <div key={item.label} className="min-w-0 border-t border-[var(--border-field)] pt-2">
+          <dt className="text-[13px] font-[475] leading-5 text-[var(--muted)]">
             {item.label}
           </dt>
           <dd
             className={cn(
-              'tabular mt-1 break-words text-[22px] font-semibold leading-7 tracking-[-0.02em] text-[var(--title)]',
+              'display tabular mt-1 break-words text-[28px] leading-8 text-[var(--title)]',
               item.tone === 'positive' && 'text-[var(--positive)]',
               item.tone === 'warning' && 'text-[var(--warning)]',
               item.tone === 'danger' && 'text-[var(--danger)]',

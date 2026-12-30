@@ -52,7 +52,7 @@ export function CodeCopyField({
         aria-label={ariaLabel ?? `Copiar ${value}`}
         title={copied ? 'Copiado!' : 'Copiar'}
         className={cn(
-          'grid size-5 shrink-0 cursor-pointer place-items-center rounded text-[var(--muted)] transition-colors hover:bg-[var(--surface)] hover:text-[var(--title)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--focus-ring)]',
+          'grid size-5 shrink-0 cursor-pointer place-items-center rounded text-[var(--muted)] transition-colors hover:bg-[var(--surface)] hover:text-[var(--title)]',
           copied && 'text-[var(--positive)]',
         )}
       >

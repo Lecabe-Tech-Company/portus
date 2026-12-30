@@ -23,183 +23,249 @@
   --color-border: var(--border);
   --color-input: var(--border);
   --color-ring: var(--accent);
-  --color-highlight: var(--golden);
 }
 
 /*
  * Design System Plugway (ver design-system/plugway/MASTER.md)
- * Paleta oficial:
- *   Deep Forest     #0F3D3A
- *   Golden Hour     #F4B13B
- *   Terracotta Clay #E0745E
- *   Warm Sand       #F2E6D6
- *
- * Light-first quente (#FAF7F2 + superfícies brancas + sidebar Deep Forest),
- * com modo escuro neutro opcional via [data-theme="dark"].
+ * Identidade: grafite #22211F (base), cobre #F2A17B (marca) e líquen #C4CC97 (ferramentas e skills).
+ * Neutros quentes derivados do grafite. O cobre nunca é cor de texto no claro: use --accent-strong.
  */
 :root {
   color-scheme: light;
 
   /* Paleta da marca */
-  --deep-forest: #0F3D3A;
-  --golden: #F4B13B;
-  --terracotta: #E0745E;
-  --warm-sand: #F2E6D6;
+  --graphite: #22211F;
+  --copper: #F2A17B;
+  --lichen: #C4CC97;
 
   /* Superfícies */
-  --background: #FAF7F2;
+  --background: #F6F3EE;
+  --watermark: #EFEBE4;
   --surface: #FFFFFF;
-  --surface-warm: #F2E6D6;
-  --surface-muted: #F3ECE2;
-  --surface-footer: #F6F1E9;
-  --surface-identity: #F2E6D6;
-  --selection: #F2E6D6;
-  --sidebar: #0F3D3A;
-  --sidebar-text: #D7E5E3;
-  --sidebar-muted: #93B5B1;
-  --sidebar-border: rgba(242, 230, 214, 0.14);
-  --sidebar-hover: rgba(242, 230, 214, 0.08);
-  --sidebar-active: rgba(244, 177, 59, 0.18);
-  --sidebar-active-text: #FAF7F2;
-  --sidebar-active-icon: #F4B13B;
-  --border: #E6DDD0;
-  --border-strong: #D2C3AE;
-  --overlay: rgba(7, 28, 26, 0.52);
+  --surface-warm: #E9E3D9;
+  --surface-muted: #EEEAE3;
+  --surface-hover: #E8E3DB;
+  --surface-footer: #EEEAE3;
+  --tile: #E9E3D9;
+  --tile-strong: #22211F;
+  --skeleton: #D9D1C4;
+  --selection: #E8E3DB;
+  --selected: #D0C5B4;
+  --on-selected: #22211F;
+  --border: #DDD7CD;
+  --border-field: #CEC6B9;
+  --border-strong: #8A8378;
+  --overlay: rgba(34, 33, 31, .56);
 
-  /* Texto */
-  --title: #0D2624;
-  --text: #273D3B;
-  /* UX-01: 4,8:1 ou mais sobre todas as superfícies claras (antes 4,1:1 sobre --surface-warm). */
-  --muted: #566865;
-  --muted-light: #566865;
-  --placeholder: #5E706D;
+  /* Navegação: um tom abaixo da página */
+  --wordmark: #97451F;
+  --sidebar: #EDE8E0;
+  --sidebar-text: #3B3935;
+  --sidebar-muted: #5C574F;
+  --sidebar-border: #DDD7CD;
+  --sidebar-hover: #E2DCD2;
+  --sidebar-active: #D0C5B4;
+  --sidebar-active-text: #22211F;
 
-  /* Ação primária (Deep Forest no claro) */
-  --accent: #0F3D3A;
-  --on-accent: #FAF7F2;
-  --accent-hover: #0B2E2C;
-  --accent-light: #195954;
-  --accent-mid: #0F3D3A;
-  --accent-strong: #0B2E2C;
-  --accent-soft: #E6F0EE;
-  --accent-sky: #F2E6D6;
-  /* UX-01: anel de foco sólido, 7,6:1 sobre o fundo (antes 1,7:1). */
-  --focus-ring: #195954;
-  --highlight: #F4B13B;
+  /* Texto: 4,5:1 ou mais sobre todas as superfícies claras */
+  --title: #22211F;
+  --text: #3B3935;
+  --muted: #5F5A52;
+  --placeholder: #5F5A52;
 
-  /* Semântica — contraste WCAG AA >= 4.5:1 validado */
-  --positive: #166534;
-  --positive-soft: #E9F6EE;
-  --positive-border: #C3E6CF;
-  --warning: #8A5A00;
-  --warning-soft: #FDF3DC;
-  --warning-border: #F2D694;
-  --danger: #A93E29;
-  --danger-hover: #8C3120;
-  --danger-soft: #FCECE8;
-  --danger-border: #F1C5BA;
-  --info: #0F3D3A;
-  --info-soft: #E6F0EE;
-  --info-border: #C4DCD8;
-  --success: #166534;
+  /* Marca: ação primária em cobre cheio, ação secundária em cobre diluído */
+  --accent: #F2A17B;
+  --on-accent: #22211F;
+  --accent-hover: #EE8F63;
+  --accent-soft: #FCE6DB;
+  --accent-soft-hover: #F9D6C5;
+  --accent-strong: #97451F;
+  --supporting: #C4CC97;
+  --on-supporting: #22211F;
+  --focus-ring: #22211F;
+  --focus-halo: #F2A17B;
 
-  /* Marcadores */
-  --marker-peach: #E0745E;
-  --marker-mint: #166534;
-  --marker-pink: #0F3D3A;
-  --marker-sky: #F4B13B;
+  /* Estados: a cor só reforça o ícone e o texto */
+  --positive: #4B6420;
+  --positive-soft: #E9EDD8;
+  --positive-border: #BFC99A;
+  --warning: #7A5200;
+  --warning-soft: #FDF4DC;
+  --warning-border: #DDB450;
+  --danger: #A3262A;
+  --danger-hover: #841C20;
+  --danger-soft: #FBE9E7;
+  --danger-border: #E3A9A5;
+  --info: #22211F;
+  --info-soft: #E9E3D9;
+  --info-border: #CEC6B9;
 
   /* Gráficos */
-  --chart-1: #0F3D3A;
-  --chart-2: #F4B13B;
-  --chart-3: #E0745E;
-  --chart-4: #2A7B74;
-  --chart-5: #8A5A00;
-  --chart-6: #166534;
-  --chart-grid: #EAE1D5;
+  --chart-success: #2F7DB0;
+  --chart-error: #D9673A;
+  --chart-1: #6F8A2E;
+  --chart-2: #8E4E8C;
+  --chart-3: #AD7A0C;
+  --chart-4: #0E8F86;
+  --chart-5: #5560C4;
+  --chart-grid: #DDD7CD;
+  --chart-rest: #8F877A;
 
-  /* Geometria plana */
-  --shadow-soft: none;
-  --shadow-card: none;
-  --shadow-control: none;
-  --shadow-pop: none;
-  --shadow-modal: 0 20px 50px -24px rgba(7, 28, 26, 0.35);
-  --radius-card: 10px;
-  --radius-modal: 14px;
+  /* Logos pretos, como GitHub e Notion, precisam de fundo claro nos dois temas */
+  --logo-tile: #FFFFFF;
+  --logo-line: #DDD7CD;
+
+  /* Geometria: grade de 8 pontos, 4 só como meio passo */
+  --shadow-modal: 0 20px 50px -24px rgba(34, 33, 31, .45);
+  --radius-card: 12px;
+  --radius-tile: 16px;
+  --radius-modal: 16px;
   --radius-control: 8px;
   --radius-field: 8px;
-  --control-height: 34px;
   --sidebar-width: 248px;
   --sidebar-width-collapsed: 64px;
-  --auth-input-bg: #FFFFFF;
-  --font-heading: var(--font-sans);
+  --bar-height: 48px;
+
+  /* Eixos da Anybody */
+  --wdth-display: 115%;
+  --wght-display: 750;
+  --wght-label: 475;
 }
 
 [data-theme="dark"] {
   color-scheme: dark;
 
-  --background: #101113;
-  --surface: #191A1D;
-  --surface-warm: #26272B;
-  --surface-muted: #222327;
-  --surface-footer: #151619;
-  --surface-identity: #26272B;
-  --selection: rgba(244, 177, 59, 0.22);
-  --sidebar: #121315;
-  --sidebar-text: #E3E3E7;
-  --sidebar-muted: #A5A6AF;
-  --sidebar-border: rgba(242, 230, 214, 0.12);
-  --sidebar-hover: rgba(242, 230, 214, 0.08);
-  --sidebar-active: rgba(244, 177, 59, 0.2);
-  --sidebar-active-text: #FAF7F2;
-  --sidebar-active-icon: #F4B13B;
-  --border: #36373D;
-  --border-strong: #53555E;
-  --overlay: rgba(2, 10, 9, 0.72);
+  --background: #22211F;
+  --watermark: #282724;
+  --surface: #2C2A27;
+  --surface-warm: #33312E;
+  --surface-muted: #33312E;
+  --surface-hover: #3A3733;
+  --surface-footer: #33312E;
+  --tile: #2F2D2A;
+  --tile-strong: #3A3733;
+  --skeleton: #45413C;
+  --selection: #3A3733;
+  --selected: #524D45;
+  --on-selected: #F4F1EC;
+  --border: #45423E;
+  --border-field: #575249;
+  --border-strong: #8F887C;
+  --overlay: rgba(12, 12, 11, .64);
 
-  --title: #F6F6F7;
-  --text: #DEDFE3;
-  --muted: #B1B2BC;
-  --muted-light: #B1B2BC;
-  --placeholder: #999BA5;
+  --wordmark: #F2A17B;
+  --sidebar: #1B1A18;
+  --sidebar-text: #DDD8D0;
+  --sidebar-muted: #B3ADA3;
+  --sidebar-border: #45423E;
+  --sidebar-hover: #2A2825;
+  --sidebar-active: #45423E;
+  --sidebar-active-text: #F4F1EC;
 
-  /* Ação primária (Golden Hour no escuro com texto Deep Forest) */
-  --accent: #F4B13B;
-  --on-accent: #101113;
-  --accent-hover: #E5A02A;
-  --accent-light: #F7C568;
-  --accent-mid: #F4B13B;
-  --accent-strong: #F7C568;
-  --accent-soft: rgba(244, 177, 59, 0.14);
-  --accent-sky: rgba(244, 177, 59, 0.22);
-  --focus-ring: #F4B13B;
-  --highlight: #F4B13B;
+  --title: #F4F1EC;
+  --text: #DDD8D0;
+  --muted: #B3ADA3;
+  --placeholder: #B3ADA3;
 
-  --positive: #5EEAD4;
-  --positive-soft: rgba(94, 234, 212, 0.12);
-  --positive-border: rgba(94, 234, 212, 0.28);
-  --warning: #F4B13B;
-  --warning-soft: rgba(244, 177, 59, 0.14);
-  --warning-border: rgba(244, 177, 59, 0.32);
-  --danger: #F08A75;
-  --danger-hover: #E0745E;
-  --danger-soft: rgba(224, 116, 94, 0.16);
-  --danger-border: rgba(224, 116, 94, 0.34);
-  --info: #F2E6D6;
-  --info-soft: rgba(242, 230, 214, 0.1);
-  --info-border: rgba(242, 230, 214, 0.2);
-  --success: #5EEAD4;
+  --accent-soft: #46322A;
+  --accent-soft-hover: #573D32;
+  --accent-strong: #F2A17B;
+  --focus-ring: #F2A17B;
+  --focus-halo: rgba(242, 161, 123, 0);
 
-  --chart-1: #F4B13B;
-  --chart-2: #5EEAD4;
-  --chart-3: #E0745E;
-  --chart-4: #F2E6D6;
-  --chart-5: #B1B2BC;
-  --chart-6: #34D399;
-  --chart-grid: #36373D;
+  --positive: #C4CC97;
+  --positive-soft: #35382A;
+  --positive-border: #5B6142;
+  --warning: #F2C14E;
+  --warning-soft: #383124;
+  --warning-border: #6B5A30;
+  --danger: #F4A79F;
+  --danger-hover: #F7BDB7;
+  --danger-soft: #3A2927;
+  --danger-border: #6E4540;
+  --info: #F4F1EC;
+  --info-soft: #33312E;
+  --info-border: #575249;
 
-  --auth-input-bg: #191A1D;
+  --chart-success: #4F9FD1;
+  --chart-error: #E0784A;
+  --chart-1: #8CA83F;
+  --chart-2: #B977B6;
+  --chart-3: #C98F1E;
+  --chart-4: #2BA298;
+  --chart-5: #7F89E0;
+  --chart-grid: #3F3C38;
+  --chart-rest: #7D776C;
+
+  --logo-tile: #F4F1EC;
+  --logo-line: #F4F1EC;
+  --shadow-modal: 0 20px 50px -24px rgba(0, 0, 0, .8);
 }
+
+/* Troca de tema animada: cores registradas mudam juntas. Um token de cor que muda no escuro entra nesta lista. */
+@property --background { syntax: '<color>'; inherits: true; initial-value: transparent; }
+@property --watermark { syntax: '<color>'; inherits: true; initial-value: transparent; }
+@property --surface { syntax: '<color>'; inherits: true; initial-value: transparent; }
+@property --surface-warm { syntax: '<color>'; inherits: true; initial-value: transparent; }
+@property --surface-muted { syntax: '<color>'; inherits: true; initial-value: transparent; }
+@property --surface-hover { syntax: '<color>'; inherits: true; initial-value: transparent; }
+@property --surface-footer { syntax: '<color>'; inherits: true; initial-value: transparent; }
+@property --tile { syntax: '<color>'; inherits: true; initial-value: transparent; }
+@property --tile-strong { syntax: '<color>'; inherits: true; initial-value: transparent; }
+@property --skeleton { syntax: '<color>'; inherits: true; initial-value: transparent; }
+@property --selection { syntax: '<color>'; inherits: true; initial-value: transparent; }
+@property --selected { syntax: '<color>'; inherits: true; initial-value: transparent; }
+@property --on-selected { syntax: '<color>'; inherits: true; initial-value: transparent; }
+@property --border { syntax: '<color>'; inherits: true; initial-value: transparent; }
+@property --border-field { syntax: '<color>'; inherits: true; initial-value: transparent; }
+@property --border-strong { syntax: '<color>'; inherits: true; initial-value: transparent; }
+@property --overlay { syntax: '<color>'; inherits: true; initial-value: transparent; }
+@property --wordmark { syntax: '<color>'; inherits: true; initial-value: transparent; }
+@property --sidebar { syntax: '<color>'; inherits: true; initial-value: transparent; }
+@property --sidebar-text { syntax: '<color>'; inherits: true; initial-value: transparent; }
+@property --sidebar-muted { syntax: '<color>'; inherits: true; initial-value: transparent; }
+@property --sidebar-border { syntax: '<color>'; inherits: true; initial-value: transparent; }
+@property --sidebar-hover { syntax: '<color>'; inherits: true; initial-value: transparent; }
+@property --sidebar-active { syntax: '<color>'; inherits: true; initial-value: transparent; }
+@property --sidebar-active-text { syntax: '<color>'; inherits: true; initial-value: transparent; }
+@property --title { syntax: '<color>'; inherits: true; initial-value: transparent; }
+@property --text { syntax: '<color>'; inherits: true; initial-value: transparent; }
+@property --muted { syntax: '<color>'; inherits: true; initial-value: transparent; }
+@property --placeholder { syntax: '<color>'; inherits: true; initial-value: transparent; }
+@property --accent-soft { syntax: '<color>'; inherits: true; initial-value: transparent; }
+@property --accent-soft-hover { syntax: '<color>'; inherits: true; initial-value: transparent; }
+@property --accent-strong { syntax: '<color>'; inherits: true; initial-value: transparent; }
+@property --focus-ring { syntax: '<color>'; inherits: true; initial-value: transparent; }
+@property --focus-halo { syntax: '<color>'; inherits: true; initial-value: transparent; }
+@property --positive { syntax: '<color>'; inherits: true; initial-value: transparent; }
+@property --positive-soft { syntax: '<color>'; inherits: true; initial-value: transparent; }
+@property --positive-border { syntax: '<color>'; inherits: true; initial-value: transparent; }
+@property --warning { syntax: '<color>'; inherits: true; initial-value: transparent; }
+@property --warning-soft { syntax: '<color>'; inherits: true; initial-value: transparent; }
+@property --warning-border { syntax: '<color>'; inherits: true; initial-value: transparent; }
+@property --danger { syntax: '<color>'; inherits: true; initial-value: transparent; }
+@property --danger-hover { syntax: '<color>'; inherits: true; initial-value: transparent; }
+@property --danger-soft { syntax: '<color>'; inherits: true; initial-value: transparent; }
+@property --danger-border { syntax: '<color>'; inherits: true; initial-value: transparent; }
+@property --info { syntax: '<color>'; inherits: true; initial-value: transparent; }
+@property --info-soft { syntax: '<color>'; inherits: true; initial-value: transparent; }
+@property --info-border { syntax: '<color>'; inherits: true; initial-value: transparent; }
+@property --chart-success { syntax: '<color>'; inherits: true; initial-value: transparent; }
+@property --chart-error { syntax: '<color>'; inherits: true; initial-value: transparent; }
+@property --chart-1 { syntax: '<color>'; inherits: true; initial-value: transparent; }
+@property --chart-2 { syntax: '<color>'; inherits: true; initial-value: transparent; }
+@property --chart-3 { syntax: '<color>'; inherits: true; initial-value: transparent; }
+@property --chart-4 { syntax: '<color>'; inherits: true; initial-value: transparent; }
+@property --chart-5 { syntax: '<color>'; inherits: true; initial-value: transparent; }
+@property --chart-grid { syntax: '<color>'; inherits: true; initial-value: transparent; }
+@property --chart-rest { syntax: '<color>'; inherits: true; initial-value: transparent; }
+@property --logo-tile { syntax: '<color>'; inherits: true; initial-value: transparent; }
+@property --logo-line { syntax: '<color>'; inherits: true; initial-value: transparent; }
+html.theme-changing {
+  transition: --background .4s ease, --watermark .4s ease, --surface .4s ease, --surface-warm .4s ease, --surface-muted .4s ease, --surface-hover .4s ease, --surface-footer .4s ease, --tile .4s ease, --tile-strong .4s ease, --skeleton .4s ease, --selection .4s ease, --selected .4s ease, --on-selected .4s ease, --border .4s ease, --border-field .4s ease, --border-strong .4s ease, --overlay .4s ease, --wordmark .4s ease, --sidebar .4s ease, --sidebar-text .4s ease, --sidebar-muted .4s ease, --sidebar-border .4s ease, --sidebar-hover .4s ease, --sidebar-active .4s ease, --sidebar-active-text .4s ease, --title .4s ease, --text .4s ease, --muted .4s ease, --placeholder .4s ease, --accent-soft .4s ease, --accent-soft-hover .4s ease, --accent-strong .4s ease, --focus-ring .4s ease, --focus-halo .4s ease, --positive .4s ease, --positive-soft .4s ease, --positive-border .4s ease, --warning .4s ease, --warning-soft .4s ease, --warning-border .4s ease, --danger .4s ease, --danger-hover .4s ease, --danger-soft .4s ease, --danger-border .4s ease, --info .4s ease, --info-soft .4s ease, --info-border .4s ease, --chart-success .4s ease, --chart-error .4s ease, --chart-1 .4s ease, --chart-2 .4s ease, --chart-3 .4s ease, --chart-4 .4s ease, --chart-5 .4s ease, --chart-grid .4s ease, --chart-rest .4s ease, --logo-tile .4s ease, --logo-line .4s ease;
+}
+/* Durante a troca, os elementos seguem os tokens sem atraso próprio. */
+html.theme-changing :where(*) { transition-property: transform, opacity !important; }
 
 html { scroll-padding-top: 4rem; }
 
@@ -211,13 +277,14 @@ body {
   color: var(--text);
   font-family: var(--font-sans);
   font-size: 14px;
-  line-height: 1.48;
+  line-height: 20px;
+  font-stretch: 100%;
   -webkit-font-smoothing: antialiased;
 }
 
-button, input, select, textarea { font: inherit; }
+h1, h2, .display { font-stretch: var(--wdth-display); font-weight: var(--wght-display); }
 
-::selection { background: var(--accent-sky); color: var(--title); }
+::selection { background: var(--copper); color: var(--graphite); }
 
 .tabular { font-variant-numeric: tabular-nums; }
 
@@ -255,12 +322,10 @@ button, input, select, textarea { font: inherit; }
 .settings-row + .settings-row { border-top: 1px solid var(--border); }
 .settings-row:hover { background: var(--surface-muted); }
 
-/* Rótulo de grupo curto em caixa alta */
+/* Rótulo de grupo */
 .eyebrow {
-  font-size: 10.5px;
-  font-weight: 600;
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
+  font-size: 12px;
+  font-weight: var(--wght-label);
   color: var(--muted);
 }
 
@@ -271,11 +336,11 @@ button, input, select, textarea { font: inherit; }
 .rich-text ul { list-style: disc; }
 .rich-text ol { list-style: decimal; }
 .rich-text li { margin: 0; }
-.rich-text a { color: var(--accent); text-decoration: underline; }
+.rich-text a { color: var(--accent-strong); text-decoration: underline; }
 .rich-text strong, .rich-text b { font-weight: 600; }
 
-/* Toasts adaptados ao tema */
-.Toastify__toast {
+/* Avisos no tema. A folha da biblioteca carrega depois desta, por isso o seletor é mais específico. */
+.Toastify .Toastify__toast {
   background: var(--surface);
   border: 1px solid var(--border);
   border-radius: var(--radius-card);
@@ -313,7 +378,7 @@ button, input, select, textarea { font: inherit; }
   }
 
   /* Foco por teclado sempre evidente, inclusive em componentes que não definem o próprio anel. */
-  :focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
+  :focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; box-shadow: 0 0 0 2px var(--focus-halo); }
   /* Componentes com anel próprio (ring) não precisam do outline duplicado. */
   :where([class*="focus-visible:ring"]):focus-visible { outline: none; }
 
@@ -330,7 +395,8 @@ button, input, select, textarea { font: inherit; }
 @keyframes sheet-right { from { transform: translateX(100%); } to { transform: translateX(0); } }
 
 @media (prefers-reduced-motion: reduce) {
-  *, *::before, *::after {
+  /* A barra de tempo dos avisos fica de fora: é o fim da animação dela que fecha o aviso. */
+  *:not(.Toastify__progress-bar), *::before, *::after {
     animation-duration: 0.01ms !important;
     animation-iteration-count: 1 !important;
     transition-duration: 0.01ms !important;
@@ -342,27 +408,13 @@ button, input, select, textarea { font: inherit; }
   50% { transform: translateY(-8px); }
 }
 
-/* ---------- Superfícies escuras Deep Forest (Auth lateral / Landing preservada) ---------- */
-.ink {
-  --ink: #0B2523;
-  background: var(--ink);
-  color: #F2E6D6;
-}
-
-[data-theme="dark"] .ink {
-  --ink: #141517;
-}
-
+/* ---------- Superfícies em grafite (entrada, página pública e blocos de código) ---------- */
+.ink { background: var(--tile-strong); color: #F4F1EC; }
 .dot-grid {
-  background-image:
-    radial-gradient(circle at 1px 1px, rgba(244, 177, 59, 0.2) 1px, transparent 0);
-  background-size: 22px 22px;
+  background-image: radial-gradient(circle at 1px 1px, rgba(242, 161, 123, .2) 1px, transparent 0);
+  background-size: 24px 24px;
 }
-.glow-violet {
-  background:
-    radial-gradient(60% 50% at 50% 0%, rgba(244, 177, 59, 0.24), transparent 70%),
-    radial-gradient(40% 40% at 85% 30%, rgba(224, 116, 94, 0.18), transparent 70%);
-}
+
 .fade-bottom { mask-image: linear-gradient(to bottom, black 55%, transparent); }
 
 .code-block {
@@ -374,7 +426,32 @@ button, input, select, textarea { font: inherit; }
 .section-title {
   font-size: clamp(26px, 3.4vw, 38px);
   line-height: 1.12;
-  letter-spacing: -0.03em;
-  font-weight: 600;
   color: var(--title);
+}
+
+/* Celular: na barra da página, a ação vira só o ícone; o nome continua para leitor de tela. */
+@media (max-width: 1023px) {
+  .page-actions > :is(a, button):not([role="combobox"]):has(> svg) {
+    width: 40px;
+    height: 40px;
+    gap: 0;
+    padding: 0;
+    font-size: 0;
+  }
+  .page-actions > :is(a, button):not([role="combobox"]) > svg { width: 18px; height: 18px; }
+}
+
+/* Marca d'água da página: as formas do símbolo da Lecabe (barra, base e círculo), em cor sólida. */
+.watermark { position: relative; isolation: isolate; overflow: clip; }
+.watermark::before {
+  content: '';
+  position: absolute;
+  z-index: -1;
+  right: -80px;
+  bottom: -80px;
+  width: 648px;
+  height: 800px;
+  background: var(--watermark);
+  clip-path: path('M286 0 L546 0 L46 598 L0 344 Z M46 598 L442 598 L442 800 L78 800 Z M399 510 a124 124 0 1 0 248 0 a124 124 0 1 0 -248 0 Z');
+  pointer-events: none;
 }

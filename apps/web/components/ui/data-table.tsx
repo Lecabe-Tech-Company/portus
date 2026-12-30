@@ -145,10 +145,10 @@ export function DataTablePagination({
                   aria-current={entry === page ? 'page' : undefined}
                   onClick={() => onPageChange(entry)}
                   className={cn(
-                    'tabular inline-flex h-7 min-w-7 cursor-pointer items-center justify-center rounded-[var(--radius-control)] border px-2 text-[12px] font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--focus-ring)]',
+                    'tabular inline-flex h-7 min-w-7 cursor-pointer items-center justify-center rounded-[var(--radius-control)] px-2 text-[12px] font-medium transition-colors',
                     entry === page
-                      ? 'border-[var(--accent)] bg-[var(--accent)] text-[var(--on-accent)]'
-                      : 'border-[var(--border)] bg-[var(--surface)] text-[var(--text)] hover:bg-[var(--surface-muted)]',
+                      ? 'bg-[var(--selected)] font-semibold text-[var(--on-selected)]'
+                      : 'text-[var(--text)] hover:bg-[var(--surface-hover)]',
                   )}
                 >
                   {entry}

@@ -19,8 +19,7 @@ export const SelectTrigger = React.forwardRef<
     className={cn(
       controlClasses,
       'flex h-8 items-center justify-between gap-2 px-2.5 text-left data-[placeholder]:text-[var(--placeholder)]',
-      'focus-visible:border-[var(--accent)] focus-visible:ring-2 focus-visible:ring-[var(--focus-ring)] focus-visible:ring-offset-1 focus-visible:ring-offset-[var(--surface)] data-[state=open]:border-[var(--accent)]',
-      '[&>span]:truncate',
+      'data-[state=open]:border-[var(--focus-ring)] [&>span]:truncate',
       className,
     )}
     {...props}
@@ -42,7 +41,7 @@ export const SelectContent = React.forwardRef<
       ref={ref}
       position={position}
       className={cn(
-        'relative z-[70] max-h-[min(24rem,var(--radix-select-content-available-height))] min-w-32 overflow-hidden rounded-[var(--radius-card)] border border-[var(--border)] bg-[var(--surface)] shadow-[var(--shadow-modal)]',
+        'relative z-[70] max-h-[min(24rem,var(--radix-select-content-available-height))] min-w-32 overflow-hidden rounded-[var(--radius-card)] border border-[var(--border-field)] bg-[var(--surface)] shadow-[var(--shadow-modal)]',
         position === 'popper' && 'w-full min-w-[var(--radix-select-trigger-width)] translate-y-1.5',
         className,
       )}
@@ -74,7 +73,7 @@ export const SelectItem = React.forwardRef<
     {...props}
   >
     <SelectPrimitive.ItemText>{children}</SelectPrimitive.ItemText>
-    <span className="absolute right-3 text-[var(--accent)]">
+    <span className="absolute right-3 text-[var(--accent-strong)]">
       <SelectPrimitive.ItemIndicator>
         <Check className="h-4 w-4" />
       </SelectPrimitive.ItemIndicator>

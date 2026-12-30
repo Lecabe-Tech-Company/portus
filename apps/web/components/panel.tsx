@@ -1,11 +1,10 @@
 import { cn } from '@/lib/utils';
 
 /**
- * Seção plana anti-card: usa apenas hairlines superior/inferior para estruturar conteúdo
- * aproveitando 100% da largura da tela sem encaixotar elementos.
+ * Bloco aberto na página, separado por uma linha fina, sem caixa.
  */
 export function Panel({ className, ...props }: React.HTMLAttributes<HTMLDivElement>) {
-  return <section className={cn('border-t border-[var(--border)] bg-transparent', className)} {...props} />;
+  return <section className={cn('border-t border-[var(--border-field)]', className)} {...props} />;
 }
 
 export function PanelHead({
@@ -22,7 +21,7 @@ export function PanelHead({
   return (
     <div className={cn('flex flex-wrap items-center justify-between gap-3 border-b border-[var(--border)] py-3.5', className)}>
       <div className="min-w-0">
-        <h2 className="text-base leading-6 font-semibold text-[var(--title)]">{title}</h2>
+        <h2 className="text-[16px] leading-6 text-[var(--title)]">{title}</h2>
         {description && <p className="mt-1 max-w-[68ch] text-sm leading-5 text-[var(--muted)]">{description}</p>}
       </div>
       {children && <div className="flex flex-wrap items-center gap-2">{children}</div>}
@@ -46,7 +45,7 @@ export function Stat({
       <p className="text-xs font-medium text-[var(--muted)]">{label}</p>
       <p
         className={cn(
-          'tabular mt-1 text-[22px] font-semibold leading-7 tracking-[-0.02em] text-[var(--title)]',
+          'display tabular mt-1 text-[28px] leading-8 text-[var(--title)]',
           tone === 'danger' && 'text-[var(--danger)]',
           tone === 'positive' && 'text-[var(--positive)]',
         )}

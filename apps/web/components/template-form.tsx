@@ -16,7 +16,9 @@ import { api, errorMessage, fieldErrors } from '@/lib/api';
 import { slugify } from '@/lib/hooks';
 import type { ConfigField, Template, Transport, UpstreamAuth } from '@/lib/types';
 
-const select = 'h-8 w-full rounded-[var(--radius-control)] border border-[var(--border)] bg-[var(--surface)] px-2 text-[13px] text-[var(--title)]';
+const select = 'h-10 w-full';
+const control = 'h-10';
+const mono = 'code-block h-10';
 
 const EMPTY_FIELD: ConfigField = { key: '', label: '', description: '', required: true, secret: true, target: 'env', name: '' };
 
@@ -83,8 +85,8 @@ export function TemplateDialog({ open, onOpenChange, base, onSaved }: { open: bo
         <form onSubmit={save} noValidate className="flex min-h-0 flex-col">
           <DialogHeader>
             <div>
-              <DialogTitle>{base ? `Nova versão de ${base.name}` : 'Enviar MCP'}</DialogTitle>
-              <DialogDescription>Pacotes passam por revisão antes de ficarem públicos. Use sempre versão exata.</DialogDescription>
+              <DialogTitle>{base ? `Nova versão de ${base.name}` : 'Publicar conector'}</DialogTitle>
+              <DialogDescription>Passa por revisão antes de ficar público. Use sempre a versão exata do pacote.</DialogDescription>
             </div>
           </DialogHeader>
           <DialogBody className="grid gap-4">
@@ -95,23 +97,23 @@ export function TemplateDialog({ open, onOpenChange, base, onSaved }: { open: bo
               onChange={(next) => set('logoUrl', next)}
               error={errors.logoUrl}
             />
-            <div className="grid gap-4 sm:grid-cols-2">
+            <div className="grid items-start gap-4 sm:grid-cols-2">
               <FormField id="t-name" label="Nome" required error={errors.name}>
-                <Input value={f.name} onChange={(e) => { set('name', e.target.value); if (!base) set('slug', slugify(e.target.value)); }} />
+                <Input className={control} value={f.name} onChange={(e) => { set('name', e.target.value); if (!base) set('slug', slugify(e.target.value)); }} />
               </FormField>
-              <FormField id="t-slug" label="Slug" required error={errors.slug}>
-                <Input className="code-block" value={f.slug} disabled={Boolean(base)} onChange={(e) => set('slug', e.target.value.toLowerCase())} />
+              <FormField id="t-slug" label="Identificador" required error={errors.slug}>
+                <Input className={mono} value={f.slug} disabled={Boolean(base)} onChange={(e) => set('slug', e.target.value.toLowerCase())} />
               </FormField>
             </div>
             <FormField id="t-desc" label="Descrição" optional error={errors.description}>
               <Textarea rows={2} value={f.description} onChange={(e) => set('description', e.target.value)} />
             </FormField>
-            <div className="grid gap-4 sm:grid-cols-2">
+            <div className="grid items-start gap-4 sm:grid-cols-2">
               <FormField id="t-transport" label="Tipo">
                 <SearchSelect className={select} value={f.transport} onValueChange={(nextValue) => set('transport', nextValue as Transport)}>
                   <option value="stdio">Pacote (npx / uvx)</option>
-                  <option value="http">Remoto · Streamable HTTP</option>
-                  <option value="sse">Remoto · SSE</option>
+                  <option value="http">Remoto, HTTP</option>
+                  <option value="sse">Remoto, SSE (legado)</option>
                 </SearchSelect>
               </FormField>
               <FormField id="t-vis" label="Visibilidade">
@@ -123,7 +125,7 @@ export function TemplateDialog({ open, onOpenChange, base, onSaved }: { open: bo
             </div>
             {stdio ? (
               <>
-                <div className="grid gap-4 sm:grid-cols-[160px_1fr]">
+                <div className="grid items-start gap-4 sm:grid-cols-[160px_1fr]">
                   <FormField id="t-runtime" label="Runtime" error={errors.runtime}>
                     <SearchSelect className={select} value={f.runtime} onValueChange={(nextValue) => set('runtime', nextValue as 'node' | 'python')}>
                       <option value="node">Node (npx)</option>
@@ -141,36 +143,36 @@ export function TemplateDialog({ open, onOpenChange, base, onSaved }: { open: bo
                     }
                     error={errors.packageRef}
                   >
-                    <Input className="code-block" value={f.packageRef} onChange={(e) => set('packageRef', e.target.value.trim())} />
+                    <Input className={mono} value={f.packageRef} onChange={(e) => set('packageRef', e.target.value.trim())} />
                   </FormField>
                 </div>
-                <div className="grid gap-4 sm:grid-cols-2">
+                <div className="grid items-start gap-4 sm:grid-cols-2">
                   {f.runtime === 'python' && (
                     <FormField id="t-cmd" label="Executável" optional hint="Se diferente do nome do pacote." error={errors.command}>
-                      <Input className="code-block" value={f.command} onChange={(e) => set('command', e.target.value)} />
+                      <Input className={mono} value={f.command} onChange={(e) => set('command', e.target.value)} />
                     </FormField>
                   )}
                   <FormField id="t-args" label="Argumentos fixos" optional hint="Separados por espaço." error={errors.args}>
-                    <Input className="code-block" value={f.args} onChange={(e) => set('args', e.target.value)} />
+                    <Input className={mono} value={f.args} onChange={(e) => set('args', e.target.value)} />
                   </FormField>
                 </div>
               </>
             ) : (
               <>
                 <FormField id="t-url" label="URL" required error={errors.url}>
-                  <Input className="code-block" placeholder="https://mcp.exemplo.com/mcp" value={f.url} onChange={(e) => set('url', e.target.value)} />
+                  <Input className={mono} placeholder="https://mcp.exemplo.com/mcp" value={f.url} onChange={(e) => set('url', e.target.value)} />
                 </FormField>
-                <div className="grid gap-4 sm:grid-cols-2">
+                <div className="grid items-start gap-4 sm:grid-cols-2">
                   <FormField id="t-auth" label="Autenticação" error={errors.upstreamAuth}>
                     <SearchSelect className={select} value={f.upstreamAuth} onValueChange={(nextValue) => set('upstreamAuth', nextValue as UpstreamAuth)}>
                       <option value="none">Nenhuma</option>
-                      <option value="headers">Headers (campos abaixo)</option>
-                      <option value="oauth">OAuth</option>
+                      <option value="headers">Token ou chave (campos abaixo)</option>
+                      <option value="oauth">Login no provedor (OAuth)</option>
                     </SearchSelect>
                   </FormField>
                   {f.upstreamAuth === 'oauth' && (
                     <FormField id="t-scopes" label="Escopos padrão" optional error={errors.oauthScopes}>
-                      <Input className="code-block" value={f.oauthScopes} onChange={(e) => set('oauthScopes', e.target.value)} />
+                      <Input className={mono} value={f.oauthScopes} onChange={(e) => set('oauthScopes', e.target.value)} />
                     </FormField>
                   )}
                 </div>
@@ -179,38 +181,38 @@ export function TemplateDialog({ open, onOpenChange, base, onSaved }: { open: bo
 
             <div className="grid gap-2">
               <div className="flex items-center justify-between">
-                <p className="text-[13px] font-medium text-[var(--title)]">Campos de configuração</p>
-                <Button type="button" variant="outline" size="sm" onClick={() => setFields([...fields, { ...EMPTY_FIELD, target: stdio ? 'env' : 'header' }])}>
-                  <Plus /> Campo
+                <h3 className="text-[14px] font-semibold text-[var(--title)]">Campos de configuração</h3>
+                <Button type="button" variant="outline" onClick={() => setFields([...fields, { ...EMPTY_FIELD, target: stdio ? 'env' : 'header' }])}>
+                  <Plus /> Adicionar campo
                 </Button>
               </div>
-              <p className="text-[12.5px] text-[var(--muted)]">O que cada usuário preenche ao instalar (API keys, URLs de banco…).</p>
-              {errors.configSchema && <p className="text-[12.5px] text-[var(--danger)]">{errors.configSchema}</p>}
+              <p className="text-[13px] text-[var(--muted)]">O que cada pessoa preenche ao conectar, como chaves e endereços.</p>
+              {errors.configSchema && <p className="text-[13px] text-[var(--danger)]">{errors.configSchema}</p>}
               {fields.map((c, i) => {
                 const upd = (patch: Partial<ConfigField>) => setFields(fields.map((x, j) => (j === i ? { ...x, ...patch } : x)));
                 return (
-                  <div key={i} className="grid gap-2 rounded-[var(--radius-control)] border border-[var(--border)] p-3">
-                    <div className="grid gap-2 sm:grid-cols-[1fr_1fr_120px_auto]">
-                      <Input aria-label="Chave" placeholder="GITHUB_TOKEN" className="code-block" value={c.key} onChange={(e) => upd({ key: e.target.value.replace(/[^\w]/g, '') })} />
-                      <Input aria-label="Rótulo" placeholder="Token do GitHub" value={c.label} onChange={(e) => upd({ label: e.target.value })} />
+                  <div key={i} className="grid gap-3 rounded-xl bg-[var(--tile)] p-4">
+                    <div className="grid gap-2 sm:grid-cols-[1fr_1fr_144px_auto]">
+                      <Input aria-label="Chave" placeholder="GITHUB_TOKEN" className={mono} value={c.key} onChange={(e) => upd({ key: e.target.value.replace(/[^\w]/g, '') })} />
+                      <Input aria-label="Rótulo" className={control} placeholder="Token do GitHub" value={c.label} onChange={(e) => upd({ label: e.target.value })} />
                       <SearchSelect aria-label="Destino" className={select} value={c.target} onValueChange={(nextValue) => upd({ target: nextValue as ConfigField['target'] })}>
                         {stdio ? <option value="env">Env var</option> : <option value="header">Header</option>}
                         {stdio && <option value="arg">Argumento</option>}
                       </SearchSelect>
-                      <IconButton type="button" aria-label="Remover campo" onClick={() => setFields(fields.filter((_, j) => j !== i))}>
+                      <IconButton type="button" className="size-10" aria-label="Remover campo" onClick={() => setFields(fields.filter((_, j) => j !== i))}>
                         <Trash2 />
                       </IconButton>
                     </div>
                     <div className="grid gap-2 sm:grid-cols-[1fr_auto_auto] sm:items-center">
                       <Input
                         aria-label="Nome no destino"
-                        className="code-block"
+                        className={mono}
                         placeholder={c.target === 'arg' ? '--token (vazio = posicional)' : c.target === 'header' ? 'X-API-Key' : 'Nome da env (padrão: a chave)'}
                         value={c.name}
                         onChange={(e) => upd({ name: e.target.value })}
                       />
-                      <label className="flex items-center gap-2 text-[12.5px]"><Checkbox checked={c.required} onCheckedChange={(v) => upd({ required: Boolean(v) })} /> Obrigatório</label>
-                      <label className="flex items-center gap-2 text-[12.5px]"><Checkbox checked={c.secret} onCheckedChange={(v) => upd({ secret: Boolean(v) })} /> Segredo</label>
+                      <label className="flex min-h-10 items-center gap-2 text-[13px]"><Checkbox checked={c.required} onCheckedChange={(v) => upd({ required: Boolean(v) })} /> Obrigatório</label>
+                      <label className="flex min-h-10 items-center gap-2 text-[13px]"><Checkbox checked={c.secret} onCheckedChange={(v) => upd({ secret: Boolean(v) })} /> Segredo</label>
                     </div>
                   </div>
                 );
@@ -219,8 +221,8 @@ export function TemplateDialog({ open, onOpenChange, base, onSaved }: { open: bo
 
             <div className="grid gap-3 border-t border-[var(--border)] pt-4">
               <div>
-                <p className="text-[13px] font-medium text-[var(--title)]">Guias e vídeo</p>
-                <p className="text-[12.5px] text-[var(--muted)]">
+                <h3 className="text-[14px] font-semibold text-[var(--title)]">Guias e vídeo</h3>
+                <p className="text-[13px] text-[var(--muted)]">
                   Opcionais e revisados junto com o conector. Markdown simples: títulos, listas, **negrito**, `código` e links https. HTML não é interpretado.
                 </p>
               </div>
@@ -243,13 +245,13 @@ export function TemplateDialog({ open, onOpenChange, base, onSaved }: { open: bo
                 <Textarea rows={4} maxLength={8000} value={f.usageGuide} onChange={(e) => set('usageGuide', e.target.value)} />
               </FormField>
               <FormField id="t-video" label="Vídeo de apresentação" optional hint="Link do YouTube, Vimeo ou Loom." error={errors.videoUrl}>
-                <Input type="url" placeholder="https://www.youtube.com/watch?v=…" value={f.videoUrl} onChange={(e) => set('videoUrl', e.target.value)} />
+                <Input type="url" className={control} placeholder="https://www.youtube.com/watch?v=…" value={f.videoUrl} onChange={(e) => set('videoUrl', e.target.value)} />
               </FormField>
             </div>
           </DialogBody>
           <DialogFooter>
             <Button type="button" variant="outline" onClick={() => onOpenChange(false)}>Cancelar</Button>
-            <Button type="submit" loading={saving}>Enviar</Button>
+            <Button type="submit" loading={saving}>Enviar para revisão</Button>
           </DialogFooter>
         </form>
       </DialogContent>

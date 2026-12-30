@@ -1,9 +1,9 @@
 'use client';
 
-import Link from 'next/link';
 import { useState } from 'react';
-import { AuthLayout } from '@/components/auth/auth-layout';
+import { MailCheck } from 'lucide-react';
 import { AuthField, FormAlert, SubmitButton } from '@/components/auth/auth-field';
+import { AuthLayout, AuthLink } from '@/components/auth/auth-layout';
 import { api, errorMessage, fieldErrors } from '@/lib/api';
 
 export default function ForgotPasswordPage() {
@@ -29,25 +29,22 @@ export default function ForgotPasswordPage() {
     }
   }
 
+  if (sent) {
+    return (
+      <AuthLayout icon={MailCheck} title="Confira seu email"
+        description={<span role="status">Se <strong className="font-semibold text-[var(--title)]">{email}</strong> tiver uma conta, você recebe um link que vale por uma hora.</span>}
+        footer={<AuthLink href="/login">Voltar para a entrada</AuthLink>}
+      />
+    );
+  }
+
   return (
-    <AuthLayout
-      title="Redefinir senha"
-      description={sent ? undefined : "Informe o email da conta para receber um link de redefinição."}
-      footer={
-        <Link href="/login" className="font-medium text-[var(--accent)] hover:underline">
-          Voltar para o login
-        </Link>
-      }
-    >
-      {sent ? (
-        <FormAlert tone="success">Se houver uma conta com esse email, você receberá um link válido por uma hora.</FormAlert>
-      ) : (
-        <form onSubmit={submit} className="grid gap-5" noValidate>
-          {error && !fields.email && <FormAlert>{error}</FormAlert>}
-          <AuthField id="email" label="Email" type="email" autoComplete="email" required value={email} onChange={(e) => setEmail(e.target.value)} error={fields.email} />
-          <SubmitButton loading={loading}>Enviar link</SubmitButton>
-        </form>
-      )}
+    <AuthLayout title="Recupere o acesso" description="Informe o email da conta para receber um link e criar outra senha." footer={<>Lembrou? <AuthLink href="/login">Voltar para a entrada</AuthLink></>}>
+      <form onSubmit={submit} className="grid gap-4" noValidate>
+        {error && !fields.email && <FormAlert>{error}</FormAlert>}
+        <AuthField id="email" label="Email" type="email" autoComplete="email" focusFirst required value={email} onChange={(e) => setEmail(e.target.value)} error={fields.email} placeholder="voce@empresa.com" />
+        <SubmitButton loading={loading}>Enviar link</SubmitButton>
+      </form>
     </AuthLayout>
   );
 }
