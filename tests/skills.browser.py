@@ -203,13 +203,16 @@ with sync_playwright() as runtime:
     page.get_by_role('button', name='Continuar em segundo plano').click()
     expect(page.get_by_role('status').filter(has_text='Importando https://github.com/example/design')).to_be_visible()
     page.get_by_role('button', name='Conectores', exact=True).click()
-    page.get_by_role('link', name='Credenciais', exact=True).click()
+    page.get_by_role('link', name='Conexões', exact=True).click()
     page.wait_for_url('**/credentials')
     delayed[0].fulfill(status=202, json={'id': 'later', 'status': 'queued'})
     page.wait_for_load_state('networkidle')
     expect(page).to_have_url(args.origin + '/credentials')
     # A new token and the OAuth consent grant only the selected IDs, including when names repeat.
     page.goto(args.origin + "/oauth/consent?req=qa")
+    # Consent starts with no skill granted; the list opens on demand.
+    expect(page.get_by_text("Nenhuma das 11 liberada.", exact=True)).to_be_visible()
+    page.get_by_role("button", name="Escolher skills").click()
     expect(select_all).to_have_count(0)
     search.fill("audit")
     page.get_by_role("button", name="Marcar estes (1)").click()

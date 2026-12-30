@@ -2,6 +2,7 @@
 
 import { memo } from 'react';
 import { motion } from 'motion/react';
+import { Breakable } from '@/components/breakable';
 import { ConnectorLogo } from '@/components/connector-logo';
 import { Button } from '@/components/ui/button';
 import { LoadMore } from '@/components/ui/load-more';
@@ -34,7 +35,7 @@ const Row = memo(function Row({ call, name, logoUrl, transport, slowest, marked,
       className={cn('cursor-pointer text-[13px] text-[var(--title)] hover:bg-[var(--surface-hover)]', marked && 'bg-[var(--surface-hover)]')}>
       <td className={cn(cell, 'w-10 pl-0')}><CallResult status={call.status} iconOnly /></td>
       <td className={cn(cell, 'min-w-0 max-lg:w-full')}>
-        <button type="button" onClick={(event) => { event.stopPropagation(); onOpen(call.id); }} className="min-h-0! text-left font-mono text-[12.5px] leading-4 [overflow-wrap:anywhere] lg:line-clamp-1">{call.tool}</button>
+        <button type="button" onClick={(event) => { event.stopPropagation(); onOpen(call.id); }} className="min-h-0! text-left font-mono text-[12.5px] leading-4 [overflow-wrap:anywhere] lg:line-clamp-1"><Breakable text={call.tool} /></button>
       </td>
       <td className={cn(cell, wide)}>
         <span className="flex min-w-0 items-center gap-2">
