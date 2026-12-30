@@ -9,7 +9,7 @@ Proposta para revisão neste PR: usar `node:test` e `node:assert/strict` do Node
 
 ## Reproduzir
 
-Node 24, npm compatível com lockfile, Docker Compose. Rodar a partir de um checkout limpo com o histórico completo do Git (`git fetch --unshallow` numa cópia rasa), porque `tests/migrations.test.cjs` monta a versão anterior pelo histórico; não copiar .env de produção nem apontar para recursos existentes. As portas 55432 e 56379 precisam estar livres. Serviços de testes usam credenciais fictícias, portas loopback e tmpfs, sem volumes de produção.
+Node 24, npm compatível com lockfile, Docker Compose. Rodar a partir de um checkout limpo com o histórico completo do Git (`git fetch --unshallow` numa cópia rasa), porque `tests/company-migration.test.cjs` monta a versão anterior pelo histórico; não copiar .env de produção nem apontar para recursos existentes. As portas 55432 e 56379 precisam estar livres. Serviços de testes usam credenciais fictícias, portas loopback e tmpfs, sem volumes de produção.
 
 ```bash
 git rev-parse HEAD
