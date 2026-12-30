@@ -116,6 +116,9 @@ test('o limite conta caracteres como o banco: 80 emojis passam, 81 não, e o err
   const control = await api('PATCH', cookie, { name: 'a\u0001b' });
   assert.equal(control.status, 400);
   assert.equal((await control.json()).fields.name, 'Use só caracteres que podem ser impressos');
+  const lone = await api('PATCH', cookie, { name: 'a\ud800b' });
+  assert.equal(lone.status, 400);
+  assert.equal((await lone.json()).fields.name, 'Use só caracteres que podem ser impressos');
   const empty = await api('PATCH', cookie, { name: '   ' });
   assert.deepEqual((await empty.json()).fields, { name: 'Informe o nome da company' });
 });

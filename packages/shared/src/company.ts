@@ -13,6 +13,7 @@ export function checkCompanyName(raw: unknown): CompanyNameCheck {
   if (length < 1) return { ok: false, message: 'Informe o nome da company' };
   if (length > COMPANY_NAME_MAX) return { ok: false, message: `Use até ${COMPANY_NAME_MAX} caracteres` };
   if (/[\u0000-\u001f\u007f]/.test(name)) return { ok: false, message: 'Use só caracteres que podem ser impressos' };
+  if (/\p{Cs}/u.test(name)) return { ok: false, message: 'Use só caracteres que podem ser impressos' };
   return { ok: true, name };
 }
 

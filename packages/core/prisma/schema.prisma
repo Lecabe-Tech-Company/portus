@@ -192,7 +192,7 @@ model Installation {
   user         User               @relation(fields: [userId], references: [id], onDelete: Cascade)
   /// Company dona do recurso (PERM-01). Aceita vazio no banco para a versão anterior; o gatilho preenche com a company do userId.
   companyId    String?
-  company      Company? @relation(fields: [userId, companyId], references: [ownerId, id], onDelete: Cascade, onUpdate: NoAction)
+  company      Company? @relation(fields: [userId, companyId], references: [ownerId, id], onDelete: Cascade, onUpdate: NoAction, map: "Installation_company_owner_fkey")
   templateId   String?
   template     Template?          @relation(fields: [templateId], references: [id], onDelete: Restrict)
   slug         String
@@ -270,7 +270,7 @@ model AccessGrant {
   user             User      @relation(fields: [userId], references: [id], onDelete: Cascade)
   /// Company dona do recurso (PERM-01). Aceita vazio no banco para a versão anterior; o gatilho preenche com a company do userId.
   companyId    String?
-  company      Company? @relation(fields: [userId, companyId], references: [ownerId, id], onDelete: Cascade, onUpdate: NoAction)
+  company      Company? @relation(fields: [userId, companyId], references: [ownerId, id], onDelete: Cascade, onUpdate: NoAction, map: "AccessGrant_company_owner_fkey")
   type             GrantType
   name             String
   /// Início do token para exibição (plw_ab12…).
@@ -384,7 +384,7 @@ model RestApiDefinition {
   instances    RestService[]
   /// Company dona da definição (PERM-01), como nos demais recursos.
   companyId    String?
-  company      Company?      @relation(fields: [userId, companyId], references: [ownerId, id], onDelete: Cascade, onUpdate: NoAction)
+  company      Company?      @relation(fields: [userId, companyId], references: [ownerId, id], onDelete: Cascade, onUpdate: NoAction, map: "RestApiDefinition_company_owner_fkey")
   createdAt    DateTime      @default(now())
 
   @@unique([userId, slug])
@@ -399,7 +399,7 @@ model RestService {
   user               User                @relation(fields: [userId], references: [id], onDelete: Cascade)
   /// Company dona do recurso (PERM-01). Aceita vazio no banco para a versão anterior; o gatilho preenche com a company do userId.
   companyId    String?
-  company      Company? @relation(fields: [userId, companyId], references: [ownerId, id], onDelete: Cascade, onUpdate: NoAction)
+  company      Company? @relation(fields: [userId, companyId], references: [ownerId, id], onDelete: Cascade, onUpdate: NoAction, map: "RestService_company_owner_fkey")
   slug               String
   name               String
   description        String              @default("")
@@ -447,7 +447,7 @@ model RestEndpoint {
   user         User       @relation(fields: [userId], references: [id], onDelete: Cascade)
   /// Company dona do recurso (PERM-01). Aceita vazio no banco para a versão anterior; o gatilho preenche com a company do userId.
   companyId    String?
-  company      Company? @relation(fields: [userId, companyId], references: [ownerId, id], onDelete: Cascade, onUpdate: NoAction)
+  company      Company? @relation(fields: [userId, companyId], references: [ownerId, id], onDelete: Cascade, onUpdate: NoAction, map: "RestEndpoint_company_owner_fkey")
   serviceId    String?
   service      RestService? @relation(fields: [serviceId], references: [id], onDelete: SetNull)
   /// Quando true (padrão), herda automaticamente o token gerenciado do RestService pai.
@@ -504,7 +504,7 @@ model StoredValue {
   user           User            @relation(fields: [userId], references: [id], onDelete: Cascade, onUpdate: NoAction)
   /// Company dona do recurso (PERM-01). Aceita vazio no banco para a versão anterior; o gatilho preenche com a company do userId.
   companyId    String?
-  company      Company? @relation(fields: [userId, companyId], references: [ownerId, id], onDelete: Cascade, onUpdate: NoAction)
+  company      Company? @relation(fields: [userId, companyId], references: [ownerId, id], onDelete: Cascade, onUpdate: NoAction, map: "StoredValue_company_owner_fkey")
   name           String          @db.VarChar(64)
   kind           StoredValueKind
   description    String          @default("") @db.VarChar(500)
@@ -545,7 +545,7 @@ model SkillPackage {
   user                User @relation(fields: [userId], references: [id], onDelete: Cascade)
   /// Company dona do recurso (PERM-01). Aceita vazio no banco para a versão anterior; o gatilho preenche com a company do userId.
   companyId    String?
-  company      Company? @relation(fields: [userId, companyId], references: [ownerId, id], onDelete: Cascade, onUpdate: NoAction)
+  company      Company? @relation(fields: [userId, companyId], references: [ownerId, id], onDelete: Cascade, onUpdate: NoAction, map: "SkillPackage_company_owner_fkey")
   sourceKey           String
   source              String?
   name                String
