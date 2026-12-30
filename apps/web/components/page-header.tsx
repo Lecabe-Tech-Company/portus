@@ -51,7 +51,7 @@ export function PageHeader({
   return (
     <>
       <header className="sticky top-0 z-20 -mx-4 flex min-h-[var(--bar-height)] shrink-0 flex-wrap items-center gap-x-3 gap-y-2 border-b border-[var(--border)] bg-[var(--background)] px-4 py-2 sm:-mx-6 sm:px-6 lg:-mx-8 lg:px-8">
-        <div className="flex min-w-0 flex-[1_1_12rem] items-center gap-2">
+        <div className="flex min-w-0 flex-[1_1_11rem] items-center gap-2">
           <SidebarToggle />
           {parent?.href && (
             <Link href={parent.href} className="-ml-1 inline-flex h-8 min-w-0 shrink-0 items-center gap-1 rounded-[var(--radius-control)] pl-1 pr-2 text-[13px] font-[475] text-[var(--accent-strong)] hover:bg-[var(--accent-soft)]">
@@ -66,7 +66,7 @@ export function PageHeader({
           {search && <div className="min-w-0 max-w-[560px] flex-1">{search}</div>}
         </div>
         {(children || action) && (
-          <div className="page-actions flex min-w-0 max-w-full flex-wrap items-center gap-2 sm:justify-end">
+          <div className="page-actions flex min-w-0 max-w-full flex-wrap items-center gap-2 max-[359px]:gap-1 sm:justify-end">
             {children}
             {action && <Button asChild><Link href={action.href}>{action.label}</Link></Button>}
           </div>
