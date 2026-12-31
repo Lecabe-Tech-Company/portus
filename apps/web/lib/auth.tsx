@@ -17,9 +17,9 @@ type AuthState = {
 
 const AuthContext = createContext<AuthState | null>(null);
 
-export async function fetchMe(): Promise<MeResponse> {
+export async function fetchMe(signal?: AbortSignal): Promise<MeResponse> {
   try {
-    return await api.get<MeResponse>('/auth/me');
+    return await api.get<MeResponse>('/auth/me', signal);
   } catch {
     return {};
   }
@@ -55,6 +55,24 @@ export function useAuth() {
   const ctx = useContext(AuthContext);
   if (!ctx) throw new Error('useAuth fora do AuthProvider');
   return ctx;
+}
+
+const SESSION_TIMEOUT_MS = 4_000;
+
+/** Nas páginas abertas a todos: diz se quem lê já entrou. `null` enquanto verifica. */
+export function useSignedIn() {
+  const [signedIn, setSignedIn] = useState<boolean | null>(null);
+  useEffect(() => {
+    let active = true;
+    // Sem resposta a tempo, a página trata a pessoa como visitante.
+    void fetchMe(AbortSignal.timeout(SESSION_TIMEOUT_MS)).then(({ user }) => {
+      if (active) setSignedIn(Boolean(user));
+    });
+    return () => {
+      active = false;
+    };
+  }, []);
+  return signedIn;
 }
 
 /** Usuário garantido: só use dentro do AppShell, que redireciona quem não está logado. */

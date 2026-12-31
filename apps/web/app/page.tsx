@@ -4,7 +4,8 @@ import { ArrowRight, Check, Gauge, KeyRound, Layers, ShieldCheck } from 'lucide-
 import { Logo } from '@/components/brand';
 import { PlatformConnect } from '@/components/platform-connect';
 import { Faq } from '@/components/landing/faq';
-import { Hero, LandingHeader } from '@/components/landing/hero';
+import { Hero } from '@/components/landing/hero';
+import { LandingHeader } from '@/components/landing/landing-header';
 import { ConnectionsMockup, InstallationMockup, OAuthMockup, ObservabilityMockup, Protections } from '@/components/landing/mockups';
 import { AgentTerminal } from '@/components/landing/terminal';
 import { Button } from '@/components/ui/button';

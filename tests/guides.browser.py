@@ -1,4 +1,4 @@
-"""Guides: every article opens, search with accents and without results, unknown address and layout at two sizes."""
+"""Guides: every article opens, search with accents and without results, unknown address, signed-in header and layout at two sizes."""
 import argparse
 
 from playwright.sync_api import expect, sync_playwright
@@ -39,6 +39,18 @@ with sync_playwright() as p:
         expect(page.get_by_text("Este guia não existe")).to_be_visible()
         page.get_by_role("link", name="Ver todos os guias").click()
         expect(search).to_be_visible()
+
+        # Visitante: o logo leva à página inicial. Quem já entrou volta ao painel, sem parecer que saiu.
+        header = page.get_by_role("banner")
+        expect(header.get_by_role("link", name="Entrar")).to_be_visible()
+        expect(header.get_by_role("link", name="Plugway")).to_have_attribute("href", "/")
+        page.route("**/api/auth/me", lambda route: route.fulfill(json={"user": {"id": "qa", "name": "QA", "email": "qa@example.test", "role": "user"}}))
+        for address in ["/guides", "/terms", "/"]:
+            page.goto(args.origin + address)
+            expect(header.get_by_role("link", name="Abrir painel")).to_have_attribute("href", "/dashboard")
+            expect(header.get_by_role("link", name="Plugway")).to_have_attribute("href", "/dashboard")
+            expect(header.get_by_role("link", name="Entrar")).to_have_count(0)
+            assert fits(), f"{address} overflows at {size['width']} when signed in"
         assert not errors, errors
         page.close()
     browser.close()
