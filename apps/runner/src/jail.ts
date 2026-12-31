@@ -2,6 +2,7 @@ import { execFile, spawn, type ChildProcess } from 'node:child_process';
 import { once } from 'node:events';
 import { mkdirSync, chownSync, existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { setTimeout as sleep } from 'node:timers/promises';
 import type { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js';
 import { RunnerSandboxUnavailableError } from '@plugway/shared';
@@ -186,8 +187,12 @@ export function spawnJailed(spec: JailSpec): ChildProcess {
   return spawn(NSJAIL_BIN, nsArgs, { stdio: ['pipe', 'pipe', 'pipe'], env: {} });
 }
 
-async function probeSandbox(): Promise<boolean> {
-  if (!(await checkProtection())) return false;
+/** Esperas antes de repetir a sonda inicial: uma falha passageira não exige reiniciar o runner. */
+const PROBE_RETRY_MS = [2_000, 5_000, 15_000];
+
+/** Roda um processo no sandbox. Devolve o motivo da falha, ou undefined se passou. */
+async function probeSandbox(): Promise<string | undefined> {
+  if (!(await checkProtection())) return 'firewall ou limites por processo não confirmados';
   try {
     const child = spawnJailed({
       installId: 'healthcheck',
@@ -198,19 +203,31 @@ async function probeSandbox(): Promise<boolean> {
       timeLimitSec: 5,
     });
     child.stdout?.resume();
-    child.stderr?.resume();
+    let stderr = '';
+    child.stderr?.on('data', (d) => (stderr += d));
     // O time_limit do nsjail não cobre um travamento durante a preparação do jail.
     const timeout = setTimeout(() => child.kill('SIGKILL'), 6000);
     timeout.unref();
     try {
-      const [code] = await once(child, 'close');
-      return code === 0;
+      const [code, signal] = await once(child, 'close');
+      return code === 0 ? undefined : `nsjail terminou com ${signal ?? code}: ${stderr.trim().slice(-300)}`;
     } finally {
       clearTimeout(timeout);
     }
-  } catch {
-    return false;
+  } catch (err) {
+    return String(err);
   }
+}
+
+async function runBootProbe(): Promise<boolean> {
+  const delays = [0, ...PROBE_RETRY_MS];
+  for (const [index, delay] of delays.entries()) {
+    await sleep(delay, undefined, { ref: false });
+    const failure = await probeSandbox();
+    if (failure === undefined) return true;
+    if (PRODUCTION) console.warn(`runner: verificação do sandbox não passou (${index + 1}/${delays.length}): ${failure}`);
+  }
+  return false;
 }
 
 export function startSandboxMonitor() {
@@ -229,10 +246,9 @@ export function startSandboxMonitor() {
     return checking;
   }
 
-  void probeSandbox().then((ok) => {
+  void runBootProbe().then((ok) => {
     bootPassed = ok;
     if (ok) void refresh();
-    else if (PRODUCTION) console.warn('runner: verificação do sandbox não passou');
   });
   setInterval(() => void refresh(), 5000).unref();
 
