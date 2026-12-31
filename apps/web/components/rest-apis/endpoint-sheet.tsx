@@ -5,9 +5,11 @@ import { useState } from 'react';
 import { Pencil, Play, Trash2, Zap } from 'lucide-react';
 import { ErrorState } from '@/components/empty-state';
 import { CopyButton } from '@/components/copy-button';
+import { ResponsePolicySwitch } from '@/components/rest-endpoint/response-policy-switch';
 import { StatusBadge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Offcanvas, OffcanvasBody, OffcanvasContent, OffcanvasDescription, OffcanvasHeader, OffcanvasTitle } from '@/components/ui/offcanvas';
+import { SearchSelect } from '@/components/ui/search-select';
 import { Switch } from '@/components/ui/switch';
 import { api, errorMessage } from '@/lib/api';
 import type { RestEndpointSummary, RestEndpointTestResult } from '@/lib/types';
@@ -49,13 +51,17 @@ function QuickTest({ endpoint }: { endpoint: RestEndpointSummary }) {
 
 const TITLE = 'mt-6 mb-1 text-[14px] leading-5 text-[var(--title)]';
 
-/** Um endpoint em uma instância: uso, estado e atalhos para testar, editar e excluir. */
-export function EndpointSheet({ endpoint, where, usage, actions, onClose }: {
+/** Um endpoint em uma instância: uso, estado, sanitização e atalhos para testar, editar e excluir. */
+export function EndpointSheet({ endpoint, where, usage, actions, places, placeId, onPlace, onClose }: {
   endpoint: RestEndpointSummary | null;
   /** API e instância, como "Omie, Loja Centro". */
   where: string;
   usage?: EndpointUsage;
   actions: EndpointActions;
+  /** Instâncias com a mesma operação. Com mais de uma, o painel deixa trocar. */
+  places: { id: string; label: string }[];
+  placeId?: string;
+  onPlace: (id: string) => void;
   onClose: () => void;
 }) {
   return (
@@ -67,6 +73,11 @@ export function EndpointSheet({ endpoint, where, usage, actions, onClose }: {
             <OffcanvasDescription>{where}</OffcanvasDescription>
           </OffcanvasHeader>
           <OffcanvasBody className="text-[13px] leading-5 text-[var(--text)]">
+            {places.length > 1 && (
+              <SearchSelect aria-label="Instância" className="mb-4 w-full" value={placeId ?? ''} onValueChange={onPlace}>
+                {places.map(({ id, label }) => <option key={id} value={id}>{label}</option>)}
+              </SearchSelect>
+            )}
             {endpoint.description && <p className="mb-4 [overflow-wrap:anywhere]">{endpoint.description}</p>}
             <div className="flex items-start gap-2 rounded-[var(--radius-control)] bg-[var(--tile)] p-3">
               <span className="shrink-0 font-mono text-[12px] leading-5 text-[var(--muted)]">{endpoint.method}</span>
@@ -81,6 +92,7 @@ export function EndpointSheet({ endpoint, where, usage, actions, onClose }: {
               </span>
               <Switch checked={endpoint.enabled} disabled={actions.busy.has(endpoint.id)} onCheckedChange={(on) => void actions.setEnabled([endpoint], on)} aria-labelledby="endpoint-enabled" />
             </div>
+            <ResponsePolicySwitch id="endpoint-policy" policy={endpoint.responsePolicy} disabled={actions.busy.has(endpoint.id)} onChange={(policy) => void actions.setResponsePolicy(endpoint, policy)} className="mt-4" />
 
             <h3 className={TITLE}>Últimos 7 dias</h3>
             <p>{usage?.calls

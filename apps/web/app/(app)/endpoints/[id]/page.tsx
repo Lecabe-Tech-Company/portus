@@ -9,6 +9,7 @@ import { toast } from 'react-toastify';
 import { CopyButton } from '@/components/copy-button';
 import { ErrorState } from '@/components/empty-state';
 import { PageHeader } from '@/components/page-header';
+import { ResponsePolicySwitch } from '@/components/rest-endpoint/response-policy-switch';
 import { Button } from '@/components/ui/button';
 import { confirmAction } from '@/components/ui/confirm-dialog';
 import { Segment } from '@/components/ui/segment';
@@ -49,7 +50,7 @@ function EndpointWorkbench({ endpoint, reload }: { endpoint: RestEndpointDetail;
   const [testing, setTesting] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [result, setResult] = useState<RestEndpointTestResult | null>(null);
-  const [switching, setSwitching] = useState(false);
+  const [saving, setSaving] = useState(false);
   const body = typedBody ?? (endpoint.method === 'GET' ? '' : sampleBody(endpoint.inputSchema));
 
   async function run(event: FormEvent) {
@@ -75,15 +76,15 @@ function EndpointWorkbench({ endpoint, reload }: { endpoint: RestEndpointDetail;
     setTesting(false);
   }
 
-  async function setEnabled(enabled: boolean) {
-    setSwitching(true);
+  async function save(change: Partial<Pick<RestEndpointDetail, 'enabled' | 'responsePolicy'>>) {
+    setSaving(true);
     try {
-      await api.patch(`/rest-endpoints/${endpoint.id}`, { enabled });
+      await api.patch(`/rest-endpoints/${endpoint.id}`, change);
       await reload();
     } catch (cause) {
       toast.error(errorMessage(cause));
     }
-    setSwitching(false);
+    setSaving(false);
   }
 
   async function remove() {
@@ -123,10 +124,13 @@ function EndpointWorkbench({ endpoint, reload }: { endpoint: RestEndpointDetail;
         <CopyButton value={endpoint.url} label="Copiar endereço" className="h-10 w-10 justify-center p-0 [&>span]:sr-only" />
         <Button type="submit" size="lg" loading={testing} disabled={!endpoint.enabled} title="Ctrl+Enter" className="max-sm:w-full"><Play aria-hidden="true" /> Executar</Button>
       </form>
-      <label className="mt-3 flex shrink-0 items-center gap-3 text-[13px]">
-        <Switch checked={endpoint.enabled} disabled={switching} onCheckedChange={(on) => void setEnabled(on)} aria-label="Endpoint ativo" />
-        <span><strong className="text-[var(--title)]">{endpoint.enabled ? 'Ativo.' : 'Rascunho.'}</strong> {endpoint.enabled ? 'Os agentes com acesso podem chamar. Executar aqui faz uma chamada de verdade.' : 'Nenhum agente vê este endpoint. Ative para testar.'}</span>
-      </label>
+      <div className="mt-3 grid shrink-0 items-start gap-x-8 gap-y-3 lg:grid-cols-2">
+        <label className="flex items-center gap-3 text-[13px]">
+          <Switch checked={endpoint.enabled} disabled={saving} onCheckedChange={(enabled) => void save({ enabled })} aria-label="Endpoint ativo" />
+          <span><strong className="text-[var(--title)]">{endpoint.enabled ? 'Ativo.' : 'Rascunho.'}</strong> {endpoint.enabled ? 'Os agentes com acesso podem chamar. Executar aqui faz uma chamada de verdade.' : 'Nenhum agente vê este endpoint. Ative para testar.'}</span>
+        </label>
+        <ResponsePolicySwitch id="endpoint-policy" policy={endpoint.responsePolicy} disabled={saving} onChange={(responsePolicy) => void save({ responsePolicy })} />
+      </div>
 
       <Segment label="Parte do teste" value={view} onChange={setView} className="mt-4 self-start lg:hidden" options={[{ value: 'request', label: 'Chamada' }, { value: 'response', label: result ? `Resposta ${result.status}` : 'Resposta' }]} />
       <div className="mt-4 grid min-h-0 flex-1 grid-cols-[minmax(0,1fr)] gap-8 lg:grid-cols-2">

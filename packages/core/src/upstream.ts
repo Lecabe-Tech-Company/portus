@@ -17,6 +17,7 @@ import { officialConnector, officialCredentials, officialUsesAutomaticOAuth, san
 
 export { NeedsAuthError } from './upstream-errors';
 import { builtinToolsFor, callBuiltinTool } from './rest';
+import type { ResponseFileStore } from './response-files';
 
 export const CALL_TIMEOUT_MS = 60_000;
 const IDLE_MS = 10 * 60_000;
@@ -243,9 +244,10 @@ export async function callUpstreamTool(
   args: Record<string, unknown>,
   signal?: AbortSignal,
   grantAllowedEndpoints?: string[] | null,
+  fileStore?: ResponseFileStore,
 ): Promise<CallToolResult> {
   if (inst.transport === 'builtin') {
-    return callBuiltinTool(inst, name, args, signal, grantAllowedEndpoints);
+    return callBuiltinTool(inst, name, args, signal, grantAllowedEndpoints, fileStore);
   }
   if (inst.transport === 'stdio') {
     return runnerRpc<CallToolResult>(inst, 'tools/call', { name, arguments: args });
