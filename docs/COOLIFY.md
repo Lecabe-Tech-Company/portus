@@ -256,7 +256,7 @@ Sem a Resend o sistema funciona, mas os links de confirmação de email e de res
 3. O primeiro build demora **8–15 minutos** (compila o nsjail, instala dependências, builda Next e Nest). Os seguintes usam cache e são mais rápidos.
 4. Ao final, todos os serviços devem aparecer **Running**. Em 1–2 minutos devem virar **healthy**:
    - `gateway`, `plugway-web`, `plugway-api`, `plugway-mcp`: healthy.
-   - `plugway-runner`: healthy indica que o serviço responde. O campo `sandbox.ok` indica o estado geral do sandbox; os limites do processo são conferidos antes de cada envio ao conector.
+   - `plugway-runner`: healthy indica que o serviço responde. `sandbox.ok` informa o estado geral do sandbox. Os limites do processo são conferidos antes de cada envio ao conector; se não puderem ser confirmados, o campo fica falso até a próxima confirmação da proteção geral.
 
 A api roda as **migrações do banco sozinha** ao iniciar (`prisma migrate deploy`). Não precisa rodar nada manualmente.
 

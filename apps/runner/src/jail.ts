@@ -72,10 +72,7 @@ function checkProtection(): Promise<boolean> {
   });
 }
 
-function processLimitsReady(client: Client): boolean {
-  const transport = client.transport;
-  const pid = transport instanceof StdioClientTransport ? transport.pid : null;
-  if (!pid) return false;
+function processLimitsReady(pid: number): boolean {
   try {
     // Em modo once, o nsjail 3.6 aplica os limites ao filho direto, não ao PID do transporte.
     const child = readFileSync(`/proc/${pid}/task/${pid}/children`, 'utf8').trim();
@@ -230,8 +227,11 @@ export function startSandboxMonitor() {
     async dispatch<T>(client: Client, send: () => Promise<T>): Promise<T> {
       await assertReady();
       if (PRODUCTION && !ready) throw new RunnerSandboxUnavailableError();
-      if (!client.transport) throw new Error('O conector de pacote encerrou a conexão.');
-      if (PRODUCTION && !processLimitsReady(client)) {
+      const transport = client.transport;
+      const pid = transport instanceof StdioClientTransport ? transport.pid : undefined;
+      // O SDK limpa o PID ao pedir o encerramento, antes de remover a conexão.
+      if (!transport || pid === null) throw new Error('O conector de pacote encerrou a conexão.');
+      if (PRODUCTION && (!pid || !processLimitsReady(pid))) {
         ready = false;
         void client.close().catch(() => console.warn('runner: falha ao encerrar processo sem limites confirmados'));
         throw new RunnerSandboxUnavailableError();

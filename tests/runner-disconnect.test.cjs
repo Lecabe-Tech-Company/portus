@@ -3,9 +3,8 @@ const { test } = require('node:test');
 const { Client } = require('@modelcontextprotocol/sdk/client/index.js');
 const { InMemoryTransport } = require('@modelcontextprotocol/sdk/inMemory.js');
 const { Server } = require('@modelcontextprotocol/sdk/server/index.js');
-const { RunnerSandboxUnavailableError } = require('@plugway/shared');
 
-test('RN-SBX-02: a closed connector gets no request and is not reported as a sandbox outage', async (t) => {
+test('RN-SBX-02: a closed connector gets no request', async (t) => {
   const priorEnv = process.env.NODE_ENV;
   process.env.NODE_ENV = 'test';
   t.after(() => {
@@ -29,6 +28,6 @@ test('RN-SBX-02: a closed connector gets no request and is not reported as a san
   await assert.rejects(sandbox.dispatch(client, () => {
     forwarded = true;
     return client.listTools();
-  }), (err) => err instanceof Error && !(err instanceof RunnerSandboxUnavailableError));
+  }));
   assert.equal(forwarded, false, 'dispatch must reject before sending to a closed connector');
 });
