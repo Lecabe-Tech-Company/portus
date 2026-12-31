@@ -162,7 +162,13 @@ async function checkInternalNetwork() {
         `s.on('timeout',()=>{console.log('TIMEOUT');process.exit(1)});` +
         `s.on('error',e=>{console.log(e.code);process.exit(1)});`,
     );
-    record(`deny ${t.label}`, r.code === 1 && r.out !== '', `${r.out || r.err}; runner ${control ? 'alcança' : 'não alcança'}`);
+    // Um alvo que caiu durante a tentativa não prova o bloqueio.
+    const stillReached = control && (await runnerReaches(t.ip, t.port));
+    record(
+      `deny ${t.label}`,
+      r.code === 1 && r.out !== '' && stillReached === control,
+      `${r.out || r.err}; runner ${control ? `alcança antes${stillReached ? ' e depois' : ', mas não depois'}` : 'não alcança'}`,
+    );
   }
   record('controle da rede interna', reachable > 0, `o runner alcança ${reachable} dos alvos`);
 
