@@ -1,7 +1,7 @@
 import { timingSafeEqual } from 'node:crypto';
 import express from 'express';
-import { healthReport } from '@plugway/shared';
-import { spawnJailed, cgroupReady, JAIL_UID_MIN, JAIL_UID_MAX } from './jail';
+import { healthReport, RunnerSandboxUnavailableError, RUNNER_SANDBOX_UNAVAILABLE } from '@plugway/shared';
+import { startSandboxMonitor, JAIL_UID_MIN, JAIL_UID_MAX } from './jail';
 import { CALL_TIMEOUT_MS, StdioPool, type StdioSpec } from './pool';
 
 const SECRET = process.env.RUNNER_SHARED_SECRET ?? '';
@@ -14,31 +14,10 @@ const pool = new StdioPool();
 const app = express();
 app.disable('x-powered-by');
 
-/** Sobe um jail trivial: prova que namespaces e montagens funcionam neste host. */
-function jailWorks(): Promise<{ ok: boolean; error?: string }> {
-  return new Promise((resolve) => {
-    let err = '';
-    const child = spawnJailed({
-      installId: 'healthcheck',
-      uid: JAIL_UID_MIN + 999 + 9000,
-      command: '/bin/true',
-      args: [],
-      timeLimitSec: 5,
-    });
-    child.stderr!.on('data', (d) => (err += d));
-    child.on('error', (e) => resolve({ ok: false, error: String(e) }));
-    child.on('close', (code) =>
-      resolve(code === 0 ? { ok: true } : { ok: false, error: `nsjail saiu com ${code}: ${err.slice(-300)}` }),
-    );
-  });
-}
+const sandbox = startSandboxMonitor();
 
-app.get('/health', async (_req, res) => {
-  const cgroup = cgroupReady()
-    ? { ok: true }
-    : { ok: false, error: 'cgroup v2 indisponível: limites de memória/PIDs/CPU desligados' };
-  const report = healthReport('runner', { jail: await jailWorks(), cgroup });
-  res.status(report.status === 'ok' ? 200 : 503).json({ ...report, processes: pool.size });
+app.get('/health', (_req, res) => {
+  res.json({ ...healthReport('runner'), sandbox: { ok: sandbox.ready }, processes: pool.size });
 });
 
 // API interna (SPEC §9.1). Só a rede sandbox alcança o runner; o segredo é uma segunda barreira.
@@ -79,25 +58,35 @@ app.post('/rpc', auth, express.json({ limit: '4mb' }), async (req, res) => {
     return;
   }
   try {
-    const client = await pool.get(body.installationId, body.uid, body.spec);
+    await sandbox.assertReady();
+    const client = await pool.get(body.installationId, body.uid, body.spec).catch(async (err) => {
+      await sandbox.assertReady();
+      throw err;
+    });
     if (body.method === 'tools/list') {
       const tools = [];
       let cursor: string | undefined;
       do {
-        const page = await client.listTools(cursor ? { cursor } : {});
+        const page = await sandbox.dispatch(client, () => client.listTools(cursor ? { cursor } : {}));
         tools.push(...page.tools);
         cursor = page.nextCursor;
       } while (cursor && tools.length < 2000);
       res.json({ result: { tools } });
     } else if (body.method === 'tools/call' && body.params?.name) {
-      const result = await client.callTool({ name: body.params.name, arguments: body.params.arguments ?? {} }, undefined, {
+      const name = body.params.name;
+      const result = await sandbox.dispatch(client, () => client.callTool({ name, arguments: body.params.arguments ?? {} }, undefined, {
         timeout: CALL_TIMEOUT_MS,
-      });
+      }));
       res.json({ result });
     } else {
       res.status(400).json({ error: 'método inválido' });
     }
   } catch (err) {
+    if (err instanceof RunnerSandboxUnavailableError) {
+      sandbox.markUnavailable();
+      res.status(503).json({ code: RUNNER_SANDBOX_UNAVAILABLE.code, error: err.message });
+      return;
+    }
     res.status(502).json({ error: err instanceof Error ? err.message : String(err) });
   }
 });

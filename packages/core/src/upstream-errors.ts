@@ -2,10 +2,11 @@ import { UnauthorizedError } from '@modelcontextprotocol/sdk/client/auth.js';
 import { SseError } from '@modelcontextprotocol/sdk/client/sse.js';
 import { StreamableHTTPError } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
 import { OAuthError } from '@modelcontextprotocol/sdk/server/auth/errors.js';
+import { RunnerSandboxUnavailableError, RUNNER_SANDBOX_UNAVAILABLE } from '@plugway/shared';
 import { NetworkPolicyError } from './net';
 
 /**
- * Erros públicos de MCP remoto e OAuth upstream (RN-OC-003).
+ * Erros públicos de conectores (RN-OC-003, RN-SBX-01).
  * O agente, o painel (`lastError`) e o `CallLog` recebem só código estável + mensagem fixa.
  * O log técnico traz detalhes filtrados, sem o corpo das respostas de erro HTTP do transporte.
  */
@@ -19,7 +20,8 @@ export type UpstreamErrorCode =
   | 'NETWORK_POLICY'
   | 'UPSTREAM_TIMEOUT'
   | 'UPSTREAM_UNREACHABLE'
-  | 'UPSTREAM_UNAVAILABLE';
+  | 'UPSTREAM_UNAVAILABLE'
+  | typeof RUNNER_SANDBOX_UNAVAILABLE.code;
 
 export class NeedsAuthError extends Error {
   constructor(message = 'Autorização OAuth do MCP de destino necessária') {
@@ -48,6 +50,7 @@ const MESSAGES: Record<UpstreamErrorCode, string> = {
   UPSTREAM_TIMEOUT: 'O MCP de destino não respondeu a tempo.',
   UPSTREAM_UNREACHABLE: 'Não foi possível conectar ao MCP de destino.',
   UPSTREAM_UNAVAILABLE: 'O MCP de destino está indisponível ou respondeu com erro.',
+  [RUNNER_SANDBOX_UNAVAILABLE.code]: RUNNER_SANDBOX_UNAVAILABLE.message,
 };
 
 /** Códigos de erro OAuth (RFC 6749 §5.2) que não carregam dado do usuário. */
@@ -66,6 +69,7 @@ export function upstreamHttpStatus(err: unknown): number | undefined {
 }
 
 export function upstreamErrorCode(err: unknown): UpstreamErrorCode {
+  if (err instanceof RunnerSandboxUnavailableError) return RUNNER_SANDBOX_UNAVAILABLE.code;
   if (err instanceof OAuthPinError) return 'OAUTH_ISSUER_MISMATCH';
   const status = upstreamHttpStatus(err);
   if (status === 401 || status === 403) return 'UPSTREAM_UNAUTHORIZED';

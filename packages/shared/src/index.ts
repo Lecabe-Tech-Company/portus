@@ -1,5 +1,16 @@
 export const APP_NAME = 'Plugway';
 
+export const RUNNER_SANDBOX_UNAVAILABLE = {
+  code: 'RUNNER_SANDBOX_UNAVAILABLE',
+  message: 'A execução de conectores de pacote está indisponível porque o isolamento não está ativo. Avise o administrador.',
+} as const;
+
+export class RunnerSandboxUnavailableError extends Error {
+  constructor() {
+    super(RUNNER_SANDBOX_UNAVAILABLE.message);
+  }
+}
+
 export type HealthStatus = 'ok' | 'degraded' | 'down';
 
 export interface HealthReport {

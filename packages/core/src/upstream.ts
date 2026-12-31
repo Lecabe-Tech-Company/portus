@@ -4,6 +4,7 @@ import { SSEClientTransport } from '@modelcontextprotocol/sdk/client/sse.js';
 import { discoverOAuthServerInfo, refreshAuthorization, UnauthorizedError } from '@modelcontextprotocol/sdk/client/auth.js';
 import { InvalidClientError, InvalidGrantError, UnauthorizedClientError } from '@modelcontextprotocol/sdk/server/auth/errors.js';
 import { ToolListChangedNotificationSchema, type CallToolResult, type Tool } from '@modelcontextprotocol/sdk/types.js';
+import { RunnerSandboxUnavailableError, RUNNER_SANDBOX_UNAVAILABLE } from '@plugway/shared';
 import { Prisma, prisma, type Installation, type Template } from './db';
 import { decrypt, decryptJson, encryptJson } from './crypto';
 import { env } from './env';
@@ -53,7 +54,8 @@ async function runnerRpc<T>(inst: LoadedInstallation, method: 'tools/list' | 'to
     body: JSON.stringify({ installationId: inst.id, uid: inst.sandboxUid, spec: stdioSpecFor(inst), method, params }),
     signal: AbortSignal.timeout(CALL_TIMEOUT_MS + 30_000),
   });
-  const body = (await res.json().catch(() => ({}))) as { result?: T; error?: string };
+  const body = (await res.json().catch(() => ({}))) as { result?: T; error?: string; code?: string };
+  if (res.status === 503 && body.code === RUNNER_SANDBOX_UNAVAILABLE.code) throw new RunnerSandboxUnavailableError();
   if (!res.ok || body.error) throw new Error(body.error ?? `runner HTTP ${res.status}`);
   return body.result as T;
 }
@@ -337,7 +339,8 @@ export function scheduledToolRefreshWhere(now = new Date()): Prisma.Installation
 }
 
 function isTemporaryOutage(err: unknown, code: UpstreamErrorCode): boolean {
-  return code === 'UPSTREAM_UNREACHABLE' || code === 'UPSTREAM_TIMEOUT' || (upstreamHttpStatus(err) ?? 0) >= 500
+  return code === 'UPSTREAM_UNREACHABLE' || code === 'UPSTREAM_TIMEOUT' || code === RUNNER_SANDBOX_UNAVAILABLE.code
+    || (upstreamHttpStatus(err) ?? 0) >= 500
     // A descoberta OAuth do SDK lança Error sem campo de status, ao contrário do transporte MCP.
     || (err instanceof Error && /^HTTP 5\d\d trying to load OAuth metadata from /.test(err.message));
 }

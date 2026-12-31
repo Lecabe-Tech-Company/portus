@@ -48,12 +48,13 @@ Uma transação interrompida após a gravação do ZIP, ou a exclusão de uma co
    - `ADMIN_EMAILS` = emails que viram admin ao se cadastrar (separados por vírgula). Admin precisa ativar MFA para abrir o painel.
    - `RESEND_API_KEY` e `MAIL_FROM` — confirmação de email e reset de senha. Sem a chave, os links saem só no log da api.
    - `RUNNER_DENY_EXTRA` = `<IP público do servidor>/32` — sem isso, os jails alcançam o painel do Coolify (:8000), SSH e portas publicadas do host
-   - opcionais: `RUNNER_MEM_LIMIT` (padrão `4g`), `RUNNER_CPUS` (`2`), `RUNNER_JAIL_MEM_MB` (`512`), `RUNNER_JAIL_PIDS` (`128`), `RUNNER_JAIL_CPU_MS` (`500`)
+   - limites opcionais do contêiner: `RUNNER_MEM_LIMIT` (padrão `4g`), `RUNNER_CPUS` (`2`)
+   - limites por processo: `RUNNER_JAIL_MEM_MB` (`512` MiB, sem swap), `RUNNER_JAIL_PIDS` (`128`), `RUNNER_JAIL_CPU_MS` (`500` ms de CPU por segundo). Use inteiros positivos.
 8. **Deploy**.
 9. **Verificar**:
    - `https://plugway.lecabe.com.br/` → página do Plugway
-   - `https://plugway.lecabe.com.br/api/health` → `postgres.ok` e `redis.ok` = `true`
-   - `https://plugway.lecabe.com.br/mcp/health` → `runner.ok` = `true` (o runner só fica ok se o jail sobe **e** o cgroup v2 está delegado)
+   - `https://plugway.lecabe.com.br/api/health` → `checks.postgres.ok` e `checks.redis.ok` = `true`
+   - `https://plugway.lecabe.com.br/mcp/health` → `checks.runner.ok` e `checks.redis.ok` = `true`. Para liberar conectores de pacote, confira também `sandbox.ok = true`.
 10. **Teste do sandbox (obrigatório)**: no Coolify, abrir o terminal do container `plugway-runner` e rodar:
 
     ```sh
@@ -98,7 +99,7 @@ Se o `selftest` falhar por falta de permissão no host:
 
 - **Gateway devolve 502 ou a api não resolve hosts**: verificar primeiro se *Connect to Predefined Network* mudou a resolução dos nomes `plugway-api`, `plugway-web`, `plugway-mcp` e `plugway-runner` entre os serviços do compose (ou se há containers órfãos com nomes antigos).
 - **Runner aparece em outras redes**: o Coolify pode anexar a própria rede a todos os serviços, desfazendo a separação `edge`/`sandbox`. O firewall por uid continua valendo; confirmar com o `selftest`.
-- **Runner unhealthy**: ver `docker logs` do runner. `AVISO — sem cgroup v2` = host sem cgroup v2 delegável; o resto do site continua no ar (o gateway não depende do runner).
+- **`sandbox.ok = false` e runner respondendo**: em produção, o runner recusa pacotes sem proteção confirmada, mas o restante do site continua atendendo. Veja os logs de inicialização do runner, confirme firewall IPv4/IPv6, cgroup v2 delegável, valores dos três limites e permissões do nsjail. A conferência do processo em uso também precisa de `/proc/<pid>/task/<tid>/children` (`CONFIG_PROC_CHILDREN` no kernel). Se a sonda inicial falhou, reinicie o runner após corrigir a causa. Se a sonda passou, o runner atualiza a disponibilidade em segundo plano, sem executar uma nova sonda por consulta de saúde.
 
 ## Desenvolvimento local
 
