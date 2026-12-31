@@ -4,7 +4,7 @@ import { useMemo, useState, type FormEvent } from 'react';
 import { CircleAlert, Save } from 'lucide-react';
 import { toast } from 'react-toastify';
 import { ErrorState } from '@/components/empty-state';
-import { draftFrom, METHODS, payloadFrom, schemaProblem, type EndpointDraft } from '@/components/rest-endpoint/draft';
+import { draftFrom, METHODS, payloadFrom, schemaProblem, urlChange, type EndpointDraft } from '@/components/rest-endpoint/draft';
 import { FlowTab } from '@/components/rest-endpoint/flow-tab';
 import { GeneralTab } from '@/components/rest-endpoint/general-tab';
 import { HeadersTab } from '@/components/rest-endpoint/headers-tab';
@@ -49,6 +49,9 @@ export function RestEndpointForm({ initial, defaultServiceId, defaultTab, onSave
   const service = services.data?.find((item) => item.id === draft.serviceId) ?? null;
   const isTokenSource = Boolean(initial && service?.auth?.type === 'custom_token' && service.auth.config?.authEndpointId === initial.id);
   const candidates = useMemo(() => (endpoints.data ?? []).filter((endpoint) => endpoint.id !== initial?.id), [endpoints.data, initial?.id]);
+  const urlHelp = initial && draft.url !== initial.url && draft.responsePolicy === 'metadata_only'
+    ? 'Endereço novo: a sanitização está ligada. Se você confia nele, desligue em Geral.'
+    : 'Use {nome} onde o agente informa um dado. Endereços da rede interna são bloqueados.';
   const failedTabs = new Set(Object.keys(errors).filter((field) => field !== 'url' && field !== 'method').map(tabOf));
 
   function fail(fields: Record<string, string>, message: string) {
@@ -96,10 +99,10 @@ export function RestEndpointForm({ initial, defaultServiceId, defaultTab, onSave
             {METHODS.map((method) => <option key={method} value={method}>{method}</option>)}
           </SearchSelect>
           <Input type="url" aria-label="Endereço do endpoint" aria-invalid={errors.url ? true : undefined} aria-describedby="ep-url-help" className="h-10 font-mono" placeholder="https://api.empresa.com/v1/pedidos/{id}" autoComplete="off" spellCheck={false}
-            value={draft.url} onChange={(event) => patch({ url: event.target.value, responsePolicy: 'metadata_only' })} />
+            value={draft.url} onChange={(event) => patch(urlChange(draft, event.target.value, initial?.url))} />
           <Button type="submit" size="lg" loading={saving} className="max-sm:col-span-2"><Save aria-hidden="true" /> {initial ? 'Salvar' : 'Criar endpoint'}</Button>
         </div>
-        <p id="ep-url-help" className={`mt-2 shrink-0 text-[13px] leading-5 ${errors.url ? 'text-[var(--danger)]' : 'text-[var(--muted)] max-lg:sr-only'}`}>{errors.url || errors.method || 'Use {nome} onde o agente informa um dado. Endereços da rede interna são bloqueados.'}</p>
+        <p id="ep-url-help" className={`mt-2 shrink-0 text-[13px] leading-5 ${errors.url ? 'text-[var(--danger)]' : 'text-[var(--muted)] max-lg:sr-only'}`}>{errors.url || errors.method || urlHelp}</p>
         {error && <ErrorState message={error} className="mt-2 shrink-0" />}
 
         <Tabs value={tab} onValueChange={(value) => setTab(value as EndpointFormTab)} className="mt-3 flex min-h-0 flex-1 flex-col">

@@ -1,6 +1,7 @@
 import { performance } from 'node:perf_hooks';
 import { abortable, assertJsonDepth, containsSensitive, inputLimit, publicRestError, RestExecutionError, sensitiveVariants } from './rest-safety';
-export { publicRestError, REST_RESPONSE_POLICIES, RestExecutionError } from './rest-safety';
+export { NEW_ENDPOINT_RESPONSE_POLICY, publicRestError, REST_RESPONSE_POLICIES, RestExecutionError } from './rest-safety';
+import { findEmbeddedFiles, isFileType, LargeResponseGate, MAX_FILE_RESPONSE_BYTES, mediaType, type ResponseFileStore } from './response-files';
 import type { CallToolResult } from '@modelcontextprotocol/sdk/types.js';
 import { z } from 'zod';
 import { decryptJson, encryptJson } from './crypto';
@@ -279,7 +280,9 @@ export class RestValidationError extends Error {
   }
 }
 
+/** Teto do que entra na conversa do agente. Arquivos vão por link, até MAX_FILE_RESPONSE_BYTES. */
 const MAX_RESPONSE_BYTES = 2 * 1024 * 1024;
+const largeResponses = new LargeResponseGate(3);
 const MAX_REQUEST_BYTES = 1024 * 1024;
 const MAX_REDIRECTS = 5;
 const MAX_TIMEOUT_MS = 60_000;
@@ -810,8 +813,9 @@ function buildRawResponse(res: Response, text: string, truncated: boolean, varia
 
 // ------------------------------------------------------------------ Execução HTTP
 
-async function readBoundedText(res: Response, signal: AbortSignal): Promise<{ text: string; truncated: boolean; partial: string }> {
-  if (!res.body) return { text: '', truncated: false, partial: '' };
+/** Lê até `limit`. O que passa disso é descartado, e `bytes` traz só o começo, para o modo de teste. */
+async function readBoundedBody(res: Response, signal: AbortSignal, limit: number, onLarge?: () => Promise<void>): Promise<{ bytes: Buffer; truncated: boolean }> {
+  if (!res.body) return { bytes: Buffer.alloc(0), truncated: false };
   const reader = res.body.getReader();
   const chunks: Uint8Array[] = [];
   let total = 0;
@@ -821,17 +825,16 @@ async function readBoundedText(res: Response, signal: AbortSignal): Promise<{ te
       const { done, value } = await abortable(reader.read(), signal);
       if (done) break;
       if (!value) continue;
-      if (total + value.byteLength > MAX_RESPONSE_BYTES) {
+      if (total + value.byteLength > limit) {
         void reader.cancel().catch(() => undefined);
-        // `partial` só é exposto no modo de teste (corpo bruto); o caminho normal continua descartando tudo.
-        return { text: '', truncated: true, partial: Buffer.concat(chunks).toString('utf8') };
+        return { bytes: Buffer.concat(chunks), truncated: true };
       }
+      if (total <= MAX_RESPONSE_BYTES && total + value.byteLength > MAX_RESPONSE_BYTES) await onLarge?.();
       chunks.push(value);
       total += value.byteLength;
     }
     signal.throwIfAborted();
-    const text = Buffer.concat(chunks).toString('utf8');
-    return { text, truncated: false, partial: text };
+    return { bytes: Buffer.concat(chunks), truncated: false };
   } catch (error) {
     void reader.cancel().catch(() => undefined);
     throw error;
@@ -892,7 +895,7 @@ export async function executeRestEndpoint(
   endpoint: RestEndpoint,
   input: RestCallInput,
   parentSignal?: AbortSignal,
-  options?: { depth?: number; onRawJson?: (parsed: unknown) => void; includeRawBody?: boolean },
+  options?: { depth?: number; onRawJson?: (parsed: unknown) => void; includeRawBody?: boolean; fileStore?: ResponseFileStore },
 ): Promise<RestCallResult> {
   const depth = options?.depth ?? 0;
   const started = performance.now();
@@ -904,6 +907,7 @@ export async function executeRestEndpoint(
     signal.throwIfAborted();
   };
   let mutationDispatched = false;
+  let releaseLarge: () => void = () => undefined;
   const trace: EndpointExecutionTraceStep[] = [];
   const hooks = depth === 0 ? parseEndpointHooks((endpoint as { hooks?: unknown }).hooks) : { pre: [], post: [] };
 
@@ -1257,8 +1261,15 @@ export async function executeRestEndpoint(
     }
 
     if (!res) throw new RestExecutionError('UPSTREAM_ERROR', 'Falha na comunicação com a API de destino.');
-    const { text, truncated, partial } = await readBoundedText(res, signal);
+    const metadataOnly = sensitive && endpoint.responsePolicy !== 'redacted_body';
+    // Arquivo só é guardado quando o agente pode receber o corpo.
+    const fileStore = res.ok && !metadataOnly ? options?.fileStore : undefined;
+    const received = await readBoundedBody(res, signal, fileStore ? MAX_FILE_RESPONSE_BYTES : MAX_RESPONSE_BYTES,
+      async () => { releaseLarge = await largeResponses.enter(signal); });
     check();
+    let truncated = received.truncated;
+    const content = received.bytes.toString('utf8');
+    const text = truncated ? '' : content;
     if (options?.onRawJson && res.ok && !truncated && text.length > 0) {
       try {
         options.onRawJson(JSON.parse(text));
@@ -1266,7 +1277,6 @@ export async function executeRestEndpoint(
         /* resposta não-JSON: ignora extração */
       }
     }
-    const metadataOnly = sensitive && endpoint.responsePolicy !== 'redacted_body';
     let redacted = metadataOnly || !res.ok || truncated || containsSensitive(text, variants);
     let parsedBody: unknown = null;
     const rawContentType = res.headers.get('content-type');
@@ -1283,8 +1293,22 @@ export async function executeRestEndpoint(
     if (!redacted && parsedBody !== null && typeof parsedBody === 'object') {
       parsedBody = projectToOutputSchema(parsedBody, endpoint.outputSchema);
     }
+    if (!redacted && fileStore) {
+      if (isFileType(rawContentType)) {
+        parsedBody = await fileStore.save({ bytes: received.bytes, contentType: mediaType(rawContentType) });
+      } else {
+        const files = findEmbeddedFiles(parsedBody);
+        // O link abre sem login, então o conteúdo decodificado também não pode levar credencial.
+        redacted = files.some(({ file }) => variants.some((secret) => file.bytes.includes(secret)));
+        if (!redacted) for (const { file, replaceWith } of files) replaceWith(await fileStore.save(file));
+      }
+      if (received.bytes.length > MAX_RESPONSE_BYTES && Buffer.byteLength(JSON.stringify(parsedBody)) > MAX_RESPONSE_BYTES) {
+        truncated = true;
+        redacted = true;
+      }
+    }
     const raw = options?.includeRawBody && depth === 0
-      ? buildRawResponse(res, truncated ? partial : text, truncated, variants)
+      ? buildRawResponse(res, content, truncated, variants)
       : undefined;
     const safeUrl = maskUrl || sensitive || !res.ok || truncated ? currentUrl.origin : currentUrl.toString();
     const contentType = sensitive || !res.ok || truncated || !rawContentType || rawContentType.length > 128
@@ -1331,6 +1355,8 @@ export async function executeRestEndpoint(
     const code = error instanceof NetworkPolicyError || error instanceof RestExecutionError ? error.code : 'UPSTREAM_ERROR';
     const safe = publicRestError(new RestExecutionError(code, '', mutationDispatched));
     throw new RestExecutionError(safe.code, safe.error, safe.outcomeUnknown);
+  } finally {
+    releaseLarge();
   }
 }
 
@@ -1513,6 +1539,7 @@ export async function callBuiltinTool(
   args: Record<string, unknown>,
   signal?: AbortSignal,
   grantAllowedEndpoints?: string[] | null,
+  fileStore?: ResponseFileStore,
 ): Promise<CallToolResult> {
   const endpoints = await scopedEndpoints(inst, grantAllowedEndpoints);
 
@@ -1561,7 +1588,7 @@ export async function callBuiltinTool(
         query: isPlainObject(args.query) ? args.query : undefined,
         body: args.body,
         headers: extraHeaders,
-      }, signal);
+      }, signal, { fileStore });
       return { ...mcpJson(result, !result.ok), _meta: { ...(result.endpoint ? { 'plugway/endpoint': result.endpoint } : {}), ...(result.code ? { 'plugway/error_code': result.code } : {}) } };
     } catch (err) {
       const safe = publicRestError(err, err instanceof RestValidationError);
@@ -1571,7 +1598,7 @@ export async function callBuiltinTool(
 
   const directEp = endpoints.find((e) => e.slug === toolName.trim().toLowerCase());
   if (directEp) {
-    return callBuiltinTool(inst, 'call_api_endpoint', { ...args, slug: directEp.slug }, signal, grantAllowedEndpoints);
+    return callBuiltinTool(inst, 'call_api_endpoint', { ...args, slug: directEp.slug }, signal, grantAllowedEndpoints, fileStore);
   }
 
   return mcpFail('Tool não existe no Plugway REST. Use list_api_endpoints, get_api_endpoint ou call_api_endpoint.');

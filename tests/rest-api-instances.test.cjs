@@ -50,6 +50,7 @@ test('an imported configuration stays inert and instances isolate endpoint IDs, 
   assert.equal(first.url, 'https://example.test/v1/orders');
   assert.equal(second.url, 'https://example.test/conta-b/v1/orders');
   assert.ok(!first.enabled && !second.enabled);
+  assert.deepEqual([first.responsePolicy, second.responsePolicy], ['redacted_body', 'redacted_body']);
   await assert.rejects(assertRestEndpointInstanceUnchanged(owner.id, shopA.id, shopB.id));
   await assert.rejects(executeRestEndpoint(first, {}));
   assert.equal(dispatch.mock.callCount(), 0);

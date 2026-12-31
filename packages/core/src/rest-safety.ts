@@ -13,6 +13,8 @@ export function abortable<T>(work: Promise<T>, signal?: AbortSignal): Promise<T>
 
 export const REST_RESPONSE_POLICIES = ['metadata_only', 'redacted_body'] as const;
 export type RestResponsePolicy = typeof REST_RESPONSE_POLICIES[number];
+/** Política de todo endpoint novo: o agente recebe o corpo. A coluna no banco segue em `metadata_only`, para quem gravar sem escolher. */
+export const NEW_ENDPOINT_RESPONSE_POLICY: RestResponsePolicy = 'redacted_body';
 
 export class RestExecutionError extends Error {
   constructor(readonly code: string, message: string, readonly outcomeUnknown = false) { super(message); }

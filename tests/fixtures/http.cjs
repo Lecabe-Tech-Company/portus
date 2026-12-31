@@ -29,6 +29,8 @@ async function startFixture({ requiredToken } = {}) {
       if (url.pathname === '/redirect') { res.writeHead(302, { location: '/echo' }).end(); return; }
       if (url.pathname === '/delay') await new Promise(resolve => setTimeout(resolve, 50));
       const status = url.pathname === '/error400' ? 400 : url.pathname === '/error503' ? 503 : 200;
+      // Áudio em Base64, perto do limite de 2 MiB, como nas APIs de texto para fala.
+      if (url.pathname === '/audio') { res.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify({ audio: { mime_type: 'audio/wav', data: AUDIO } })); return; }
       res.writeHead(status, { 'content-type': 'application/json' });
       // Nunca refletir token por padrão; echo explícito é fixture de segurança futura.
       res.end(JSON.stringify({ method: req.method, path: url.pathname, body,
@@ -44,4 +46,5 @@ async function startFixture({ requiredToken } = {}) {
     get mcpCalls() { return mcpCalls; },
     async close() { server.closeAllConnections(); await new Promise(resolve => server.close(resolve)); } };
 }
-module.exports = { startFixture };
+const AUDIO = Buffer.alloc(1_500_000, 7).toString('base64');
+module.exports = { startFixture, AUDIO };

@@ -25,7 +25,7 @@ def service(index, label):
 def endpoint(service_index, index, enabled=True):
     name, method, path = OPERATIONS[index]
     return {"id": f"ep-{service_index}-{index}", "slug": f"loja-{service_index}-{index}", "name": name, "description": "", "serviceId": f"svc-{service_index}",
-            "method": method, "url": "https://api.example.com/v1" + path, "urlParamsCount": 0, "headerCount": 0, "enabled": enabled}
+            "method": method, "url": "https://api.example.com/v1" + path, "urlParamsCount": 0, "headerCount": 0, "enabled": enabled, "responsePolicy": "metadata_only", "timeoutMs": 30000}
 
 
 state = {
@@ -63,6 +63,10 @@ def fulfill(route):
     if request.method == "DELETE" and path.startswith("/rest-endpoints/"):
         state["endpoints"] = [item for item in state["endpoints"] if item["id"] != path.rsplit("/", 1)[1]]
         return route.fulfill(status=204)
+    if path.startswith("/rest-endpoints/ep-"):
+        item = next(item for item in state["endpoints"] if item["id"] == path.rsplit("/", 1)[1])
+        item.update(body or {})
+        return route.fulfill(json={**item, "headers": [], "urlParams": [], "inputSchema": None, "outputSchema": None, "hooks": {"pre": [], "post": []}})
     if path == "/rest-endpoints/import/preview":
         return route.fulfill(json=PREVIEW)
     if request.method == "POST" and path == "/rest-api-definitions":
@@ -108,6 +112,32 @@ with sync_playwright() as playwright:
     expect(street.get_by_role("button", name="Listar clientes em Loja Centro: 40 chamadas")).to_be_visible()
     expect(street.get_by_role("button", name="Incluir cliente em Loja Norte: rascunho")).to_be_visible()
 
+    # A linha inteira abre as opções do endpoint, e o painel diz a instância e deixa trocar.
+    line = street.get_by_role("row").filter(has=page.get_by_role("button", name="Opções de Listar clientes"))
+    options = page.get_by_role("dialog", name="Listar clientes")
+    box = line.bounding_box()
+    for x in (4, box["width"] - 4):
+        line.click(position={"x": x, "y": 4})
+        expect(options.get_by_text("Omie, Loja Centro")).to_be_visible()
+        page.keyboard.press("Escape")
+        expect(options).to_have_count(0)
+    street.get_by_role("button", name="Listar clientes em Loja Norte").click()
+    expect(options.get_by_text("Omie, Loja Norte")).to_be_visible()
+    page.keyboard.press("Escape")
+    street.get_by_role("button", name="Opções de Listar clientes").focus()
+    page.keyboard.press("Enter")
+    expect(options.get_by_role("combobox", name="Instância")).to_be_visible()
+
+    # A sanitização desliga ali mesmo.
+    sanitize = options.get_by_role("switch", name="Sanitizar a resposta")
+    expect(sanitize).to_be_checked()
+    sanitize.click()
+    expect(sanitize).not_to_be_checked()
+    expect(sanitize).to_be_enabled()
+    expect(options.get_by_text("O agente recebe a resposta completa.")).to_be_visible()
+    assert calls.pop() == ("PATCH", "/rest-endpoints/ep-0-0", {"responsePolicy": "redacted_body"})
+    page.keyboard.press("Escape")
+
     # Ativação: a faixa muda só a instância da coluna; a escolha limita quais endpoints entram.
     page.get_by_role("button", name="Ativação").click()
     page.get_by_role("switch", name="3 endpoints em Loja Norte, 2 ativos").click()
@@ -130,12 +160,42 @@ with sync_playwright() as playwright:
     page.keyboard.press("Escape")
     assert not calls and fits()
 
+    # A tela do endpoint tem a mesma chave, e a edição só a religa quando o endereço muda.
+    page.goto(args.origin + "/endpoints/ep-0-0")
+    sanitize = page.get_by_role("switch", name="Sanitizar a resposta")
+    expect(sanitize).not_to_be_checked()
+    sanitize.click()
+    expect(sanitize).to_be_checked()
+    expect(sanitize).to_be_enabled()
+    assert calls.pop() == ("PATCH", "/rest-endpoints/ep-0-0", {"responsePolicy": "metadata_only"})
+    sanitize.click()
+    expect(sanitize).not_to_be_checked()
+    expect(sanitize).to_be_enabled()
+    calls.clear()
+    assert fits() and page.evaluate("document.documentElement.scrollHeight <= innerHeight")
+    page.goto(args.origin + "/endpoints/ep-0-0/edit")
+    expect(sanitize).not_to_be_checked()
+    address = page.get_by_role("textbox", name="Endereço do endpoint")
+    address.fill("https://api.example.com/v2/clientes")
+    expect(sanitize).to_be_checked()
+    expect(page.get_by_text("Endereço novo: a sanitização está ligada.")).to_be_visible()
+    sanitize.click()
+    address.fill("https://api.example.com/v2/clientes/ativos")
+    expect(sanitize).not_to_be_checked()
+    page.goto(args.origin + "/endpoints/new")
+    address.fill("https://api.example.com/v1/audio")
+    expect(sanitize).not_to_be_checked()
+    page.goto(args.origin + "/endpoints?api=svc-1")
+
     # Celular: com três instâncias, uma por vez.
     page.set_viewport_size({"width": 320, "height": 640})
     expect(street.get_by_role("columnheader")).to_have_count(2)
     expect(page.get_by_text("2 de 3")).to_be_visible()
     page.get_by_role("button", name="Próxima instância").click()
     expect(page.get_by_role("button", name="Abrir Loja Online: endereço")).to_be_visible()
+    street.get_by_role("row").filter(has=page.get_by_role("button", name="Opções de Listar clientes")).click(position={"x": 4, "y": 4})
+    expect(options.get_by_text("Omie, Loja Online")).to_be_visible()
+    page.keyboard.press("Escape")
     assert fits()
 
     # Importação: consulta ligada, alteração desligada, instância com cabeçalho completo e ativação no fim.

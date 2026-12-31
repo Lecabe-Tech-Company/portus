@@ -46,6 +46,15 @@
 
 .row { display: grid; grid-template-columns: var(--columns); column-gap: var(--gap); align-items: center; min-height: 48px; border-top: 1px solid var(--border); }
 .top { align-items: stretch; min-height: 0; margin-bottom: 8px; border-top: 0; }
+/*
+ * Linha de endpoint: o botão do nome (.open) se estica por baixo dela toda, e as barras, chaves e caixas (.cell)
+ * ficam por cima, com o próprio clique.
+ */
+.clickable { position: relative; margin: 0 calc(-1 * var(--edge)); border-radius: var(--radius-control); padding-inline: var(--edge); }
+.clickable:hover, .street[data-crowded='true'] .clickable:hover > :first-child { background: var(--surface-hover); }
+.open::after { content: ''; position: absolute; inset: 0; }
+.cell { position: relative; z-index: 1; }
+button.cell:hover, .cell > button:not([role]):hover { background: var(--selected); }
 .band { margin: 0 calc(-1 * var(--edge)); padding: 0 var(--edge); background: var(--surface-muted); }
 
 .facade { position: relative; display: flex; min-width: 0; flex-direction: column; }

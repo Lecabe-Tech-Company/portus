@@ -7,7 +7,7 @@
 		format filter {
 			wrap json
 			fields {
-				request>uri regexp /api/skills/download/[^/?]+ /api/skills/download/REDACTED
+				request>uri regexp (/api/skills/download|/mcp/files)/[^/?]+ $1/REDACTED
 			}
 		}
 	}

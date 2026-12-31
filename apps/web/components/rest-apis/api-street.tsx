@@ -98,6 +98,9 @@ export function ApiStreet({ apis, group, focusId }: { apis: RestApis; group: Api
 
   const openedInstance = instances.find((instance) => instance.id === (opened?.kind === 'instance' ? opened.id : opened?.instanceId));
   const openedEndpoint = opened?.kind === 'endpoint' ? openedInstance?.endpoints.find((endpoint) => endpoint.id === opened.id) ?? null : null;
+  // As outras instâncias com a mesma operação, para trocar sem fechar o painel.
+  const openedRow = openedEndpoint ? rows.find((row) => [...row.cells.values()].includes(openedEndpoint)) : undefined;
+  const openedPlaces = openedRow ? instances.filter(({ id }) => openedRow.cells.has(id)).map(({ id, label }) => ({ id, label })) : [];
   const placeName = (label?: string) => (fromModel && label ? `${group.name}, ${label}` : group.name);
 
   function choose(keys: string[], on: boolean) {
@@ -169,14 +172,15 @@ export function ApiStreet({ apis, group, focusId }: { apis: RestApis; group: Api
           !found.length && rows.length ? <>Nenhum endpoint com esse filtro. <Button variant="link" onClick={() => { setQuery(''); setFilter('all'); setCategory(''); }}>Limpar filtros</Button></>
           : noInstance ? 'Os endpoints passam a existir quando você cria uma instância.'
           : !rows.length ? 'Nenhum endpoint ainda. Crie o primeiro para os agentes usarem.'
-          : mode === 'usage' ? 'Chamadas dos agentes nos últimos 7 dias. Clique em uma barra para ver e testar o endpoint naquela instância.'
+          : mode === 'usage' ? `Chamadas dos agentes nos últimos 7 dias. Clique em uma linha para ver as opções do endpoint${instances.length > 1 ? ', ou em uma barra para abrir naquela instância' : ''}.`
           : `Só os endpoints ativos aparecem para os agentes.${hasUsage ? '' : ' As barras de uso surgem aqui depois da primeira chamada.'}`
         }</p>
       </div>
 
       <InstanceSheet group={group} instance={opened?.kind === 'instance' ? openedInstance ?? null : null} calls={openedInstance ? instanceCalls(openedInstance, usage) : 0}
         onEdit={(service) => { setOpened(null); setEditing(service); }} onClose={() => setOpened(null)} onRemoved={() => void afterRemoval()} />
-      <EndpointSheet endpoint={openedEndpoint} where={placeName(openedInstance?.label)} usage={openedEndpoint ? usage.get(openedEndpoint.slug) : undefined} actions={actions} onClose={() => setOpened(null)} />
+      <EndpointSheet endpoint={openedEndpoint} where={placeName(openedInstance?.label)} usage={openedEndpoint ? usage.get(openedEndpoint.slug) : undefined} actions={actions}
+        places={openedPlaces} placeId={openedInstance?.id} onPlace={(id) => setOpened({ kind: 'endpoint', id: openedRow!.cells.get(id)!.id, instanceId: id })} onClose={() => setOpened(null)} />
       <RestServiceDialog open={Boolean(editing)} onOpenChange={(open) => !open && setEditing(null)} initial={editing} onSaved={() => void reload()} />
     </MotionConfig>
   );

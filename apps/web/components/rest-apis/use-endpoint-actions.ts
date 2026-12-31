@@ -4,7 +4,7 @@ import { useState } from 'react';
 import { toast } from 'react-toastify';
 import { confirmAction } from '@/components/ui/confirm-dialog';
 import { api, errorMessage } from '@/lib/api';
-import type { RestEndpointSummary } from '@/lib/types';
+import type { RestEndpointSummary, RestResponsePolicy } from '@/lib/types';
 import { plural } from './model';
 import type { RestApis } from './use-rest-apis';
 
@@ -48,6 +48,14 @@ export function useEndpointActions({ setEndpoints, reload }: Pick<RestApis, 'set
     else if (ids.size > 1) toast.success(`${plural(ids.size, 'endpoint', 'endpoints')} ${enabled ? 'ativados' : 'desativados'}.`);
   }
 
+  /** Liga ou desliga a sanitização de um endpoint. Muda na hora e desfaz se o servidor recusar. */
+  async function setResponsePolicy(target: RestEndpointSummary, responsePolicy: RestResponsePolicy) {
+    const apply = (value: RestResponsePolicy) => setEndpoints((list) => list?.map((endpoint) => (endpoint.id === target.id ? { ...endpoint, responsePolicy: value } : endpoint)));
+    apply(responsePolicy);
+    const saved = await track([target.id], async () => { await api.patch(`/rest-endpoints/${target.id}`, { responsePolicy }); });
+    if (!saved) apply(target.responsePolicy);
+  }
+
   /** O servidor só exclui de um em um; o que falhar continua na lista. Devolve se algo foi excluído. */
   async function remove(targets: RestEndpointSummary[], where: string) {
     const [first] = targets;
@@ -75,7 +83,7 @@ export function useEndpointActions({ setEndpoints, reload }: Pick<RestApis, 'set
     return removed;
   }
 
-  return { busy, setEnabled, remove };
+  return { busy, setEnabled, setResponsePolicy, remove };
 }
 
 export type EndpointActions = ReturnType<typeof useEndpointActions>;

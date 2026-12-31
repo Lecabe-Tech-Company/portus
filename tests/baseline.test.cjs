@@ -1,6 +1,8 @@
 const { test, before, after } = require('node:test');
 const assert = require('node:assert/strict');
 const { randomBytes, randomUUID } = require('node:crypto');
+const fs = require('node:fs/promises');
+const os = require('node:os');
 const path = require('node:path');
 
 // Guard before loading Prisma, app or SDK: no .env and no production destinations.
@@ -35,7 +37,7 @@ const { buildHubServer } = require('../apps/mcp/dist/hub');
 const { Client } = require('@modelcontextprotocol/sdk/client/index.js');
 const { InMemoryTransport } = require('@modelcontextprotocol/sdk/inMemory.js');
 const { StdioClientTransport } = require('@modelcontextprotocol/sdk/client/stdio.js');
-const { startFixture } = require('./fixtures/http.cjs');
+const { AUDIO, startFixture } = require('./fixtures/http.cjs');
 
 class BaselineModule {}
 Module({ controllers: [RestEndpointsController, StoredValuesController, AccountController], providers: [
@@ -71,9 +73,9 @@ async function createRest(slug, overrides = {}, cookie = ownerCookie) {
   assert.equal(r.status, 201);
   return r.json();
 }
-async function makeHub(g) {
+async function makeHub(g, fileStore) {
   const [ct, st] = InMemoryTransport.createLinkedPair();
-  const server = buildHubServer({ userId: g.userId, grantId: g.id });
+  const server = buildHubServer({ userId: g.userId, grantId: g.id }, undefined, fileStore);
   const client = new Client({ name: 'baseline', version: '1.0.0' });
   clients.push({ client, server });
   await server.connect(st);
@@ -307,8 +309,62 @@ test('Fixture controls: redirect and delay local; external fetch refused', async
   assert.throws(() => fetch('http://127.0.0.1:1/'), /outside fixture/);
 });
 
+test('new endpoints deliver the whole body to the agent, and sanitizing is a switch', async () => {
+  const ep = await createRest('new-audio', { url: fixture.origin + '/audio', headers: [{ name: 'X-Fixture-Token', value: sentinel, secret: true }] });
+  assert.equal(ep.responsePolicy, 'redacted_body');
+  const callAudio = async () => body(await call(hub, 'plugway-rest', 'call_api_endpoint', { slug: 'new-audio' }));
+  assert.equal((await callAudio()).body.audio.data, AUDIO);
+  assert.equal((await api('PATCH', '/' + ep.id, { responsePolicy: 'metadata_only' })).status, 200);
+  assert.equal((await callAudio()).body, null);
+  assert.equal((await api('PATCH', '/' + ep.id, { responsePolicy: 'redacted_body' })).status, 200);
+  assert.equal((await callAudio()).body.audio.data, AUDIO);
+});
+
+test('audio reaches the agent as a temporary link that downloads the decoded file', async t => {
+  const express = require('express');
+  const { TemporaryFiles } = require('../apps/mcp/dist/temporary-files');
+  const directory = path.join(os.tmpdir(), 'plugway-files-' + randomUUID());
+  const gateway = express();
+  const listener = gateway.listen(0, '127.0.0.1');
+  await new Promise(resolve => listener.once('listening', resolve));
+  const base = 'http://127.0.0.1:' + listener.address().port;
+  allowedOrigins.add(base);
+  t.after(async () => { listener.closeAllConnections(); listener.close(); await fs.rm(directory, { recursive: true, force: true }); });
+  const audio = Buffer.from(AUDIO, 'base64');
+  const files = new TemporaryFiles(directory, base + '/files', { ttlMs: 60_000, maxTotalBytes: audio.length * 2 });
+  gateway.get('/files/:token', files.serve);
+  const client = await makeHub(grant, files);
+
+  await createRest('audio-link', { url: fixture.origin + '/audio', headers: [{ name: 'X-Fixture-Token', value: sentinel, secret: true }] });
+  const link = async () => body(await call(client, 'plugway-rest', 'call_api_endpoint', { slug: 'audio-link' })).body.audio.data;
+  const first = await link();
+  assert.equal(first.contentType, 'audio/wav');
+  assert.equal(first.bytes, audio.length);
+  assert.ok(new Date(first.expiresAt) > new Date());
+  const download = await fetch(first.fileUrl);
+  assert.equal(download.status, 200);
+  assert.equal(download.headers.get('content-type'), 'audio/wav');
+  assert.match(download.headers.get('content-disposition'), /^attachment; filename="arquivo\.wav"$/);
+  assert.ok(Buffer.from(await download.arrayBuffer()).equals(audio));
+  assert.equal((await fetch(base + '/files/inexistente')).status, 404);
+  const names = await fs.readdir(directory);
+  assert.ok(!names.includes(first.fileUrl.split('/').at(-1)), 'disk never holds the token');
+
+  // Sem espaço, sai o mais antigo.
+  const second = await link();
+  await link();
+  assert.equal((await fetch(first.fileUrl)).status, 404);
+  assert.equal((await fetch(second.fileUrl)).status, 200);
+
+  const expired = new TemporaryFiles(directory + '-expired', base + '/expired', { ttlMs: -1, maxTotalBytes: audio.length });
+  gateway.get('/expired/:token', expired.serve);
+  const old = await expired.save({ bytes: Buffer.from('x'), contentType: 'audio/wav' });
+  assert.equal((await fetch(old.fileUrl)).status, 404);
+  await fs.rm(directory + '-expired', { recursive: true, force: true });
+});
+
 test('T12 admin/MCP protected responses, explicit policy, trace and CallLog sanitized', async () => {
-  const ep = await createRest('safe-response', { url: fixture.origin + '/header-echo', headers: [{ name: 'X-Fixture-Token', value: sentinel, secret: true }] });
+  const ep = await createRest('safe-response', { url: fixture.origin + '/header-echo', responsePolicy: 'metadata_only', headers: [{ name: 'X-Fixture-Token', value: sentinel, secret: true }] });
   assert.equal(ep.responsePolicy, 'metadata_only');
   const admin = await api('POST', '/' + ep.id + '/test', {});
   assert.equal(admin.status, 200);

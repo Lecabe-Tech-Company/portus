@@ -163,6 +163,8 @@ export interface EndpointExecutionTraceStep {
   detail?: string;
 }
 
+export type RestResponsePolicy = 'metadata_only' | 'redacted_body';
+
 export interface RestEndpointSummary {
   id: string;
   slug: string;
@@ -180,7 +182,7 @@ export interface RestEndpointSummary {
   hasInputSchema: boolean;
   hasOutputSchema: boolean;
   timeoutMs: number;
-  responsePolicy?: 'metadata_only' | 'redacted_body';
+  responsePolicy: RestResponsePolicy;
   enabled: boolean;
   createdAt: string;
   updatedAt: string;

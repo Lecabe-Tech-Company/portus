@@ -2,6 +2,7 @@ import { Body, Controller, Get, GoneException, HttpCode, Post } from '@nestjs/co
 import { z } from 'zod';
 import {
   MAX_SPEC_BYTES,
+  NEW_ENDPOINT_RESPONSE_POLICY,
   REST_RESPONSE_POLICIES,
   httpMethodSchema,
   restHeaderInputSchema,
@@ -58,7 +59,7 @@ const commitSchema = z.object({
   baseUrl: z.string().trim().min(1, 'Informe a URL base da API').max(2000),
   /** Por segurança (RN-EVO-073), endpoints importados nascem como rascunho (enabled: false) por padrão. */
   enabled: z.boolean().default(false),
-  responsePolicy: z.enum(REST_RESPONSE_POLICIES).default('metadata_only'),
+  responsePolicy: z.enum(REST_RESPONSE_POLICIES).default(NEW_ENDPOINT_RESPONSE_POLICY),
   sharedHeaders: z.array(restHeaderInputSchema).max(15).default([]),
   operations: z.array(commitOperationSchema).min(1, 'Selecione ao menos um endpoint'),
 });

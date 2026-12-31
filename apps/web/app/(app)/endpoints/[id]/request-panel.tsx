@@ -127,7 +127,7 @@ export function RequestPanel({ endpoint, params, values, onValue, body, onBody }
           <dl className="grid grid-cols-[auto_minmax(0,1fr)] items-center gap-x-6 gap-y-2">
             <dt className="text-[var(--muted)]">Identificador</dt><dd><CodeCopyField value={endpoint.slug} ariaLabel="Copiar identificador" /></dd>
             <dt className="text-[var(--muted)]">Tempo máximo</dt><dd>{Math.round(endpoint.timeoutMs / 1000)} segundos</dd>
-            <dt className="text-[var(--muted)]">O agente recebe</dt><dd>{endpoint.responsePolicy === 'redacted_body' ? 'O corpo, com credenciais mascaradas' : 'Só o status quando a chamada usa credenciais'}</dd>
+            <dt className="text-[var(--muted)]">O agente recebe</dt><dd>{endpoint.responsePolicy === 'redacted_body' ? 'A resposta completa' : 'Só o status quando a chamada usa credenciais'}</dd>
           </dl>
           <div className="mt-4 grid justify-items-start gap-1 [&>details]:w-full">
             <Schema title="Formato do corpo" value={endpoint.inputSchema} />
