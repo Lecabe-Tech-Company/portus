@@ -152,8 +152,13 @@ services:
     memswap_limit: ${RUNNER_MEM_LIMIT:-4g}
     cpus: ${RUNNER_CPUS:-2}
     pids_limit: 4096
-    # Necessário para o nsjail (namespaces) e para o firewall por uid (iptables). Só neste serviço.
-    cap_add: [SYS_ADMIN, NET_ADMIN]
+    # Recolhe os processos órfãos: o pasta só termina quando o processo do pacote deixa de existir em /proc.
+    init: true
+    # Só neste serviço. A função de cada privilégio está em DEPLOY.md, "Privilégios do runner".
+    cap_drop: [ALL]
+    cap_add: [SYS_ADMIN, NET_ADMIN, SETUID, SETGID, CHOWN, MKNOD]
+    # /dev/net/tun, criado pelo entrypoint. Em `devices`, um host sem ele impediria o contêiner de iniciar.
+    device_cgroup_rules: ["c 10:200 rwm"]
     security_opt:
       - seccomp=unconfined
       - apparmor=unconfined

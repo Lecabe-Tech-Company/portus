@@ -84,6 +84,17 @@ RUN git clone --depth 1 --branch ${NSJAIL_REF} https://github.com/google/nsjail.
  && make -C /src/nsjail -j"$(nproc)" \
  && cp /src/nsjail/nsjail /usr/local/bin/nsjail
 
+# ---------------------------------------------------------------- pasta (rede de cada processo; a versão do bookworm é de 2023)
+FROM ${NODE_IMAGE} AS passt-build
+ARG PASST_REF=2026_12_23.4f22a85
+ARG PASST_COMMIT=4f22a85ab0d9559f92943775f746329f5b919867
+RUN apt-get update \
+ && apt-get install -y --no-install-recommends gcc git libc6-dev make ca-certificates \
+ && rm -rf /var/lib/apt/lists/*
+RUN git clone --depth 1 --branch ${PASST_REF} https://passt.top/passt /src/passt \
+ && test "$(git -C /src/passt rev-parse HEAD)" = "${PASST_COMMIT}" \
+ && make -C /src/passt passt
+
 # ---------------------------------------------------------------- runner
 FROM node-runtime AS runner
 ARG UV_VERSION=0.6.14
@@ -92,11 +103,14 @@ RUN apt-get update \
       iptables libprotobuf32 libnl-route-3-200 python3 python3-venv git \
  && rm -rf /var/lib/apt/lists/*
 COPY --from=nsjail-build /usr/local/bin/nsjail /usr/local/bin/nsjail
+# O nome do executável escolhe o modo de rede por namespace.
+COPY --from=passt-build /src/passt/passt /usr/local/libexec/passt/pasta
 COPY --from=ghcr.io/astral-sh/uv:0.6.14 /uv /uvx /usr/local/bin/
 COPY --from=build /repo/apps/runner/package.json apps/runner/
 COPY --from=build /repo/apps/runner/dist apps/runner/dist
 COPY --chmod=755 apps/runner/entrypoint.sh /usr/local/bin/runner-entrypoint
-RUN mkdir -p /var/lib/plugway/inst && chmod 711 /var/lib/plugway/inst
+RUN mkdir -p /var/lib/plugway/inst /usr/local/libexec/plugway && chmod 711 /var/lib/plugway/inst \
+ && ln -s /usr/local/bin/runner-entrypoint /usr/local/libexec/plugway/pasta
 WORKDIR /repo/apps/runner
 # Roda como root: precisa criar namespaces, mapear uids e aplicar iptables.
 # Os processos de MCP rodam sem privilégio dentro do nsjail (uids 20000-29999).

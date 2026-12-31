@@ -63,7 +63,23 @@ sysctl user.max_user_namespaces
 
 - `user.max_user_namespaces` precisa ser maior que `0` (o padrão já é).
 
-### 0.4 Anote o IP público do servidor
+### 0.4 Módulo `tun` (obrigatório para a rede de cada MCP)
+
+```sh
+ls -l /dev/net/tun
+```
+
+- Saída começando com `crw` → ok.
+- `No such file or directory` → carregue o módulo e deixe-o ativo após reiniciar:
+
+  ```sh
+  sudo modprobe tun
+  echo tun | sudo tee /etc/modules-load.d/tun.conf
+  ```
+
+Sem ele, o site funciona, mas os conectores de pacote são recusados.
+
+### 0.5 Anote o IP público do servidor
 
 ```sh
 curl -4 -s https://ifconfig.me; echo
@@ -80,7 +96,7 @@ No painel do seu provedor de DNS do domínio `lecabe.com.br`:
 1. Crie um registro:
    - **Tipo**: `A`
    - **Nome**: `plugway`
-   - **Valor**: IP público do servidor (Etapa 0.4)
+   - **Valor**: IP público do servidor (Etapa 0.5)
    - **TTL**: 300 (ou automático)
    - Se usar **Cloudflare**: deixe a nuvem **cinza (DNS only)** no primeiro deploy, para o Let's Encrypt do Coolify emitir o certificado. Depois pode ligar o proxy laranja, com SSL/TLS em modo **Full (strict)**.
 2. Conferir (pode levar alguns minutos):
@@ -219,7 +235,7 @@ Resource `plugway` → aba **Environment Variables**. O Coolify já lista as var
 | `APP_URL` | `https://plugway.lecabe.com.br` | sim | sem barra no final |
 | `ENCRYPTION_KEY` | gerada na Etapa 2 | sim | **nunca trocar depois** |
 | `RUNNER_SHARED_SECRET` | gerada na Etapa 2 | sim | |
-| `RUNNER_DENY_EXTRA` | `<IP público>/32` — Etapa 0.4 | sim (segurança) | ex. `203.0.113.10/32` |
+| `RUNNER_DENY_EXTRA` | `<IP público>/32` — Etapa 0.5 | sim (segurança) | ex. `203.0.113.10/32` |
 | `ADMIN_EMAILS` | seu email, ex. `voce@lecabe.com.br` | recomendado | quem se cadastrar com esse email vira admin |
 | `RESEND_API_KEY` | chave da Resend (Etapa 6) | recomendado | sem ela os emails só saem no log |
 | `MAIL_FROM` | `Plugway <no-reply@lecabe.com.br>` | não | domínio precisa estar verificado na Resend |
@@ -382,7 +398,7 @@ Alguns MCPs remotos (ex. GitHub, Notion, Linear) exigem login OAuth do usuário 
 | `502 Bad Gateway` em todo o site | gateway subiu, web/api ainda não | aguarde 1–2 min; veja logs do `web` e do `api` |
 | `/api/health` com `checks.postgres.ok=false` | sem rede predefinida ou URL errada | Etapa 4.3; confira `DATABASE_URL` (use a URL **internal**) |
 | api reinicia em loop com erro de `ENCRYPTION_KEY` | chave vazia ou tamanho errado | precisa ter 64 caracteres hex (`openssl rand -hex 32`) |
-| `sandbox.ok=false` e runner respondendo | firewall, limites por processo ou nsjail indisponíveis | confira os logs do runner, as Etapas 0.2 e 0.3 e os [limites por processo](../DEPLOY.md#checklist-do-primeiro-deploy). Reinicie o runner após corrigir a causa. |
+| `sandbox.ok=false` e runner respondendo | firewall, limites por processo, módulo `tun` ou nsjail indisponíveis | confira os logs do runner, as Etapas 0.2 a 0.4 e os [limites por processo](../DEPLOY.md#checklist-do-primeiro-deploy). Reinicie o runner após corrigir a causa. |
 | MCP fica em *Erro* ao instalar | pacote ou versão inexistente, ou falta de variável obrigatória | abra o MCP: a mensagem de erro aparece no topo |
 | Certificado HTTPS inválido | DNS ainda propagando ou Cloudflare com proxy ligado no 1º deploy | Etapa 1; no Coolify, **Redeploy** depois do DNS ok |
 | Email não chega | domínio não verificado na Resend | Etapa 6; enquanto isso use o link do log da api |
@@ -391,7 +407,7 @@ Alguns MCPs remotos (ex. GitHub, Notion, Linear) exigem login OAuth do usuário 
 
 ### Último recurso para o runner
 
-Se o `selftest` continuar falhando por permissão mesmo com as Etapas 0.2 e 0.3 corretas, edite `docker-compose.yml` no serviço `plugway-runner` e adicione `privileged: true`. Isso reduz o isolamento do container do runner (os MCPs continuam presos no nsjail), então registre a decisão no SPEC §14.
+Se o `selftest` continuar falhando por permissão mesmo com as Etapas 0.2 a 0.4 corretas, edite `docker-compose.yml` no serviço `plugway-runner` e adicione `privileged: true`. Isso reduz o isolamento do container do runner (os MCPs continuam presos no nsjail), então registre a decisão no SPEC §14.
 
 ---
 

@@ -6,7 +6,7 @@ import type { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js';
 import { RunnerSandboxUnavailableError } from '@plugway/shared';
 
-/** Faixa de uids das instalações. iptables (entrypoint.sh) bloqueia a rede interna para ela. */
+/** Faixa de uids e gids das instalações. iptables (entrypoint.sh) bloqueia a rede interna para ela. */
 export const JAIL_UID_MIN = 20000;
 export const JAIL_UID_MAX = 29999;
 export const JAIL_DIAGNOSTIC_UID_MIN = JAIL_UID_MIN - 4;
@@ -16,8 +16,27 @@ export const INSTALL_ROOT = process.env.RUNNER_INSTALL_ROOT ?? '/var/lib/plugway
 const JAIL_PATH = '/usr/local/bin:/usr/bin:/bin';
 const PRODUCTION = process.env.NODE_ENV === 'production';
 const RUNNER_ENTRYPOINT = '/usr/local/bin/runner-entrypoint';
-// O entrypoint pode verificar o firewall dentro do processo de lançamento sem bloquear o runner.
-export const NSJAIL_BIN = PRODUCTION ? RUNNER_ENTRYPOINT : '/usr/local/bin/nsjail';
+// O entrypoint verifica o firewall no processo de lançamento, sem bloquear o runner, e prepara o pasta para o nsjail.
+export const NSJAIL_BIN = RUNNER_ENTRYPOINT;
+
+// No x86-64 o filtro compara só o número da chamada, e a ABI x32 repete as mesmas chamadas a partir deste bit.
+const X32_SYSCALL_BIT = 0x40000000;
+const X32_SYSCALLS = Array.from({ length: 1024 }, (_, nr) => `SYSCALL[${X32_SYSCALL_BIT + nr}]`).join(', ');
+/** Filtro do processo em kafel (SPEC RN-SBX-06). Chamadas de outras arquiteturas encerram o processo. */
+const SECCOMP_POLICY = `
+ERRNO(1) {
+  mount, umount, pivot_root, chroot, unshare, setns, mount_setattr, open_by_handle_at,
+  open_tree, open_tree_attr, move_mount, fsopen, fsconfig, fsmount, fspick,
+  ptrace, process_vm_readv, process_vm_writev, pidfd_getfd, perf_event_open, userfaultfd,
+  bpf, init_module, finit_module, delete_module, kexec_load, kexec_file_load,
+  add_key, request_key, keyctl, io_uring_setup, io_uring_enter, io_uring_register,
+  swapon, swapoff, reboot, acct, quotactl, settimeofday, clock_settime, iopl, ioperm, syslog,
+  ${X32_SYSCALLS},
+  clone(flags) { (flags & 0x7E020000) != 0 },
+  socket(domain) { domain == 17 || domain == 38 || domain == 40 }
+}
+ERRNO(38) { clone3 }
+DEFAULT ALLOW`;
 
 export interface JailSpec {
   /** Id estável da instalação; vira o diretório /work. */
@@ -74,9 +93,10 @@ function checkProtection(): Promise<boolean> {
 
 function processLimitsReady(pid: number): boolean {
   try {
-    // Em modo once, o nsjail 3.6 aplica os limites ao filho direto, não ao PID do transporte.
-    const child = readFileSync(`/proc/${pid}/task/${pid}/children`, 'utf8').trim();
-    if (!/^[1-9]\d*$/.test(child)) return false;
+    // Em modo once, o nsjail 3.6 aplica os limites ao filho direto, não ao PID do transporte. O outro filho é o pasta.
+    const children = readFileSync(`/proc/${pid}/task/${pid}/children`, 'utf8').trim().split(/\s+/);
+    const child = children.find((candidate) => existsSync(join(CGROUP_JAILS, `NSJAIL.${candidate}`)));
+    if (!child) return false;
     const group = join(CGROUP_JAILS, `NSJAIL.${child}`);
     if (!Object.entries(PROCESS_LIMITS).every(([file, expected]) => readFileSync(join(group, file), 'utf8').trim() === expected)) {
       return false;
@@ -110,8 +130,7 @@ export function workDir(installId: string) {
 
 /**
  * Sobe um processo dentro do nsjail.
- * - Namespaces: user, mount, pid, ipc, uts, cgroup. A rede é a do runner (sem CLONE_NEWNET),
- *   filtrada por uid via iptables.
+ * - Namespaces: user, mount, pid, ipc, uts, cgroup e rede, com saída pelo pasta filtrada por iptables.
  * - FS: /usr e /etc somente leitura, /tmp efêmero, /work = diretório da instalação.
  * - Env: só o que vier em spec.env (nada do runner vaza).
  */
@@ -126,10 +145,11 @@ export function jailArgs(spec: JailSpec): string[] {
 
   const env = { HOME: '/work', PATH: JAIL_PATH, ...spec.env };
   return [
-    ...(PRODUCTION ? ['--run-protected-jail'] : []),
+    PRODUCTION ? '--run-protected-jail' : '--run-jail', String(spec.uid),
     '--mode', 'o',
     '--quiet',
-    '--disable_clone_newnet',
+    '--use_pasta',
+    '--seccomp_string', SECCOMP_POLICY,
     '--user', `${INSIDE_UID}:${spec.uid}:1`,
     '--group', `${INSIDE_UID}:${spec.uid}:1`,
     '--hostname', 'plugway-jail',
@@ -142,6 +162,7 @@ export function jailArgs(spec: JailSpec): string[] {
     ...limits,
     '-R', '/usr',
     '-R', '/etc',
+    '-R', '/run/plugway-resolv.conf:/etc/resolv.conf',
     '-s', 'usr/bin:/bin',
     '-s', 'usr/sbin:/sbin',
     '-s', 'usr/lib:/lib',
@@ -171,8 +192,9 @@ async function probeSandbox(): Promise<boolean> {
     const child = spawnJailed({
       installId: 'healthcheck',
       uid: JAIL_DIAGNOSTIC_UID_MIN,
-      command: '/bin/true',
-      args: [],
+      command: '/bin/sh',
+      // Só termina com a rede própria configurada; o endereço é o que o entrypoint passa ao pasta.
+      args: ['-c', 'until grep -q 10.255.255.2 /proc/net/fib_trie; do sleep 0.05; done'],
       timeLimitSec: 5,
     });
     child.stdout?.resume();

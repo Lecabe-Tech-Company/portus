@@ -83,12 +83,27 @@ Depois cadastre client ID/secret em Admin → Templates → **App OAuth** (vale 
 O serviço `runner` é o único com privilégio extra:
 
 ```yaml
-cap_add: [SYS_ADMIN, NET_ADMIN]
-security_opt: [seccomp=unconfined, apparmor=unconfined]
+cap_drop: [ALL]
+cap_add: [SYS_ADMIN, NET_ADMIN, SETUID, SETGID, CHOWN, MKNOD]
+device_cgroup_rules: ["c 10:200 rwm"]
+init: true
+security_opt: [seccomp=unconfined, apparmor=unconfined, systempaths=unconfined]
 ```
 
-- `SYS_ADMIN` + seccomp/apparmor liberados: o nsjail cria namespaces (user, mount, pid, ipc, uts, cgroup).
-- `NET_ADMIN`: o entrypoint aplica o firewall por uid (`apps/runner/entrypoint.sh`).
+| Privilégio | Para que serve | Sem ele |
+|---|---|---|
+| `SYS_ADMIN` | O entrypoint remonta `/sys/fs/cgroup` com escrita para delegar os limites por processo. O runner o mantém porque hosts Ubuntu com `kernel.apparmor_restrict_unprivileged_userns=1` restringem os namespaces criados sem ele | Sem limites; pacotes recusados |
+| `NET_ADMIN` | O entrypoint aplica o firewall, e o runner o confere antes de cada chamada | Sem firewall; pacotes recusados |
+| `SETUID`, `SETGID` | O nsjail associa o processo ao uid e ao gid da instalação, e o `pasta` assume esse gid | Nenhum pacote inicia |
+| `CHOWN` | O runner entrega a pasta de cada instalação ao uid dela | Nenhum pacote inicia |
+| `MKNOD` e `c 10:200` | O entrypoint cria `/dev/net/tun`, usado pelo `pasta` de cada processo | Sem rede própria; pacotes recusados |
+| `seccomp`, `apparmor` e `systempaths` liberados | O nsjail cria namespaces e monta `/` e `/proc` do processo | Nenhum pacote inicia |
+
+As demais capabilities ficam fora, inclusive `DAC_OVERRIDE`: o runner não lê nem apaga o conteúdo das pastas de instalação. Os processos dos pacotes não recebem nenhum desses privilégios e têm um filtro de operações próprio (SPEC §9.1).
+
+O host precisa do módulo `tun`. Confira antes do deploy com `ls -l /dev/net/tun`; se o arquivo não existir, rode `sudo modprobe tun` e inclua `tun` em `/etc/modules-load.d/`. Sem o módulo, o runner continua respondendo, mas recusa os conectores de pacote.
+
+Os pacotes saem só por IPv4. Um conector que dependa de um endereço exclusivamente IPv6 não funciona.
 
 Se o `selftest` falhar por falta de permissão no host:
 
@@ -98,8 +113,8 @@ Se o `selftest` falhar por falta de permissão no host:
 ## Problemas comuns
 
 - **Gateway devolve 502 ou a api não resolve hosts**: verificar primeiro se *Connect to Predefined Network* mudou a resolução dos nomes `plugway-api`, `plugway-web`, `plugway-mcp` e `plugway-runner` entre os serviços do compose (ou se há containers órfãos com nomes antigos).
-- **Runner aparece em outras redes**: o Coolify pode anexar a própria rede a todos os serviços, desfazendo a separação `edge`/`sandbox`. O firewall por uid continua valendo; confirmar com o `selftest`.
-- **`sandbox.ok = false` e runner respondendo**: em produção, o runner recusa pacotes sem proteção confirmada, mas o restante do site continua atendendo. Veja os logs de inicialização do runner, confirme firewall IPv4/IPv6, cgroup v2 delegável, valores dos três limites e permissões do nsjail. A conferência do processo em uso também precisa de `/proc/<pid>/task/<tid>/children` (`CONFIG_PROC_CHILDREN` no kernel). Se a sonda inicial falhou, reinicie o runner após corrigir a causa. Se a sonda passou, o runner atualiza a disponibilidade em segundo plano, sem executar uma nova sonda por consulta de saúde.
+- **Runner aparece em outras redes**: o Coolify pode anexar a própria rede a todos os serviços, desfazendo a separação `edge`/`sandbox`. O firewall por uid e gid continua valendo; confirmar com o `selftest`.
+- **`sandbox.ok = false` e runner respondendo**: em produção, o runner recusa pacotes sem proteção confirmada, mas o restante do site continua atendendo. Veja os logs de inicialização do runner, confirme firewall IPv4/IPv6, módulo `tun`, cgroup v2 delegável, valores dos três limites e permissões do nsjail. A conferência do processo em uso também precisa de `/proc/<pid>/task/<tid>/children` (`CONFIG_PROC_CHILDREN` no kernel). Se a sonda inicial falhou, reinicie o runner após corrigir a causa. Se a sonda passou, o runner atualiza a disponibilidade em segundo plano, sem executar uma nova sonda por consulta de saúde.
 
 ## Desenvolvimento local
 

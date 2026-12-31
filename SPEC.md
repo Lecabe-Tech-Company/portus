@@ -265,16 +265,20 @@ Entrada: `{ mcp: string, tool: string, arguments?: object }`.
 
 - Imagem com Node 24 (`npx`) e Python + `uv` (`uvx`).
 - Cada instalação stdio = **um processo persistente**, iniciado na primeira chamada, compartilhado entre as credenciais do mesmo usuário, encerrado após **10 min ocioso**; reinício com backoff se cair.
-- Cada processo roda em **nsjail**: FS efêmero por instalação, sem acesso ao FS de outros, limites de CPU/RAM/PIDs/tempo, usuário sem privilégio, só os env vars daquela instalação.
+- Cada processo roda em **nsjail**: `/tmp` efêmero e uma pasta `/work` persistente, só dela, sem acesso às pastas de outras instalações, limites de CPU/RAM/PIDs/tempo, usuário sem privilégio, só os env vars daquela instalação.
 - Rede: internet permitida; bloqueados RFC1918, loopback, link-local (`169.254.0.0/16`, inclui metadata `169.254.169.254`) e a rede interna do compose.
-- Cada instalação ganha um uid próprio na faixa `20000–29999`. O jail compartilha a rede do runner (sem namespace de rede) e o firewall é por uid: `iptables`/`ip6tables` com `-m owner` rejeitam as faixas acima, exceto o DNS do Docker (`127.0.0.11`). `RUNNER_DENY_EXTRA` bloqueia CIDRs extras, como o IP público do host.
+- Cada instalação ganha um uid e um gid próprios na faixa `20000–29999`.
+- **RN-SBX-03 — Rede própria:** cada processo tem namespace de rede próprio e sai para a internet por um `pasta` só dele, que roda com o gid da instalação, sem portas publicadas e sem atalho para o loopback do contêiner. `iptables` e `ip6tables` aplicam as mesmas rejeições por uid e por gid, exceto para o DNS do Docker (`127.0.0.11`). `RUNNER_DENY_EXTRA` bloqueia CIDRs extras, como o IP público do host. Se o `pasta` não inicia ou termina, o nsjail encerra o processo. Se o nsjail é morto, o `pasta` termina em cerca de um segundo; isso depende de `init: true` no compose, que recolhe os processos órfãos.
+- **RN-SBX-04 — IPv6:** o processo não recebe endereço nem rota IPv6 até haver teste de saída em um host com IPv6. As regras de `ip6tables` continuam obrigatórias.
+- **RN-SBX-05 — Privilégios do contêiner:** o runner descarta todas as capabilities e recebe de volta só as que têm justificativa em [DEPLOY.md](DEPLOY.md#privilégios-do-runner). A retirada de cada uma precisa quebrar uma função conhecida; se não quebrar, ela sai da lista.
+- **RN-SBX-06 — Filtro de operações:** um filtro seccomp nega ao processo montagem, novos namespaces, depuração e leitura de memória de outros processos, módulos e programas do kernel, chaves do kernel, `io_uring` e sockets fora de uso comum (`AF_PACKET`, `AF_ALG`, `AF_VSOCK`). Vale também para a numeração x32; outras arquiteturas são encerradas. Pacotes que criam o próprio sandbox, como navegadores, precisam rodar sem ele.
 - Limites por processo via cgroup v2 (o entrypoint delega `/sys/fs/cgroup/jails`): memória 512 MiB sem swap, 128 PIDs e 500 ms de CPU/s. O Compose passa `RUNNER_JAIL_MEM_MB`, `RUNNER_JAIL_PIDS` e `RUNNER_JAIL_CPU_MS` ao runner; os valores devem ser inteiros positivos aceitos pelo nsjail e pelo kernel. Teto do container: `mem_limit`/`cpus`/`pids_limit` no compose.
-- **RN-SBX-01 — Recusa segura:** em `NODE_ENV=production`, o runner exige uma sonda inicial do nsjail bem-sucedida e verifica o firewall IPv4/IPv6 e a delegação dos limites antes de iniciar pacotes. Antes de cada envio de ferramenta ou página de descoberta, confirma novamente a proteção e os limites efetivos de memória, swap, PIDs e CPU do processo. Vale mesmo para instalações e conexões existentes. A recusa retorna `RUNNER_SANDBOX_UNAVAILABLE` no RPC e uma mensagem em pt-BR no painel e no MCP. O custo é O(r + p) para ler as regras do firewall e a lista de PIDs do cgroup do processo, sem percorrer outras instalações.
+- **RN-SBX-01 — Recusa segura:** em `NODE_ENV=production`, o runner exige uma sonda inicial do nsjail bem-sucedida e verifica o firewall IPv4/IPv6, por uid e por gid, e a delegação dos limites antes de iniciar pacotes. Antes de cada envio de ferramenta ou página de descoberta, confirma novamente a proteção e os limites efetivos de memória, swap, PIDs e CPU do processo. Vale mesmo para instalações e conexões existentes. A recusa retorna `RUNNER_SANDBOX_UNAVAILABLE` no RPC e uma mensagem em pt-BR no painel e no MCP. O custo é O(r + p) para ler as regras do firewall e a lista de PIDs do cgroup do processo, sem percorrer outras instalações.
 - **RN-SBX-02 — Saúde separada da execução:** `/health` do runner responde HTTP 200 enquanto o processo atende, mesmo sem poder executar pacotes. Após uma sonda inicial bem-sucedida, `sandbox.ok` guarda o estado geral do firewall, da delegação dos limites e da validade da configuração. O runner confere esse estado a cada cinco segundos e antes de atender chamadas de pacote. Os limites efetivos do processo só são conferidos antes do envio ao conector. Uma falha nessa conferência para um processo ativo também torna `sandbox.ok` falso até a próxima confirmação da proteção geral. Consultar a saúde não dispara verificações. Se a proteção geral está ativa, uma conexão já fechada ou em encerramento retorna erro do conector sem marcar o sandbox como indisponível. `/mcp/health` repassa o estado do sandbox separado da saúde do serviço; `/api/health` e `/mcp/health` continuam indicando falhas nas próprias dependências. Nenhuma das três respostas inclui texto interno de erro. O site e as operações que não precisam do sandbox não dependem de `sandbox.ok`.
 - Os UIDs reservados para a sonda e o autoteste ficam fora da faixa de instalações de clientes e também são filtrados pelo firewall.
-- Teste de escape: `node dist/selftest.js` no runner (ver DEPLOY.md). 16/16 em Docker local em 2026-11-27.
-- Pendências da fase 4: (1) sem filtro seccomp dentro do jail e o container é `seccomp=unconfined`, então o processo tem toda a superfície de syscalls; (2) jails compartilham o namespace de rede do runner, então sockets UNIX abstratos ficam alcançáveis entre instalações.
-- Cache de pacotes (`npm`, `uv`) por versão fixada, somente leitura para os processos.
+- Teste de escape: `node dist/selftest.js` no runner (ver DEPLOY.md). Mantém duas instalações ativas ao mesmo tempo e tenta alcançar arquivos, processos, memória, sockets abstratos e portas de uma a partir da outra, com um controle positivo para cada recurso. Também testa a rede interna, o filtro de operações e um MCP em Node e outro em Python.
+- Pendência: o contêiner do runner ainda usa `seccomp=unconfined`, `apparmor=unconfined` e `systempaths=unconfined`, porque o nsjail precisa montar o sistema de arquivos do processo.
+- Cache de pacotes (`npm`, `uv`): fica em `/work`, com escrita permitida e sem compartilhamento entre instalações. A versão do pacote é fixada no template.
 - `mcp` ↔ `runner`: HTTP interno com segredo compartilhado; `runner` não tem acesso a Postgres.
 
 ### 9.2 OAuth upstream
@@ -336,7 +340,7 @@ Três resources:
 - Um `Dockerfile` multi-stage na raiz com um `target` por serviço (`web`, `api`, `mcp`, `runner`, `gateway`); o `docker-compose.yml` builda cada serviço a partir dele.
 - api usa `globalPrefix('api')`; mcp escuta em `/mcp`; nenhum rewrite de path no gateway.
 - Migrations: `prisma migrate deploy` no start da api.
-- `runner` roda com `cap_add: [SYS_ADMIN, NET_ADMIN]` e `security_opt: [seccomp=unconfined, apparmor=unconfined]`, só nele. Validado em Docker local (2026-11-27); falta validar no host do Coolify. nsjail 3.6 é compilado do fonte (não há pacote Debian).
+- `runner` é o único serviço com privilégios extras: `cap_drop: [ALL]`, a lista mínima de RN-SBX-05, o dispositivo `/dev/net/tun` para a rede de cada processo e os três perfis `unconfined` de §9.1. nsjail e `pasta` são compilados do fonte em versões fixadas.
 
 ### Variáveis de ambiente principais
 
@@ -406,6 +410,7 @@ Três resources:
 | ADR-21 | Escopo granular por tool e por endpoint REST em `AccessGrantInstallation` (`allowedTools` e `allowedEndpoints`) | Permite restringir quais tools de cada MCP e quais endpoints REST (no MCP `builtin`) uma credencial (token ou OAuth) pode descobrir e executar. `null` mantém compatibilidade (todos, inclusive futuros); array restringe `list_mcp_tools`, `list_api_endpoints` e bloqueia em `call_mcp_tool` sem vazar slugs/identificadores não autorizados. |
 | ADR-22 | Company criada por gatilho no banco, com `companyId` aceitando vazio e preenchido por gatilho | Roda na mesma transação do cadastro e cobre qualquer caminho de criação, inclusive a versão anterior do Plugway sobre o banco migrado. A migração só acrescenta. |
 | ADR-SBX-01 | Preparar o sandbox no entrypoint e verificar as proteções vigentes antes de admitir chamadas | O estado das regras preparadas fica fora das instalações, acessível ao diagnóstico chamado separadamente. A sonda de partida verifica o nsjail, mas não substitui a verificação da proteção antes de executar. |
+| ADR-SBX-02 | Rede de cada processo por `pasta`, com regra de firewall por uid e por gid | O nsjail já inicia e encerra o `pasta` junto com o processo, sem criar interfaces ou rotas no contêiner. Quem abre a conexão no contêiner é o `pasta`, e não o processo: por isso a regra por gid é obrigatória. Custo por processo: cerca de 12 MB fora do limite do jail, contados no teto do contêiner. |
 | ADR-SKILLS-01 | Adicionar três operações estáveis ao gateway | A descoberta de skills funciona em conversas abertas. A regra de cinco ferramentas em §8 substitui o limite histórico de duas em ADR-08, ADR-19 e ADR-EVO-01. |
 | ADR-EVO-01 | Preservar exatamente as duas tools públicas do hub durante a evolução; novas capacidades por MCPs nativos ou contratos internos | Compatibilidade com consumidores atuais e redução do contexto; reafirma ADR-08/19. Processo incremental descrito em §16. |
 
@@ -413,7 +418,7 @@ Três resources:
 
 ## 15. Perguntas em aberto
 
-- Host do Coolify permite as capabilities do nsjail? Passou em Docker local; rodar `selftest` após o primeiro deploy. Plano B: `privileged` no runner ou gVisor (`runsc`).
+- Host do Coolify permite as capabilities do nsjail? Passou em Docker local; rodar `selftest` após cada deploy que mude o runner. Plano B: `privileged` no runner ou gVisor (`runsc`).
 
 ---
 

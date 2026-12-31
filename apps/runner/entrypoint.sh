@@ -1,19 +1,29 @@
 #!/bin/sh
-# Firewall dos processos em sandbox (SPEC §9.1).
-# Os jails compartilham a rede do runner; o filtro inclui JAIL_DIAGNOSTIC_UID_MIN..JAIL_UID_MAX (src/jail.ts).
+# Firewall, limites e rede dos processos em sandbox (SPEC §9.1).
 set -efu
 
-UIDS="19996-29999"
+# O nsjail inicia "pasta" pelo PATH, com argumentos que abririam o loopback do contêiner; este modo os troca.
+if [ "${0##*/}" = pasta ]; then
+  for target in "$@"; do :; done
+  # uid 0 é o dono do user namespace do jail; o gid da instalação faz o firewall alcançar esta saída.
+  exec /usr/local/libexec/passt/pasta --config-net -f -q --runas "0:${PLUGWAY_JAIL_GID:?}" \
+    -4 --no-map-gw --no-dhcp -t none -u none -T none -U none \
+    -a 10.255.255.2 -n 255.255.255.0 -g 10.255.255.1 -I eth0 --dns-forward 10.255.255.53 "$target"
+fi
+
+# JAIL_DIAGNOSTIC_UID_MIN..JAIL_UID_MAX (src/jail.ts). Cada instalação usa o mesmo número como uid e gid.
+JAIL_IDS="19996-29999"
 FIREWALL_STATE=/run/plugway-firewall
 
 firewall_state() {
   for save in iptables-save ip6tables-save; do
     table=$("$save" -t filter) || return 1
     printf '%s\n' "$save"
-    printf '%s\n' "$table" | awk -v jump="-A OUTPUT -m owner --uid-owner $UIDS -j PLUGWAY_JAIL" '
-      /^-A OUTPUT / && !output_seen++ { correct_jump = ($0 == jump) }
+    printf '%s\n' "$table" | awk -v uid_jump="-A OUTPUT -m owner --uid-owner $JAIL_IDS -j PLUGWAY_JAIL" \
+      -v gid_jump="-A OUTPUT -m owner --gid-owner $JAIL_IDS -j PLUGWAY_JAIL" '
+      /^-A OUTPUT / { output[++outputs] = $0 }
       /^-A PLUGWAY_JAIL / { print; chain_seen = 1 }
-      END { if (!correct_jump || !chain_seen) exit 1 }
+      END { if (output[1] != uid_jump || output[2] != gid_jump || !chain_seen) exit 1 }
     ' || return 1
   done
 }
@@ -30,13 +40,25 @@ case "${1:-}" in
     check_firewall
     exit
     ;;
-  --run-protected-jail)
-    shift
-    export PATH=/usr/sbin:/usr/bin:/sbin:/bin
-    check_firewall 2>/dev/null || { echo "runner: firewall do sandbox não confirmado" >&2; exit 1; }
+  --run-protected-jail | --run-jail)
+    export PATH=/usr/local/libexec/plugway:/usr/sbin:/usr/bin:/sbin:/bin
+    if [ "$1" = --run-protected-jail ] && ! check_firewall 2>/dev/null; then
+      echo "runner: firewall do sandbox não confirmado" >&2
+      exit 1
+    fi
+    export PLUGWAY_JAIL_GID="$2"
+    shift 2
     exec /usr/local/bin/nsjail "$@"
     ;;
 esac
+
+# Por uid para o processo e por gid para o pasta, que é quem abre as conexões no contêiner.
+filter_output() {
+  for owner in gid uid; do
+    "$1" -D OUTPUT -m owner "--$owner-owner" "$JAIL_IDS" -j PLUGWAY_JAIL 2>/dev/null || :
+    "$1" -I OUTPUT 1 -m owner "--$owner-owner" "$JAIL_IDS" -j PLUGWAY_JAIL || return 1
+  done
+}
 
 apply_v4() {
   iptables -N PLUGWAY_JAIL 2>/dev/null || iptables -F PLUGWAY_JAIL || return 1
@@ -45,8 +67,7 @@ apply_v4() {
   for net in 0.0.0.0/8 10.0.0.0/8 100.64.0.0/10 127.0.0.0/8 169.254.0.0/16 172.16.0.0/12 192.168.0.0/16 224.0.0.0/4 240.0.0.0/4; do
     iptables -A PLUGWAY_JAIL -d "$net" -j REJECT || return 1
   done
-  iptables -D OUTPUT -m owner --uid-owner "$UIDS" -j PLUGWAY_JAIL 2>/dev/null || :
-  iptables -I OUTPUT 1 -m owner --uid-owner "$UIDS" -j PLUGWAY_JAIL
+  filter_output iptables
 }
 
 apply_v6() {
@@ -54,8 +75,7 @@ apply_v6() {
   for net in ::1/128 ::/128 ::ffff:0:0/96 fc00::/7 fe80::/10 ff00::/8; do
     ip6tables -A PLUGWAY_JAIL -d "$net" -j REJECT || return 1
   done
-  ip6tables -D OUTPUT -m owner --uid-owner "$UIDS" -j PLUGWAY_JAIL 2>/dev/null || :
-  ip6tables -I OUTPUT 1 -m owner --uid-owner "$UIDS" -j PLUGWAY_JAIL
+  filter_output ip6tables
 }
 
 apply_extra() {
@@ -98,6 +118,13 @@ record_firewall() {
   (umask 077; printf '%s\n' "$snapshot" > "$FIREWALL_STATE")
 }
 
+# O nó é criado aqui, e não declarado no compose, para que um host sem tun recuse pacotes sem derrubar o runner.
+prepare_network() {
+  printf 'nameserver 10.255.255.53\n' > /run/plugway-resolv.conf || return 1
+  [ -c /dev/net/tun ] || { mkdir -p /dev/net && mknod -m 600 /dev/net/tun c 10 200; }
+}
+
+prepare_network || echo "runner: rede dos processos indisponível" >&2
 firewall_ready=0
 if rm -f "$FIREWALL_STATE" && prepare_firewall; then
   firewall_ready=1
