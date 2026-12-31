@@ -97,7 +97,8 @@ security_opt: [seccomp=unconfined, apparmor=unconfined, systempaths=unconfined]
 | `SETUID`, `SETGID` | O nsjail associa o processo ao uid e ao gid da instalação, e o `pasta` assume esse gid | Nenhum pacote inicia |
 | `CHOWN` | O runner entrega a pasta de cada instalação ao uid dela | Nenhum pacote inicia |
 | `MKNOD` e `c 10:200` | O entrypoint cria `/dev/net/tun`, usado pelo `pasta` de cada processo | Sem rede própria; pacotes recusados |
-| `seccomp`, `apparmor` e `systempaths` liberados | O nsjail cria namespaces e monta `/` e `/proc` do processo | Nenhum pacote inicia |
+| `seccomp` liberado | O nsjail monta a raiz do processo e troca para ela | Nenhum pacote inicia |
+| `apparmor` e `systempaths` liberados | O nsjail cria namespaces e monta o `/proc` do processo | Depende do host; ver SPEC §15 antes de retirar |
 
 As demais capabilities ficam fora, inclusive `DAC_OVERRIDE`: o runner não lê nem apaga o conteúdo das pastas de instalação. Os processos dos pacotes não recebem nenhum desses privilégios e têm um filtro de operações próprio (SPEC §9.1).
 

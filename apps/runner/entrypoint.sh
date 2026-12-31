@@ -5,6 +5,8 @@ set -efu
 # O nsjail inicia "pasta" pelo PATH, com argumentos que abririam o loopback do contêiner; este modo os troca.
 if [ "${0##*/}" = pasta ]; then
   for target in "$@"; do :; done
+  # O nsjail chama o pasta antes do exec do processo. Entre a troca de uid e o exec, o kernel nega ao pasta os namespaces dele.
+  while read -r name < "/proc/$target/comm" && [ "$name" = nsjail ]; do sleep 0.01; done
   # uid 0 é o dono do user namespace do jail; o gid da instalação faz o firewall alcançar esta saída.
   exec /usr/local/libexec/passt/pasta --config-net -f -q --runas "0:${PLUGWAY_JAIL_GID:?}" \
     -4 --no-map-gw --no-dhcp -t none -u none -T none -U none \

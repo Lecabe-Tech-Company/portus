@@ -420,6 +420,7 @@ Três resources:
 
 - Host do Coolify permite as capabilities do nsjail? Passou em Docker local; rodar `selftest` após cada deploy que mude o runner. Plano B: `privileged` no runner ou gVisor (`runsc`).
 - O runner pode perder `SYS_ADMIN` depois da partida? Os processos dos pacotes já não o recebem, o que o `selftest` confere. Localmente, um runner sem ele depois da preparação passou na sonda inicial. Falta confirmar no servidor: em hosts Ubuntu com `kernel.apparmor_restrict_unprivileged_userns=1`, seria preciso carregar antes um perfil AppArmor que permita `userns` e montagens ao runner. A mudança acrescentaria `SETPCAP` e um `setpriv` no fim do entrypoint para descartar `SYS_ADMIN` e `MKNOD`.
+- O runner precisa de `systempaths=unconfined` e `apparmor=unconfined`? No Docker local, a sonda inicial passou sem o primeiro; o segundo não pôde ser testado, porque o host local não usa AppArmor. Conferir os dois no servidor antes de retirar.
 
 ---
 
