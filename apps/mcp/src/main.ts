@@ -1,3 +1,5 @@
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import express from 'express';
 import { Redis } from 'ioredis';
 import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/streamableHttp.js';
@@ -8,11 +10,13 @@ import { env } from '@plugway/core';
 import { buildHubServer } from './hub';
 import { warmup } from './semantic';
 import { PlugwayOAuthProvider } from './oauth-provider';
+import { TemporaryFiles } from './temporary-files';
 
 const redis = new Redis(env.redisUrl, { maxRetriesPerRequest: 2 });
 const provider = new PlugwayOAuthProvider(redis);
 const issuer = new URL(env.appUrl);
 const mcpUrl = new URL('/mcp', env.appUrl);
+const files = new TemporaryFiles(join(tmpdir(), 'plugway-response-files'), `${mcpUrl.href}/files`);
 
 const app = express();
 app.disable('x-powered-by');
@@ -63,7 +67,7 @@ app.post('/mcp', express.json({ limit: '4mb' }), bearer, async (req, res) => {
     userId: extra.userId,
     role: extra.role,
     allowAdminTools: Boolean(extra.allowAdminTools),
-  }, redis);
+  }, redis, files);
   const transport = new StreamableHTTPServerTransport({ sessionIdGenerator: undefined, enableJsonResponse: true });
   res.on('close', () => {
     void transport.close();
@@ -77,6 +81,8 @@ app.post('/mcp', express.json({ limit: '4mb' }), bearer, async (req, res) => {
     if (!res.headersSent) res.status(500).json({ jsonrpc: '2.0', error: { code: -32603, message: 'Erro interno' }, id: null });
   }
 });
+
+app.get('/mcp/files/:token', files.serve);
 
 // Modo stateless: sem stream GET nem DELETE de sessão.
 const notAllowed: express.RequestHandler = (_req, res) => {

@@ -112,9 +112,23 @@ with sync_playwright() as playwright:
     expect(street.get_by_role("button", name="Listar clientes em Loja Centro: 40 chamadas")).to_be_visible()
     expect(street.get_by_role("button", name="Incluir cliente em Loja Norte: rascunho")).to_be_visible()
 
-    # O nome abre as opções do endpoint, e a sanitização desliga ali mesmo.
-    street.get_by_role("button", name="Opções de Listar clientes").click()
+    # A linha inteira abre as opções do endpoint, e o painel diz a instância e deixa trocar.
+    line = street.get_by_role("row").filter(has=page.get_by_role("button", name="Opções de Listar clientes"))
     options = page.get_by_role("dialog", name="Listar clientes")
+    box = line.bounding_box()
+    for x in (4, box["width"] - 4):
+        line.click(position={"x": x, "y": 4})
+        expect(options.get_by_text("Omie, Loja Centro")).to_be_visible()
+        page.keyboard.press("Escape")
+        expect(options).to_have_count(0)
+    street.get_by_role("button", name="Listar clientes em Loja Norte").click()
+    expect(options.get_by_text("Omie, Loja Norte")).to_be_visible()
+    page.keyboard.press("Escape")
+    street.get_by_role("button", name="Opções de Listar clientes").focus()
+    page.keyboard.press("Enter")
+    expect(options.get_by_role("combobox", name="Instância")).to_be_visible()
+
+    # A sanitização desliga ali mesmo.
     sanitize = options.get_by_role("switch", name="Sanitizar a resposta")
     expect(sanitize).to_be_checked()
     sanitize.click()
@@ -179,6 +193,9 @@ with sync_playwright() as playwright:
     expect(page.get_by_text("2 de 3")).to_be_visible()
     page.get_by_role("button", name="Próxima instância").click()
     expect(page.get_by_role("button", name="Abrir Loja Online: endereço")).to_be_visible()
+    street.get_by_role("row").filter(has=page.get_by_role("button", name="Opções de Listar clientes")).click(position={"x": 4, "y": 4})
+    expect(options.get_by_text("Omie, Loja Online")).to_be_visible()
+    page.keyboard.press("Escape")
     assert fits()
 
     # Importação: consulta ligada, alteração desligada, instância com cabeçalho completo e ativação no fim.

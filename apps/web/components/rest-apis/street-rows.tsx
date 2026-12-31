@@ -1,4 +1,4 @@
-import { Trash2 } from 'lucide-react';
+import { ChevronRight, Trash2 } from 'lucide-react';
 import { motion } from 'motion/react';
 import { IconButton } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
@@ -25,18 +25,22 @@ export interface StreetContext {
   onOpen: (instance: ApiInstance, endpoint: RestEndpointSummary) => void;
 }
 
+/** Diz que o clique abre algo, sem depender de passar o mouse. */
+const OpenMark = () => <ChevronRight aria-hidden="true" className="size-4 shrink-0 text-[var(--muted)] transition-transform group-hover:translate-x-0.5" />;
+
 function UsageCell({ context, instance, endpoint }: { context: StreetContext; instance: ApiInstance; endpoint: RestEndpointSummary }) {
   const calls = context.usage.get(endpoint.slug)?.calls ?? 0;
   const value = calls ? calls.toLocaleString('pt-BR') : endpoint.enabled ? 'sem uso' : 'rascunho';
   return (
     <button type="button" onClick={() => context.onOpen(instance, endpoint)} style={awningStyle(instance.color)}
       aria-label={`${endpoint.name} em ${instance.label}: ${calls ? plural(calls, 'chamada', 'chamadas') : value}`}
-      className="-ml-2 flex h-10 w-[calc(100%+8px)] min-w-0 items-center gap-3 rounded-[var(--radius-control)] pl-2 text-[13px] hover:bg-[var(--surface-hover)]">
+      className={cn(styles.cell, 'group -ml-2 flex h-10 w-[calc(100%+8px)] min-w-0 cursor-pointer items-center gap-2 rounded-[var(--radius-control)] pl-2 text-[13px]')}>
       <span className="min-w-0 flex-1">
         <motion.span className={styles.bar} initial={{ scaleX: 0 }} animate={{ scaleX: 1 }} transition={{ duration: 0.45, ease: [0.2, 0.8, 0.2, 1] }}
           style={{ width: `${(100 * calls) / context.peak}%`, transformOrigin: 'left' }} />
       </span>
-      <span className={cn('tabular shrink-0 pr-2 text-right', calls ? 'min-w-10 text-[var(--title)]' : 'text-[var(--muted)]')}>{value}</span>
+      <span className={cn('tabular shrink-0 text-right', calls ? 'min-w-10 text-[var(--title)]' : 'text-[var(--muted)]')}>{value}</span>
+      <OpenMark />
     </button>
   );
 }
@@ -44,18 +48,22 @@ function UsageCell({ context, instance, endpoint }: { context: StreetContext; in
 function StateCell({ context, instance, endpoint }: { context: StreetContext; instance: ApiInstance; endpoint: RestEndpointSummary }) {
   const { actions, crowded } = context;
   return (
-    <span className={cn('flex min-h-10 min-w-0 items-center', crowded ? 'gap-1' : 'gap-3')}>
+    <span className={cn(styles.cell, 'flex min-h-10 min-w-0 items-center', crowded ? 'gap-1' : 'gap-3')}>
       <Switch checked={endpoint.enabled} disabled={actions.busy.has(endpoint.id)} onCheckedChange={(on) => void actions.setEnabled([endpoint], on)}
         aria-label={`${endpoint.enabled ? 'Desativar' : 'Ativar'} ${endpoint.name} em ${instance.label}`} />
       <button type="button" onClick={() => context.onOpen(instance, endpoint)} aria-label={`Abrir ${endpoint.name} em ${instance.label}`}
-        className="flex min-h-8 min-w-0 flex-1 items-center rounded-[var(--radius-control)] px-2 text-left text-[13px] text-[var(--muted)] hover:bg-[var(--surface-hover)] hover:text-[var(--title)]">
+        className="group flex min-h-8 min-w-0 flex-1 cursor-pointer items-center justify-between gap-2 rounded-[var(--radius-control)] pl-2 text-left text-[13px] text-[var(--muted)] hover:text-[var(--title)]">
         {endpoint.enabled ? 'Ativo' : 'Rascunho'}
+        <OpenMark />
       </button>
     </span>
   );
 }
 
-/** Nome da operação. Abre as opções do endpoint na primeira instância à vista que o tem; as barras abrem nas outras. */
+/**
+ * Nome da operação. O clique vale na linha inteira e abre as opções na primeira instância à vista que tem o endpoint;
+ * a barra de cada instância abre direto na dela.
+ */
 function RowName({ row, context }: { row: StreetRow; context: StreetContext }) {
   const instance = context.instances.find(({ id }) => row.cells.has(id));
   const text = (
@@ -67,7 +75,7 @@ function RowName({ row, context }: { row: StreetRow; context: StreetContext }) {
   if (!instance) return <span className="min-w-0 flex-1">{text}</span>;
   return (
     <button type="button" onClick={() => context.onOpen(instance, row.cells.get(instance.id)!)} aria-label={`Opções de ${row.name}`}
-      className="min-w-0 flex-1 rounded-[var(--radius-control)] text-left hover:bg-[var(--surface-hover)]">{text}</button>
+      className={cn(styles.open, 'min-w-0 flex-1 cursor-pointer rounded-[var(--radius-control)] text-left')}>{text}</button>
   );
 }
 
@@ -75,9 +83,9 @@ function RowName({ row, context }: { row: StreetRow; context: StreetContext }) {
 export function EndpointRow({ row, context, selected, onSelect }: { row: StreetRow; context: StreetContext; selected: boolean; onSelect?: (on: boolean) => void }) {
   const Cell = context.mode === 'usage' ? UsageCell : StateCell;
   return (
-    <motion.div role="row" exit={{ opacity: 0 }} transition={{ duration: 0.15 }} className={styles.row}>
+    <motion.div role="row" exit={{ opacity: 0 }} transition={{ duration: 0.15 }} className={cn(styles.row, row.cells.size > 0 && styles.clickable)}>
       <div role="rowheader" className="flex min-w-0 items-center gap-2">
-        {onSelect && <Checkbox aria-label={`Escolher ${row.name}`} checked={selected} onCheckedChange={(value) => onSelect(value === true)} />}
+        {onSelect && <Checkbox className={styles.cell} aria-label={`Escolher ${row.name}`} checked={selected} onCheckedChange={(value) => onSelect(value === true)} />}
         {!context.crowded && <span className="w-12 shrink-0 font-mono text-[12px] text-[var(--muted)]">{row.method}</span>}
         <RowName row={row} context={context} />
       </div>

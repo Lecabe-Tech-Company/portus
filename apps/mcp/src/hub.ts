@@ -23,6 +23,7 @@ import {
   refreshToolCache,
   type CachedTool,
   type CallStatus,
+  type ResponseFileStore,
 } from '@plugway/core';
 import { cosine, embedder, queryText, toolText, toolVectors } from './semantic';
 import {
@@ -41,7 +42,7 @@ Fluxo recomendado (2 chamadas): list_mcp_tools({ query }) -> call_mcp_tool.
 Cada tool vem com read_only (true = só lê). Erros de call_mcp_tool trazem trace_id para suporte.
 MCPs que são gateways (têm o próprio catálogo) já aparecem com as tools finais: chame-as direto pelo nome.
 Para importar um plugin nativo completo no projeto ou cliente, use import_plugin para descobrir a revisão publicada, baixar o ZIP integral e seguir o plano do cliente escolhido no terminal local.
-Para endpoints REST salvos no Plugway (MCP "plugway-rest"), use get_api_endpoint({ slug }) para conferir urlParams, inputSchema e outputSchema, e call_api_endpoint({ slug, params, pathParams, query, body, headers }) para executar.`;
+Para endpoints REST salvos no Plugway (MCP "plugway-rest"), use get_api_endpoint({ slug }) para conferir urlParams, inputSchema e outputSchema, e call_api_endpoint({ slug, params, pathParams, query, body, headers }) para executar. Áudio, imagem e outros arquivos grandes da resposta vêm como link temporário em fileUrl, já decodificados: baixe com GET.`;
 
 export interface ScopeEntry {
   id: string;
@@ -336,7 +337,7 @@ function containsBinaryControls(bytes: Buffer) {
   return false;
 }
 
-export function buildHubServer(ctx: { grantId: string; userId: string; role?: 'user' | 'admin'; allowAdminTools?: boolean }, redis?: Pick<Redis, 'set'>) {
+export function buildHubServer(ctx: { grantId: string; userId: string; role?: 'user' | 'admin'; allowAdminTools?: boolean }, redis?: Pick<Redis, 'set'>, fileStore?: ResponseFileStore) {
   const isAdmin = ctx.role === 'admin' && ctx.allowAdminTools === true;
   const server = new McpServer(
     { name: 'plugway', version: '0.1.0' },
@@ -508,7 +509,7 @@ export function buildHubServer(ctx: { grantId: string; userId: string; role?: 'u
         const target = entry.tools.find((t) => t.name === tool);
         const upstream = target?.via === 'gateway'
           ? callUpstreamTool(inst, 'call_mcp_tool', { tool, arguments: args })
-          : callUpstreamTool(inst, tool, args, builtinSignal, entry.allowedEndpoints);
+          : callUpstreamTool(inst, tool, args, builtinSignal, entry.allowedEndpoints, fileStore);
         const result = await Promise.race([upstream, timeout]).finally(() => clearTimeout(timer));
         const outText = resultText(result);
         const resolvedEndpoint = inst.transport === 'builtin' ? result._meta?.['plugway/endpoint'] : undefined;

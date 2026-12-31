@@ -15,6 +15,8 @@ const {pinnedHttpRequest}=require('../packages/core/dist/pinned-http');
 const {resolvePublicDestination}=require('../packages/core/dist/net');
 const sentinel='fixture-only-'+randomBytes(20).toString('hex');
 const hits=[];
+// WAV de uns 3 minutos: em Base64 passa de 11 MB.
+const speech=Buffer.alloc(8_600_000,3);
 let server, origin, slowClosed=false;
 const delay=ms=>new Promise(r=>setTimeout(r,ms));
 const code=expected=>err=>err.code===expected;
@@ -39,6 +41,9 @@ before(async()=>{
       res.writeHead(200,req.url==='/compressed'?{'content-encoding':'gzip'}:{});
       res.end(req.url==='/compressed'?gzipSync(bytes):bytes);return;
     }
+    if(req.url==='/speech')return json({id:'x',steps:[{type:'model_output',content:[{type:'audio',mime_type:'audio/wav',data:speech.toString('base64')}]}]});
+    if(req.url==='/mp3'){res.writeHead(200,{'content-type':'audio/mpeg'});res.end(speech);return;}
+    if(req.url==='/leaky')return json({data:Buffer.concat([Buffer.alloc(40001),Buffer.from(sentinel)]).toString('base64')});
     if(req.url==='/echo')return json({token:req.headers.authorization,custom:req.headers['x-fixture-token']});
     if(req.url==='/encoded')return json({encoded:Buffer.from(sentinel).toString('base64')});
     if(req.url==='/error'){
@@ -106,6 +111,39 @@ test('T11 oversized and compressed response omits entire body',async()=>{
     const r=await core.executeRestEndpoint(ep(route,{timeoutMs:5000}),{});
     assert.equal(r.code,'REST_RESPONSE_LIMIT');assert.equal(r.body,null);assert.equal(r.truncated,true);assert.equal(r.ok,false);assert.equal(r.status,200);
   }
+});
+function memoryStore(){
+  const saved=[];
+  return {saved,async save(file){saved.push(file);return {fileUrl:'https://files.test/'+saved.length,contentType:file.contentType,bytes:file.bytes.length};}};
+}
+test('large Base64 audio becomes a file link and the rest of the JSON stays',async()=>{
+  const store=memoryStore();
+  const r=await core.executeRestEndpoint(ep('/speech',{timeoutMs:10000,headers:credential(),responsePolicy:'redacted_body'}),{},undefined,{fileStore:store});
+  assert.equal(r.ok,true);assert.equal(r.code,undefined);assert.equal(r.truncated,undefined);
+  const [audio]=r.body.steps[0].content;
+  assert.deepEqual(audio,{type:'audio',mime_type:'audio/wav',data:{fileUrl:'https://files.test/1',contentType:'audio/wav',bytes:speech.length}});
+  assert.equal(r.body.id,'x');assert.ok(store.saved[0].bytes.equals(speech));
+  assert.ok(JSON.stringify(r).length<2000);
+});
+test('binary response becomes a file link',async()=>{
+  const store=memoryStore();
+  const r=await core.executeRestEndpoint(ep('/mp3',{timeoutMs:10000}),{},undefined,{fileStore:store});
+  assert.equal(r.body.contentType,'audio/mpeg');assert.ok(store.saved[0].bytes.equals(speech));
+});
+test('no file is stored when sanitized, when it carries a credential or when the text itself is too big',async()=>{
+  const store=memoryStore(),options={fileStore:store};
+  const meta=await core.executeRestEndpoint(ep('/speech',{timeoutMs:10000,headers:credential()}),{},undefined,options);
+  assert.equal(meta.body,null);assert.equal(meta.code,'REST_RESPONSE_LIMIT');
+  const leaky=await core.executeRestEndpoint(ep('/leaky',{headers:credential(),responsePolicy:'redacted_body'}),{},undefined,options);
+  assert.equal(leaky.body,null);assert.equal(leaky.redacted,true);
+  const huge=await core.executeRestEndpoint(ep('/huge',{timeoutMs:5000}),{},undefined,options);
+  assert.equal(huge.code,'REST_RESPONSE_LIMIT');assert.equal(huge.body,null);assert.equal(huge.ok,false);
+  assert.equal(store.saved.length,0);
+});
+test('more large responses than slots all finish',async()=>{
+  const store=memoryStore();
+  const results=await Promise.all(Array.from({length:7},()=>core.executeRestEndpoint(ep('/speech',{timeoutMs:20000}),{},undefined,{fileStore:store})));
+  assert.ok(results.every(r=>r.ok));assert.equal(store.saved.length,7);
 });
 test('T12 protected response defaults to metadata only, trusted opt-in retains safe body',async()=>{
   const headers=credential();

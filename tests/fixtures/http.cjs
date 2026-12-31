@@ -28,7 +28,7 @@ async function startFixture() {
         protectedHeader: req.headers['x-fixture-token'], extraHeader: req.headers['x-extra'] });
       if (url.pathname === '/redirect') { res.writeHead(302, { location: '/echo' }).end(); return; }
       // Áudio em Base64, perto do limite de 2 MiB, como nas APIs de texto para fala.
-      if (url.pathname === '/audio') { res.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify({ audio: { data: AUDIO } })); return; }
+      if (url.pathname === '/audio') { res.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify({ audio: { mime_type: 'audio/wav', data: AUDIO } })); return; }
       if (url.pathname === '/delay') await new Promise(resolve => setTimeout(resolve, 50));
       const status = url.pathname === '/error400' ? 400 : url.pathname === '/error503' ? 503 : 200;
       res.writeHead(status, { 'content-type': 'application/json' });
