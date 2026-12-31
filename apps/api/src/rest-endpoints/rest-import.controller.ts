@@ -11,6 +11,7 @@ import {
 } from '@plugway/core';
 import { CurrentUser } from '../common/session';
 import { ZodPipe } from '../common/zod';
+import { ImportOperationsPipe } from '../common/import-operations-pipe';
 import { RestImportService } from './rest-import.service';
 import { listOfficialRestPresets } from './official-rest-presets';
 
@@ -81,7 +82,7 @@ export class RestImportController {
 
   @Post('commit')
   @HttpCode(201)
-  async commit(@CurrentUser() user: User, @Body(new ZodPipe(commitSchema)) body: z.infer<typeof commitSchema>) {
+  async commit(@CurrentUser() user: User, @Body(new ImportOperationsPipe(commitSchema)) body: z.infer<typeof commitSchema>) {
     if (body.service.mode !== 'create' || !body.service.create || body.enabled || body.sharedHeaders.some(header => header.value || header.template)) {
       throw new GoneException('Importe a configuração da API e crie uma instância separada para definir autenticação e habilitar endpoints.');
     }
