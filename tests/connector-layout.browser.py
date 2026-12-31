@@ -60,6 +60,10 @@ with sync_playwright() as playwright:
     expect(page.get_by_role("button", name="Mostrar mais")).to_have_count(0)
     # Installed first, then the catalog.
     assert set(everything[:2]) == {"Equipe", "Personalizado"}, everything[:2]
+    page.wait_for_function("""() => [...document.querySelector('[aria-label="Catálogo"]').children].every(item => {
+        const {a, d} = new DOMMatrixReadOnly(getComputedStyle(item).transform);
+        return a === 1 && d === 1;
+    })""")
     holes = mosaic.evaluate("""list => {
         const box = list.getBoundingClientRect(), gap = parseFloat(getComputedStyle(list).rowGap);
         const area = [...list.children].reduce((sum, item) => { const r = item.getBoundingClientRect(); return sum + (r.width + gap) * (r.height + gap); }, 0);
