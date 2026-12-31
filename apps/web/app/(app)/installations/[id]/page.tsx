@@ -1,974 +1,186 @@
 'use client';
 
-import Link from 'next/link';
-import { MotionConfig } from 'motion/react';
-import { use, useEffect, useMemo, useState } from 'react';
+import { use, useEffect, useMemo, useRef, useState } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
-import {
-  AlertTriangle,
-  ArrowUpCircle,
-  ExternalLink,
-  KeyRound,
-  Link2,
-  Link2Off,
-  Plus,
-  RefreshCw,
-  Settings2,
-  ShieldAlert,
-  Trash2,
-  Webhook,
-  Wrench,
-} from 'lucide-react';
+import { RefreshCw, Wrench } from 'lucide-react';
+import { MotionConfig } from 'motion/react';
 import { toast } from 'react-toastify';
-import { ConfigFields, HeaderFields, type HeaderRow } from '@/components/config-fields';
-import { ConnectorLogo, ConnectorLogoField } from '@/components/connector-logo';
-import { CopyButton } from '@/components/copy-button';
+import { ConnectorAccessTab } from '@/components/connector/connector-access';
+import { ConnectorCallsTab, type CallView } from '@/components/connector/connector-calls';
+import { ConnectorConfigTab } from '@/components/connector/connector-config';
+import { ConnectorMetrics } from '@/components/connector/connector-metrics';
+import { ConnectorSkeleton } from '@/components/connector/connector-skeleton';
+import { ConnectorSummary, NewVersionStrip } from '@/components/connector/connector-summary';
+import { diagnoseConnector } from '@/components/connector/diagnosis';
+import { toolsLabel } from '@/components/connector/format';
+import { allowedToolCount } from '@/components/connector/tool-access';
+import { useConnectorAccess } from '@/components/connector/use-connector-access';
+import { useConnectorUsage } from '@/components/connector/use-connector-usage';
+import { ConnectorGuides, hasGuides } from '@/components/connector-guides';
 import { EmptyState, ErrorState } from '@/components/empty-state';
-import { ConnectorGuides, SetupGuide, hasGuides } from '@/components/connector-guides';
-import { OAuthClientFields, validateRequiredOAuthClient, type OAuthClientValue } from '@/components/oauth-client-fields';
 import { PageHeader } from '@/components/page-header';
-import { CallStatusBadge, HttpMethodBadge, InstallationStatusBadge, TRANSPORT_LABEL } from '@/components/status';
-import { Badge } from '@/components/ui/badge';
+import { ToolBrowser, type ToolView } from '@/components/tool-browser';
 import { Button } from '@/components/ui/button';
-import { Checkbox } from '@/components/ui/checkbox';
-import { CodeCopyField } from '@/components/ui/code-copy-field';
-import { confirmAction } from '@/components/ui/confirm-dialog';
-import { DataTableSection, usePagination } from '@/components/ui/data-table';
-import { FormField } from '@/components/ui/form-field';
-import { Input } from '@/components/ui/input';
-import { SearchSelect } from '@/components/ui/search-select';
-import ConnectorLoading from '../loading';
-import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
-import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
-import { ToolBrowser } from '@/components/tool-browser';
-import { MobileSectionTabs, useMobileSections } from '@/components/mobile-sections';
-import { ApiError, api, errorMessage, fieldErrors } from '@/lib/api';
-import { formatDate, relativeTime, useApi } from '@/lib/hooks';
-import type { CallLog, InstallationDetail, OAuthRegistrationInfo, RestEndpointSummary, Tool } from '@/lib/types';
+import { SearchField } from '@/components/ui/search-field';
+import { Tabs, TabsContent } from '@/components/ui/tabs';
+import { relativeTime, useApi } from '@/lib/hooks';
+import type { InstallationDetail, OAuthRegistrationInfo, Template } from '@/lib/types';
+import { cn } from '@/lib/utils';
+import { ConnectorTabBar, type ConnectorTab } from './connector-tab-bar';
+import { useConnectorActions } from './use-connector-actions';
 
-const OAUTH_CLIENT_REQUIRED = 'oauth_client_required';
+const PENDING_POLL_MS = 4000;
+const BACK = { label: 'Conectores', href: '/installations' };
 
-function isOAuthClientRequired(err: unknown) {
-  return err instanceof ApiError && err.code === OAUTH_CLIENT_REQUIRED;
-}
-
-type DiagnosticKind = 'needs_auth' | 'no_dcr' | 'unauthorized' | 'not_found' | 'network' | 'generic';
-
-function classifyError(inst: InstallationDetail): DiagnosticKind | null {
-  if (inst.status === 'ok' || inst.status === 'disabled' || inst.status === 'pending') return null;
-  if (inst.status === 'needs_auth') return 'needs_auth';
-  const raw = inst.lastError ?? '';
-  // Erros sanitizados (RN-OC-003) começam com um código estável; texto bruto fica para registros antigos.
-  const code = /^([A-Z_]+):/.exec(raw)?.[1];
-  if (code === 'OAUTH_CLIENT_REQUIRED') return 'no_dcr';
-  if (code === 'UPSTREAM_UNAUTHORIZED') return 'unauthorized';
-  if (code === 'UPSTREAM_NOT_FOUND') return 'not_found';
-  if (code === 'UPSTREAM_TIMEOUT' || code === 'UPSTREAM_UNREACHABLE' || code === 'NETWORK_POLICY') return 'network';
-  if (code) return 'generic';
-  if (/does not support dynamic client registration|registration_endpoint|não aceita registro/i.test(raw)) {
-    return 'no_dcr';
-  }
-  if (/\b(401|403)\b|unauthorized|forbidden|invalid.*(token|key|api.?key|auth)|missing.*auth/i.test(raw)) {
-    return 'unauthorized';
-  }
-  if (/\b(404|405)\b|not found|method not allowed/i.test(raw)) {
-    return 'not_found';
-  }
-  if (/fetch failed|enotfound|econnrefused|econnreset|etimedout|timeout|aborted|network/i.test(raw)) {
-    return 'network';
-  }
-  return raw ? 'generic' : null;
-}
-
-function ConnectionDiagnosticBanner({
-  inst,
-  registration,
-  busy,
-  onAuthorize,
-  onOpenConfig,
-  onOpenOAuthClient,
-  onSwitchAuth,
-  onRetry,
-}: {
-  inst: InstallationDetail;
-  registration?: OAuthRegistrationInfo;
-  busy: string | null;
-  onAuthorize: () => void;
-  onOpenConfig: () => void;
-  onOpenOAuthClient: () => void;
-  onSwitchAuth: (mode: 'oauth' | 'headers') => void;
-  onRetry: () => void;
-}) {
-  const kind = classifyError(inst);
-  if (!kind) return null;
-
-  const isCustomRemote = !inst.template && (inst.transport === 'http' || inst.transport === 'sse');
-  const isWarning = kind === 'needs_auth';
-  const needsClient = Boolean(registration?.needsClient);
-  const providerName = registration?.guide?.name;
-
-  let title = 'Não foi possível conectar';
-  let explanation = 'Confira os dados de conexão na aba Configuração e tente novamente.';
-  let steps: string[] = [];
-
-  if (kind === 'needs_auth' && needsClient) {
-    title = providerName ? `Configure seu app OAuth do ${providerName}` : 'Configure seu app OAuth para conectar';
-    explanation = `${providerName ? `O ${providerName}` : 'Este provedor'} não aceita registro automático de cliente. Antes de autorizar, informe o Client ID${
-      registration?.guide?.requiresSecret ? ' e o Client Secret' : ''
-    } do seu app OAuth na aba Configuração (o passo a passo está lá).`;
-  } else if (kind === 'needs_auth') {
-    title = 'Autorização OAuth necessária';
-    explanation =
-      'Este conector usa OAuth 2.0. Clique em Autorizar agora para entrar na sua conta do provedor e liberar o acesso com segurança.';
-  } else if (kind === 'no_dcr') {
-    title = 'Este provedor exige configuração de cliente OAuth';
-    explanation = inst.oauth?.clientMetadataUrl
-      ? 'O servidor OAuth deste MCP não aceita registro automático de cliente (nem CIMD nem DCR). Para conectar, cadastre um app OAuth no provedor e informe o Client ID abaixo.'
-      : 'O servidor não aceita registro dinâmico (DCR) e o registro automático CIMD exige o Plugway rodando em HTTPS. Em ambiente local, informe um Client ID/Secret manualmente.';
-    steps = [
-      'No painel do provedor, crie um app OAuth (Authorization Code + PKCE) usando a URL de callback abaixo.',
-      'Copie o Client ID (e o Client Secret, se o provedor exigir) e salve em "Usar meu app OAuth".',
-      'Depois clique em Autorizar para concluir a conexão.',
-    ];
-  } else if (kind === 'unauthorized') {
-    if (isCustomRemote && inst.upstreamAuth === 'none') {
-      title = 'Este servidor MCP exige autenticação';
-      explanation =
-        'O servidor recusou a conexão sem credenciais (HTTP 401/403). Escolha abaixo se ele usa login OAuth no navegador ou uma API Key / token via header HTTP.';
-    } else if (inst.upstreamAuth === 'oauth') {
-      title = 'A autorização OAuth expirou ou foi recusada';
-      explanation = 'Refaça a autorização com sua conta do provedor ou revise os escopos / Client ID em Configuração.';
-    } else {
-      title = 'Credenciais recusadas pelo servidor MCP';
-      explanation =
-        'Verifique se a API Key, o token Bearer ou o nome do header configurado em Configuração está correto e ativo.';
-    }
-  } else if (kind === 'not_found') {
-    title = 'Endpoint MCP não encontrado ou transporte incompatível';
-    explanation =
-      'O servidor respondeu 404/405. Confira se a URL aponta para o endpoint MCP (geralmente termina em /mcp ou /sse) e tente alternar entre Streamable HTTP e SSE.';
-  } else if (kind === 'network') {
-    title = 'Não foi possível alcançar o servidor MCP';
-    explanation =
-      'A conexão falhou ou expirou (timeout/DNS). Verifique se a URL está acessível publicamente e tente novamente.';
-  }
-
-  return (
-    <div
-      role="alert"
-      className={
-        isWarning
-          ? 'rounded-[var(--radius-control)] border border-[var(--warning-border)] bg-[var(--warning-soft)] px-4 py-3.5 text-[13px] text-[var(--title)]'
-          : 'rounded-[var(--radius-control)] border border-[var(--danger-border)] bg-[var(--danger-soft)] px-4 py-3.5 text-[13px] text-[var(--title)]'
-      }
-    >
-      <div className="flex items-start gap-3">
-        {isWarning ? (
-          <ShieldAlert className="mt-0.5 h-4 w-4 shrink-0 text-[var(--warning)]" aria-hidden="true" />
-        ) : (
-          <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-[var(--danger)]" aria-hidden="true" />
-        )}
-        <div className="min-w-0 flex-1 space-y-2.5">
-          <div>
-            <p className={isWarning ? 'font-semibold text-[var(--title)]' : 'font-semibold text-[var(--danger)]'}>
-              {title}
-            </p>
-            <p className="mt-0.5 text-[12.5px] leading-5 text-[var(--text)]">{explanation}</p>
-          </div>
-
-          {steps.length > 0 && (
-            <ol className="list-decimal space-y-1 pl-4 text-[12.5px] leading-5 text-[var(--text)]">
-              {steps.map((s, idx) => (
-                <li key={idx}>{s}</li>
-              ))}
-            </ol>
-          )}
-
-          {kind === 'no_dcr' && inst.oauth?.callbackUrl && (
-            <div className="max-w-xl">
-              <p className="mb-1 text-[11.5px] font-medium text-[var(--muted)]">URL de callback do Plugway</p>
-              <div className="flex items-center gap-2">
-                <code className="code-block min-w-0 flex-1 truncate rounded-md border border-[var(--border)] bg-[var(--surface)] px-2.5 py-1 text-[12px] text-[var(--title)]">
-                  {inst.oauth.callbackUrl}
-                </code>
-                <CopyButton value={inst.oauth.callbackUrl} />
-              </div>
-            </div>
-          )}
-
-          <div className="flex flex-wrap items-center gap-2 pt-0.5">
-            {((kind === 'needs_auth' && !needsClient) || (kind === 'unauthorized' && inst.upstreamAuth === 'oauth')) && inst.oauth && (
-              <Button size="sm" onClick={onAuthorize} loading={busy === 'oauth-start'}>
-                <Link2 className="h-3.5 w-3.5" /> {kind === 'needs_auth' ? 'Autorizar agora' : 'Reautorizar agora'}
-              </Button>
-            )}
-
-            {(kind === 'no_dcr' || (kind === 'needs_auth' && needsClient)) && inst.oauth && (
-              <Button size="sm" onClick={onOpenOAuthClient}>
-                <KeyRound className="h-3.5 w-3.5" /> Informar Client ID / Secret
-              </Button>
-            )}
-
-            {kind === 'unauthorized' && isCustomRemote && inst.upstreamAuth === 'none' && (
-              <>
-                <Button size="sm" onClick={() => onSwitchAuth('oauth')} loading={busy === 'switch-oauth'}>
-                  <Link2 className="h-3.5 w-3.5" /> Ativar OAuth 2.0
-                </Button>
-                <Button
-                  size="sm"
-                  variant="outline"
-                  onClick={() => onSwitchAuth('headers')}
-                  loading={busy === 'switch-headers'}
-                >
-                  <KeyRound className="h-3.5 w-3.5" /> Usar API Key / Header
-                </Button>
-              </>
-            )}
-
-            {kind === 'no_dcr' && isCustomRemote && (
-              <Button
-                size="sm"
-                variant="outline"
-                onClick={() => onSwitchAuth('headers')}
-                loading={busy === 'switch-headers'}
-              >
-                <KeyRound className="h-3.5 w-3.5" /> Trocar para API Key / Header
-              </Button>
-            )}
-
-            {(kind === 'not_found' ||
-              kind === 'network' ||
-              kind === 'generic' ||
-              (kind === 'unauthorized' && inst.upstreamAuth === 'headers')) && (
-              <Button size="sm" variant="outline" onClick={onOpenConfig}>
-                <Settings2 className="h-3.5 w-3.5" /> Abrir Configuração
-              </Button>
-            )}
-
-            {kind !== 'needs_auth' && (
-              <Button size="sm" variant="ghost" onClick={onRetry} loading={busy === 'refresh'}>
-                <RefreshCw className="h-3.5 w-3.5" /> Tentar novamente
-              </Button>
-            )}
-          </div>
-
-          {inst.lastError && (
-            <details className="pt-0.5 text-[12px] text-[var(--muted)]">
-              <summary className="cursor-pointer select-none font-medium hover:text-[var(--title)]">
-                Ver detalhe técnico do erro
-              </summary>
-              <p className="code-block mt-1.5 whitespace-pre-wrap break-words rounded-[var(--radius-control)] border border-[var(--border)] bg-[var(--surface)]/80 px-2.5 py-2 text-[11.5px] text-[var(--text)]">
-                {inst.lastError}
-              </p>
-            </details>
-          )}
-        </div>
-      </div>
-    </div>
-  );
-}
-
-
-function OAuthSection({
-  inst,
-  reload,
-  registration,
-  reloadRegistration,
-  editing,
-  onEditingChange,
-}: {
-  inst: InstallationDetail;
-  reload: () => Promise<void>;
-  registration?: OAuthRegistrationInfo;
-  reloadRegistration: () => Promise<void>;
-  editing: boolean;
-  onEditingChange: (v: boolean) => void;
-}) {
-  const o = inst.oauth!;
-  const manualRequired = registration?.mode === 'manual' && !o.templateClient;
-  const needsClient = Boolean(registration?.needsClient);
-  const showForm = editing || needsClient;
-  const [client, setClient] = useState<OAuthClientValue>({
-    clientId: o.clientId ?? '',
-    clientSecret: '',
-    scopes: o.scopes ?? '',
-  });
-  const [errors, setErrors] = useState<Record<string, string>>({});
-  const [busy, setBusy] = useState<string | null>(null);
-
-  async function connect() {
-    setBusy('connect');
-    try {
-      const res = await api.post<{ authorizationUrl?: string }>(`/installations/${inst.id}/oauth/start`);
-      if (res.authorizationUrl) {
-        window.location.href = res.authorizationUrl;
-        return;
-      }
-      toast.success('Conectado.');
-      await reload();
-    } catch (err) {
-      if (isOAuthClientRequired(err)) {
-        // O provedor exige app próprio: abre o formulário em vez de só avisar.
-        onEditingChange(true);
-        await reloadRegistration();
-      }
-      toast.error(errorMessage(err));
-    }
-    setBusy(null);
-  }
-
-  async function disconnect() {
-    const ok = await confirmAction({
-      title: `Desconectar ${inst.name}?`,
-      description: 'Os tokens OAuth são apagados. O agente perde acesso até você autorizar novamente.',
-      destructive: true,
-      confirmLabel: 'Desconectar',
-    });
-    if (!ok) return;
-    setBusy('disconnect');
-    try {
-      await api.post(`/installations/${inst.id}/oauth/disconnect`);
-      await reload();
-    } catch (err) {
-      toast.error(errorMessage(err));
-    }
-    setBusy(null);
-  }
-
-  async function saveClient(andAuthorize = false) {
-    const localErrors = validateRequiredOAuthClient(client, {
-      required: manualRequired,
-      guide: registration?.guide,
-      hasClientSecret: o.hasClientSecret && client.clientId.trim() === (o.clientId ?? ''),
-    });
-    if (Object.keys(localErrors).length) {
-      setErrors(localErrors);
-      return;
-    }
-    setBusy('save');
-    setErrors({});
-    try {
-      await api.patch(`/installations/${inst.id}`, {
-        oauthClient: client.clientId.trim()
-          ? { clientId: client.clientId.trim(), ...(client.clientSecret ? { clientSecret: client.clientSecret } : {}) }
-          : null,
-        oauthScopes: client.scopes.trim(),
-      });
-      onEditingChange(false);
-      await Promise.all([reload(), reloadRegistration()]);
-      if (andAuthorize) {
-        await connect();
-        return;
-      }
-      toast.success('App OAuth salvo. Clique em Autorizar para conectar.');
-    } catch (err) {
-      setErrors(fieldErrors(err));
-      toast.error(errorMessage(err));
-    }
-    setBusy(null);
-  }
-
-  return (
-    <section className="border-b border-[var(--border)] pb-6">
-      <div className="mb-3 flex flex-wrap items-center justify-between gap-3">
-        <div>
-          <h2 className="text-base leading-6 font-semibold text-[var(--title)]">Autenticação OAuth</h2>
-          <p className="text-[12.5px] text-[var(--muted)]">
-            {o.connected
-              ? `Conectado${o.expiresAt ? ` · renova automaticamente (expira ${formatDate(o.expiresAt)})` : ''}`
-              : needsClient
-                ? 'Informe o Client ID / Secret do seu app OAuth para liberar a autorização.'
-                : 'Autorize o Plugway a acessar sua conta neste provedor.'}
-          </p>
-        </div>
-        <div className="flex flex-wrap gap-2">
-          {o.connected && (
-            <Button variant="outline" size="sm" onClick={disconnect} loading={busy === 'disconnect'}>
-              <Link2Off /> Desconectar
-            </Button>
-          )}
-          {!needsClient && (
-            <Button size="sm" onClick={connect} loading={busy === 'connect'} variant={o.connected ? 'outline' : 'default'}>
-              <Link2 /> {o.connected ? 'Reautorizar' : 'Autorizar'}
-            </Button>
-          )}
-        </div>
-      </div>
-
-      {showForm ? (
-        <div className="grid max-w-2xl gap-4 pt-2">
-          <OAuthClientFields
-            value={client}
-            onChange={setClient}
-            errors={errors}
-            callbackUrl={o.callbackUrl}
-            hasClientSecret={o.hasClientSecret}
-            defaultScopes={o.defaultScopes}
-            templateClient={o.templateClient}
-            required={manualRequired}
-            guide={registration?.guide}
-          />
-          <div className="flex justify-end gap-2">
-            {!needsClient && (
-              <Button variant="outline" size="sm" onClick={() => onEditingChange(false)}>
-                Cancelar
-              </Button>
-            )}
-            {needsClient ? (
-              <Button size="sm" onClick={() => saveClient(true)} loading={busy === 'save' || busy === 'connect'}>
-                <Link2 /> Salvar e autorizar
-              </Button>
-            ) : (
-              <Button size="sm" onClick={() => saveClient()} loading={busy === 'save'}>
-                Salvar client
-              </Button>
-            )}
-          </div>
-        </div>
-      ) : (
-        <div className="flex flex-wrap items-center justify-between gap-3 text-[12.5px]">
-          <span className="text-[var(--muted)]">
-            Client:{' '}
-            <span className="text-[var(--title)]">
-              {o.clientId ? (
-                <code className="code-block">{o.clientId}</code>
-              ) : o.templateClient ? (
-                'app OAuth do Plugway'
-              ) : registration?.mode === 'cimd' ? (
-                'automático (CIMD)'
-              ) : registration?.mode === 'dcr' ? (
-                'automático (registro dinâmico)'
-              ) : o.clientMetadataUrl ? (
-                'automático (CIMD / DCR)'
-              ) : (
-                'registro dinâmico (DCR)'
-              )}
-            </span>
-            {o.scopes && (
-              <>
-                {' '}
-                · escopos <code className="code-block text-[var(--title)]">{o.scopes}</code>
-              </>
-            )}
-          </span>
-          <Button variant="ghost" size="sm" onClick={() => onEditingChange(true)}>
-            Usar meu app OAuth
-          </Button>
-        </div>
-      )}
-    </section>
-  );
-}
-
-function ConfigSection({ inst, reload }: { inst: InstallationDetail; reload: () => Promise<void> }) {
-  const schema = inst.template?.configSchema ?? [];
-  const isCustomRemote = !inst.template && (inst.transport === 'http' || inst.transport === 'sse');
-  const initialValues = useMemo(
-    () => Object.fromEntries(Object.entries(inst.config.values).map(([k, v]) => [k, v ?? ''])) as Record<string, string>,
-    [inst.config.values],
-  );
-  const [values, setValues] = useState(initialValues);
-  const [headers, setHeaders] = useState<HeaderRow[]>(
-    inst.config.headers.map((h) => ({ name: h.name, value: '', valueSet: h.valueSet })),
-  );
-  const [name, setName] = useState(inst.name);
-  const [slug, setSlug] = useState(inst.slug);
-  const [customLogoUrl, setCustomLogoUrl] = useState<string | null>(inst.customLogoUrl ?? null);
-  const [url, setUrl] = useState(inst.url ?? '');
-  const [transport, setTransport] = useState<'http' | 'sse'>(inst.transport === 'sse' ? 'sse' : 'http');
-  const [upstreamAuth, setUpstreamAuth] = useState<'none' | 'headers' | 'oauth'>(inst.upstreamAuth);
-  const [errors, setErrors] = useState<Record<string, string>>({});
-  const [saving, setSaving] = useState(false);
-
-  async function save(e: React.FormEvent) {
-    e.preventDefault();
-    setSaving(true);
-    setErrors({});
-    try {
-      await api.patch(`/installations/${inst.id}`, {
-        name,
-        slug,
-        logoUrl: customLogoUrl,
-        ...(inst.template ? { values } : { url, ...(isCustomRemote ? { transport, upstreamAuth } : {}) }),
-        ...(upstreamAuth === 'headers'
-          ? { headers: headers.filter((h) => h.name.trim()).map(({ name, value }) => ({ name, value })) }
-          : {}),
-      });
-      toast.success('Configuração salva.');
-      await reload();
-    } catch (err) {
-      setErrors(fieldErrors(err));
-      toast.error(errorMessage(err));
-    }
-    setSaving(false);
-  }
-
-  return (
-    <form onSubmit={save} className="grid max-w-3xl gap-5" noValidate>
-      <div>
-        <h2 className="text-base leading-6 font-semibold text-[var(--title)]">Configuração geral</h2>
-        <p className="mt-0.5 text-[12.5px] text-[var(--muted)]">
-          Segredos ficam cifrados (AES-256-GCM) e nunca voltam para a interface.
-        </p>
-      </div>
-      <ConnectorLogoField
-        value={customLogoUrl}
-        defaultLogoUrl={inst.template?.logoUrl}
-        name={name || inst.name}
-        transport={inst.transport}
-        onChange={setCustomLogoUrl}
-        error={errors.logoUrl}
-      />
-      <div className="grid gap-4 sm:grid-cols-2">
-        <FormField id="name" label="Nome" required error={errors.name}>
-          <Input value={name} onChange={(e) => setName(e.target.value)} />
-        </FormField>
-        <FormField
-          id="slug"
-          label="Slug"
-          required
-          hint="Alterar o slug pode afetar agentes configurados com o nome antigo."
-          error={errors.slug}
-        >
-          <Input className="code-block" value={slug} onChange={(e) => setSlug(e.target.value.toLowerCase())} />
-        </FormField>
-      </div>
-      {!inst.template && (
-        <FormField id="url" label="URL do servidor" required error={errors.url}>
-          <Input className="code-block" value={url} onChange={(e) => setUrl(e.target.value)} />
-        </FormField>
-      )}
-      {isCustomRemote && (
-        <div className="grid gap-4 sm:grid-cols-2">
-          <FormField id="transport" label="Transporte">
-            {(control) => (
-              <SearchSelect {...control} value={transport} onValueChange={(value) => setTransport(value as typeof transport)}>
-                <option value="http">Streamable HTTP (padrão)</option>
-                <option value="sse">SSE (legado)</option>
-              </SearchSelect>
-            )}
-          </FormField>
-          <FormField id="upstream-auth" label="Autenticação">
-            {(control) => (
-              <SearchSelect {...control} value={upstreamAuth} onValueChange={(value) => setUpstreamAuth(value as typeof upstreamAuth)}>
-                <option value="none">Sem autenticação</option>
-                <option value="headers">Token ou chave de API</option>
-                <option value="oauth">OAuth 2.0 (login no provedor)</option>
-              </SearchSelect>
-            )}
-          </FormField>
-        </div>
-      )}
-      {inst.template && (
-        <ConfigFields
-          schema={schema}
-          values={values}
-          onChange={setValues}
-          errors={errors}
-          secretKeysSet={inst.config.secretKeysSet}
-        />
-      )}
-      {upstreamAuth === 'headers' && (
-        <div className="grid gap-2">
-          <p className="text-[13px] font-medium text-[var(--title)]">Headers</p>
-          <HeaderFields rows={headers} onChange={setHeaders} />
-        </div>
-      )}
-      <div className="flex justify-end">
-        <Button type="submit" loading={saving}>
-          Salvar alterações
-        </Button>
-      </div>
-    </form>
-  );
-}
-
-function RestEndpointsScopeSection({ inst, reload }: { inst: InstallationDetail; reload: () => Promise<void> }) {
-  const endpoints = useApi<RestEndpointSummary[]>('/rest-endpoints');
-  const initialIds = inst.endpointIds ?? [];
-  const [restrict, setRestrict] = useState(initialIds.length > 0);
-  const [selected, setSelected] = useState<string[]>(initialIds);
-  const [saving, setSaving] = useState(false);
-
-  async function saveScope() {
-    setSaving(true);
-    try {
-      await api.patch(`/installations/${inst.id}`, { endpointIds: restrict ? selected : [] });
-      toast.success('Escopo de endpoints salvo.');
-      await reload();
-    } catch (err) {
-      toast.error(errorMessage(err));
-    }
-    setSaving(false);
-  }
-
-  return (
-    <section className="grid max-w-3xl gap-4 border-b border-[var(--border)] pb-6">
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <div>
-          <h2 className="text-base leading-6 font-semibold text-[var(--title)]">Endpoints expostos por este conector</h2>
-          <p className="text-[12.5px] text-[var(--muted)]">
-            Expõe os endpoints das suas APIs para os agentes.
-          </p>
-        </div>
-        <div className="flex gap-2">
-          <Button variant="outline" size="sm" asChild>
-            <Link href="/endpoints">
-              <Webhook /> Gerenciar APIs
-            </Link>
-          </Button>
-          <Button size="sm" asChild>
-            <Link href="/endpoints/new">
-              <Plus /> Novo endpoint
-            </Link>
-          </Button>
-        </div>
-      </div>
-
-      <label className="flex cursor-pointer items-center gap-2.5 text-[13px] font-medium text-[var(--title)]">
-        <Checkbox checked={!restrict} onCheckedChange={(v) => setRestrict(!v)} />
-        Liberar todos os endpoints ativos ({endpoints.data?.filter((e) => e.enabled).length ?? 0} ativos)
-      </label>
-
-      {restrict && (
-        endpoints.data && endpoints.data.length > 0 ? (
-          <ul className="divide-y divide-[var(--border)] border-y border-[var(--border)]">
-            {endpoints.data.map((ep) => (
-              <li key={ep.id}>
-                <label className="flex cursor-pointer items-center gap-3 px-2 py-2 hover:bg-[var(--surface-muted)]">
-                  <Checkbox
-                    checked={selected.includes(ep.id)}
-                    onCheckedChange={(v) =>
-                      setSelected((prev) => (v ? [...prev, ep.id] : prev.filter((id) => id !== ep.id)))
-                    }
-                  />
-                  <HttpMethodBadge method={ep.method} />
-                  <span className="min-w-0 flex-1">
-                    <span className="block truncate text-[13px] font-medium text-[var(--title)]">{ep.name}</span>
-                    <span className="code-block block truncate text-[11.5px] text-[var(--muted)]">
-                      {ep.slug} · {ep.url}
-                    </span>
-                  </span>
-                  {!ep.enabled && <Badge variant="neutral">Desativado</Badge>}
-                </label>
-              </li>
-            ))}
-          </ul>
-        ) : (
-          <p className="text-[12.5px] text-[var(--muted)]">Nenhum endpoint cadastrado ainda.</p>
-        )
-      )}
-
-      <div className="flex justify-end">
-        <Button type="button" size="sm" onClick={saveScope} loading={saving}>
-          Salvar escopo
-        </Button>
-      </div>
-    </section>
-  );
-}
-
-export default function InstallationDetailPage({ params }: { params: Promise<{ id: string }> }) {
+export default function ConnectorPage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = use(params);
   const router = useRouter();
   const search = useSearchParams();
   const { data: inst, error, loading, reload } = useApi<InstallationDetail>(`/installations/${id}`);
-  const logs = useApi<{ items: CallLog[] }>(`/logs?installationId=${id}&limit=50`);
-  const callsPager = usePagination(logs.data?.items ?? [], {
-    resetKey: id,
-    itemLabel: 'chamadas',
-  });
-  const [busy, setBusy] = useState<string | null>(null);
-  const [activeTab, setActiveTab] = useState<'tools' | 'config' | 'calls' | 'guide' | null>(null);
-  const [editingOAuth, setEditingOAuth] = useState(false);
-  const registration = useApi<OAuthRegistrationInfo>(
-    inst?.upstreamAuth === 'oauth' ? `/installations/${id}/oauth/registration` : null,
-  );
 
   useEffect(() => {
-    if (search.get('oauth') === 'ok') {
-      toast.success('Conta conectada com sucesso.');
-      router.replace(`/installations/${id}`);
-    }
+    if (search.get('oauth') !== 'ok') return;
+    toast.success('Conta conectada.');
+    router.replace(`/installations/${id}`);
   }, [search, router, id]);
 
+  // Enquanto o conector inicia, confere de tempos em tempos até ele responder.
   useEffect(() => {
     if (inst?.status !== 'pending') return;
-    const t = setTimeout(() => void reload(), 4000);
-    return () => clearTimeout(t);
+    const timer = setTimeout(() => void reload(), PENDING_POLL_MS);
+    return () => clearTimeout(timer);
   }, [inst, reload]);
 
-  async function run(kind: 'refresh' | 'upgrade') {
-    setBusy(kind);
-    try {
-      await api.post(`/installations/${id}/${kind}`);
-      toast.success(kind === 'refresh' ? 'Ferramentas atualizadas.' : 'Atualizado para a nova versão.');
-    } catch (err) {
-      toast.error(errorMessage(err));
-    }
-    await reload();
-    setBusy(null);
-  }
+  if (inst) return <MotionConfig reducedMotion="user"><Connector inst={inst} reload={reload} /></MotionConfig>;
+  return (
+    <div className="flex min-h-0 flex-1 flex-col">
+      <PageHeader title="Conector" back={BACK} />
+      {error ? <ErrorState message={error} onRetry={reload} /> : loading && <ConnectorSkeleton />}
+    </div>
+  );
+}
 
-  async function startOAuthNow() {
-    setBusy('oauth-start');
-    try {
-      const res = await api.post<{ authorizationUrl?: string }>(`/installations/${id}/oauth/start`);
-      if (res.authorizationUrl) {
-        window.location.href = res.authorizationUrl;
-        return;
-      }
-      toast.success('Conectado.');
-      await reload();
-    } catch (err) {
-      if (isOAuthClientRequired(err)) {
-        setActiveTab('config');
-        setEditingOAuth(true);
-        await registration.reload();
-      }
-      toast.error(errorMessage(err));
-    }
-    setBusy(null);
-  }
+function Connector({ inst, reload }: { inst: InstallationDetail; reload: () => Promise<void> }) {
+  const { id, template } = inst;
+  const [tab, setTab] = useState<ConnectorTab>('tools');
+  const [toolView, setToolView] = useState<ToolView>('all');
+  const [callView, setCallView] = useState<CallView>('all');
+  // A busca da Visão geral abre o conector já com a ferramenta filtrada.
+  const [query, setQuery] = useState(useSearchParams().get('q') ?? '');
+  const [detailOpen, setDetailOpen] = useMobileDetail();
 
-  async function switchAuthMode(mode: 'oauth' | 'headers') {
-    setBusy(`switch-${mode}`);
-    try {
-      await api.patch(`/installations/${id}`, { upstreamAuth: mode });
-      toast.success(
-        mode === 'oauth'
-          ? 'Autenticação alterada para OAuth 2.0. Clique em Autorizar para conectar.'
-          : 'Autenticação alterada para Headers HTTP. Informe sua API Key / token abaixo.',
-      );
-      setActiveTab('config');
-      await reload();
-    } catch (err) {
-      toast.error(errorMessage(err));
-    }
-    setBusy(null);
-  }
+  const toolNames = useMemo(() => new Set(inst.tools.map((tool) => tool.name)), [inst.tools]);
+  const usage = useConnectorUsage(id, inst.slug);
+  const access = useConnectorAccess(id, toolNames, inst.transport === 'builtin');
+  const registration = useApi<OAuthRegistrationInfo>(inst.upstreamAuth === 'oauth' ? `/installations/${id}/oauth/registration` : null);
+  // Categoria e frase vêm do catálogo; conector por URL não tem as duas.
+  const catalog = useApi<Template[]>(template ? '/catalog' : null);
+  const entry = catalog.data?.find((item) => item.id === template?.id);
+  const actions = useConnectorActions(id, {
+    reload,
+    openSettings: () => setTab('config'),
+    openErrors: () => { setCallView('failed'); setTab('calls'); },
+  });
 
-  async function remove() {
-    const ok = await confirmAction({
-      title: `Desinstalar ${inst?.name}?`,
-      description: 'Este conector sai de todas as credenciais. Agentes que chamam este slug passam a receber erro.',
-      destructive: true,
-      confirmLabel: 'Desinstalar',
-    });
-    if (!ok) return;
-    try {
-      await api.del(`/installations/${id}`);
-      toast.success('Conector desinstalado.');
-      router.push('/installations');
-    } catch (err) {
-      toast.error(errorMessage(err));
-    }
-  }
-
-  const configSections = useMobileSections(['auth', 'geral'] as const);
-  if (error) return <ErrorState message={error} onRetry={reload} />;
-  if (loading || !inst) return <ConnectorLoading />;
-
-  const defaultTab: 'tools' | 'config' | 'calls' =
-    inst.status === 'needs_auth' || (inst.status === 'error' && inst.tools.length === 0) ? 'config' : 'tools';
-  const showGuide = hasGuides(inst.template);
-  const currentTab = activeTab === 'guide' && !showGuide ? defaultTab : (activeTab ?? defaultTab);
-  // RN-OC-012: valores inseridos pelo sistema nos marcadores do guia.
-  const guideVars = { callbackUrl: inst.oauth?.callbackUrl, clientMetadataUrl: inst.oauth?.clientMetadataUrl };
+  const diagnosis = diagnoseConnector(inst, registration.data);
+  const connections = access.grants.filter((grant) => allowedToolCount(grant, id, toolNames) > 0).length;
+  const idle = usage.byTool ? inst.tools.filter((tool) => !usage.byTool!.get(tool.name)?.calls).length : undefined;
+  const openTab = (next: ConnectorTab) => { setDetailOpen(false); setTab(next); };
+  const guide = { callbackUrl: inst.oauth?.callbackUrl, clientMetadataUrl: inst.oauth?.clientMetadataUrl };
 
   return (
-    <MotionConfig reducedMotion="user">
-      <div className="flex min-h-0 flex-1 flex-col">
+    <div className="flex min-h-0 flex-1 flex-col">
       <PageHeader
-        title={
-          <span className="inline-flex max-w-full items-center gap-3">
-            <ConnectorLogo
-              logoUrl={inst.logoUrl ?? inst.template?.logoUrl}
-              name={inst.name}
-              transport={inst.transport}
-              size="md"
-            />
-            <span className="min-w-0 break-words">{inst.name}</span>
-          </span>
-        }
-        breadcrumbs={[
-          { label: 'Conectores', href: '/installations' },
-          { label: inst.name },
-        ]}
-        description={
-          <span className="flex flex-wrap items-center gap-2">
-            <InstallationStatusBadge status={inst.status} />
-            <span className="code-block">{inst.slug}</span>·<span>{TRANSPORT_LABEL[inst.transport]}</span>·
-            <span className="code-block min-w-0 [overflow-wrap:anywhere]">
-              {inst.transport === 'builtin' ? 'Nativo Plugway · APIs REST' : (inst.template?.packageRef ?? inst.url)}
-            </span>
-          </span>
-        }
+        title={inst.name}
+        back={BACK}
+        search={<SearchField shortcut label={`Buscar ferramenta em ${inst.name}`} value={query} onChange={(value) => { setQuery(value); if (tab !== 'tools') openTab('tools'); else setDetailOpen(false); }} />}
       >
-        <Button variant="outline" onClick={() => run('refresh')} loading={busy === 'refresh'} aria-label="Atualizar ferramentas" title="Atualizar ferramentas">
-          <RefreshCw /> <span className="max-sm:hidden">Atualizar ferramentas</span>
+        <Button variant="outline" onClick={actions.refresh} loading={actions.busy === 'refresh'} disabled={inst.status === 'pending'} aria-label="Atualizar ferramentas" title="Atualizar ferramentas">
+          <RefreshCw /> Atualizar ferramentas
         </Button>
       </PageHeader>
 
-      <div className="mb-3 grid shrink-0 grid-cols-[minmax(0,1fr)] gap-3 empty:hidden">
-        <ConnectionDiagnosticBanner
+      <div className={cn('shrink-0', detailOpen && 'max-lg:hidden')}>
+        <ConnectorSummary
           inst={inst}
-          registration={registration.data}
-          busy={busy}
-          onAuthorize={startOAuthNow}
-          onOpenConfig={() => setActiveTab('config')}
-          onOpenOAuthClient={() => {
-            setActiveTab('config');
-            setEditingOAuth(true);
-          }}
-          onSwitchAuth={switchAuthMode}
-          onRetry={() => run('refresh')}
+          category={entry?.category}
+          description={entry?.description}
+          diagnosis={diagnosis}
+          busy={actions.busy}
+          onFix={actions.fix}
+          onRetry={actions.refresh}
+          onGuide={diagnosis?.fix && template?.setupGuide ? () => openTab('guide') : undefined}
         />
-        {/* RN-OC-013: guia de configuração do autor quando o conector precisa de ação. */}
-        {inst.template?.setupGuide && (classifyError(inst) || registration.data?.needsClient) && (
-          <SetupGuide source={inst.template.setupGuide} vars={guideVars} />
-        )}
-        {inst.status === 'pending' && (
-          <div
-            role="status"
-            className="rounded-[var(--radius-control)] border border-[var(--border)] bg-[var(--surface-warm)]/60 px-4 py-3 text-[13px] text-[var(--title)]"
-          >
-            Iniciando o conector e descobrindo as ferramentas. Pacotes novos podem levar até um minuto na primeira vez.
-          </div>
-        )}
-        {inst.newerVersion && (
-          <div className="flex flex-wrap items-center gap-3 rounded-[var(--radius-control)] border border-[var(--info-border)] bg-[var(--info-soft)] px-4 py-3 text-[13px]">
-            <ArrowUpCircle className="h-4 w-4 text-[var(--accent)]" aria-hidden="true" />
-            <span className="flex-1">
-              {inst.newerVersion.official ? (
-                <>Há um <strong>conector oficial</strong> para este MCP, com o app OAuth do Plugway. Ao atualizar, você autoriza de novo.</>
-              ) : (
-                <>
-                  Nova versão aprovada:{' '}
-                  <code className="code-block">{inst.newerVersion.packageRef ?? inst.newerVersion.url}</code>
-                </>
-              )}
-            </span>
-            <Button size="sm" onClick={() => run('upgrade')} loading={busy === 'upgrade'}>
-              Atualizar
-            </Button>
-          </div>
-        )}
+        {inst.newerVersion && <NewVersionStrip version={inst.newerVersion} busy={actions.busy === 'upgrade'} onUpgrade={actions.upgrade} />}
+        {usage.error && !usage.totals
+          ? <ErrorState className="mt-4" message="Não foi possível carregar o uso deste conector." onRetry={usage.reload} />
+          : <ConnectorMetrics totals={usage.totals} />}
       </div>
 
-      <Tabs className="flex min-h-[320px] flex-1 flex-col" value={currentTab} onValueChange={(v) => setActiveTab(v as 'tools' | 'config' | 'calls' | 'guide')}>
-        <TabsList aria-label="Seções do conector" className={`mb-3 grid h-auto w-full shrink-0 ${showGuide ? 'grid-cols-2' : 'grid-cols-3'} rounded-lg p-1 sm:inline-flex sm:w-fit [&>button]:h-11 [&>button]:rounded-md [&>button]:px-1 sm:[&>button]:h-8 sm:[&>button]:px-3`}>
-          <TabsTrigger value="tools">Ferramentas</TabsTrigger>
-          <TabsTrigger value="config">Configuração</TabsTrigger>
-          <TabsTrigger value="calls">Chamadas</TabsTrigger>
-          {showGuide && <TabsTrigger value="guide">Guia</TabsTrigger>}
-        </TabsList>
-
-        {showGuide && inst.template && (
-          <TabsContent value="guide">
-            <ConnectorGuides
-              name={inst.name}
-              setupGuide={inst.template.setupGuide}
-              usageGuide={inst.template.usageGuide}
-              videoUrl={inst.template.videoUrl}
-              vars={guideVars}
-            />
-          </TabsContent>
-        )}
-
+      <Tabs className="flex min-h-0 flex-1 flex-col" value={tab} onValueChange={(value) => openTab(value as ConnectorTab)}>
+        <ConnectorTabBar
+          className={cn(detailOpen && 'max-lg:hidden')}
+          tab={tab}
+          installationId={id}
+          tools={inst.tools.length}
+          connections={connections}
+          idle={idle}
+          hasGuide={hasGuides(template)}
+          toolView={toolView}
+          onToolView={setToolView}
+          callView={callView}
+          onCallView={setCallView}
+        />
         <TabsContent value="tools" fill>
-          <p className="mb-2 shrink-0 text-[12.5px] text-[var(--muted)]">
-            {inst.tools.length} ferramentas · descobertas {relativeTime(inst.toolsRefreshedAt)} · expostas via{' '}
-            <code className="code-block text-[var(--title)]">list_mcp_tools({`{ mcp: "${inst.slug}" }`})</code>
-          </p>
           {inst.tools.length ? (
-            <ToolBrowser tools={inst.tools} />
+            <ToolBrowser
+              tools={inst.tools}
+              usage={usage.byTool}
+              usageFailed={Boolean(usage.error)}
+              query={query}
+              view={toolView}
+              access={access}
+              detailOpen={detailOpen}
+              onDetailOpenChange={setDetailOpen}
+              onOpenAccess={() => openTab('access')}
+              footnote={`${toolsLabel(inst.tools.length)}, lista atualizada ${relativeTime(inst.toolsRefreshedAt)}.`}
+            />
           ) : (
             <EmptyState
               icon={Wrench}
-              title="Nenhuma ferramenta descoberta"
-              description={
-                inst.status === 'pending'
-                  ? 'Aguarde a primeira conexão terminar.'
-                  : 'Verifique a configuração/autenticação e clique em Atualizar ferramentas.'
-              }
+              title={inst.status === 'pending' ? 'Buscando as ferramentas' : 'Nenhuma ferramenta ainda'}
+              description={inst.status === 'pending' ? 'A lista aparece aqui assim que o conector responder.' : 'Quando o conector responder, cada ferramenta aparece aqui com o uso e quem pode chamar.'}
             />
           )}
         </TabsContent>
-
+        <TabsContent value="access" fill>
+          <ConnectorAccessTab inst={inst} access={access} toolNames={toolNames} callsByGrant={usage.callsByGrant} />
+        </TabsContent>
+        <TabsContent value="calls" fill><ConnectorCallsTab installationId={id} view={callView} /></TabsContent>
         <TabsContent value="config" fill>
-          {/* UX-01: autenticação e configuração lado a lado no desktop; cada coluna rola sozinha se precisar. */}
-          <MobileSectionTabs {...configSections} labels={{ auth: inst.oauth ? 'Autenticação' : 'Conector', geral: 'Geral' }} />
-          <div className="grid min-h-0 flex-1 gap-6 lg:grid-cols-2">
-            <div className={`relative min-h-0 min-w-0 space-y-6 lg:overflow-y-auto lg:pr-2 ${configSections.hiddenUnless('auth')}`}>
-              {inst.oauth && (
-                <OAuthSection
-                  inst={inst}
-                  reload={reload}
-                  registration={registration.data}
-                  reloadRegistration={registration.reload}
-                  editing={editingOAuth}
-                  onEditingChange={setEditingOAuth}
-                />
-              )}
-              {inst.transport === 'builtin' && <RestEndpointsScopeSection key={inst.updatedAt} inst={inst} reload={reload} />}
-              <div className="flex flex-wrap items-center gap-3 border-t border-[var(--border)] pt-4 text-[12px] text-[var(--muted)]">
-                <span>ID do conector:</span>
-                <CodeCopyField value={inst.id} ariaLabel="Copiar ID do conector" />
-                <Button className="ml-auto" variant="destructive-outline" onClick={remove}><Trash2 /> Desinstalar conector</Button>
-              </div>
-            </div>
-            <div className={`relative min-h-0 min-w-0 lg:overflow-y-auto lg:pr-2 ${configSections.hiddenUnless('geral')}`}>
-              <ConfigSection key={inst.updatedAt} inst={inst} reload={reload} />
-            </div>
-          </div>
+          <ConnectorConfigTab inst={inst} registration={registration.data} connections={access.loading ? undefined : connections} reload={reload} />
         </TabsContent>
-
-        <TabsContent value="calls">
-          <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
-            <p className="text-[12.5px] text-[var(--muted)]">Últimas chamadas recebidas por este conector.</p>
-            <Link
-              href={`/logs?installationId=${inst.id}`}
-              className="inline-flex items-center gap-1 text-[12.5px] font-medium text-[var(--accent)] hover:underline"
-            >
-              Ver histórico completo <ExternalLink className="h-3 w-3" aria-hidden="true" />
-            </Link>
-          </div>
-          {logs.data?.items.length ? (
-            <DataTableSection pagination={callsPager.pagination}>
-              <Table>
-                <TableHeader>
-                  <TableRow>
-                    <TableHead>Quando</TableHead>
-                    <TableHead>Ferramenta</TableHead>
-                    <TableHead>Credencial</TableHead>
-                    <TableHead className="text-right">Duração</TableHead>
-                    <TableHead>Status</TableHead>
-                  </TableRow>
-                </TableHeader>
-                <TableBody>
-                  {callsPager.pageItems.map((l) => (
-                    <TableRow key={l.id}>
-                      <TableCell className="whitespace-nowrap text-[var(--muted)]">{relativeTime(l.createdAt)}</TableCell>
-                      <TableCell className="code-block text-[var(--title)]">{l.tool}</TableCell>
-                      <TableCell className="text-[var(--muted)]">{l.grantName ?? '—'}</TableCell>
-                      <TableCell className="tabular text-right">{l.durationMs} ms</TableCell>
-                      <TableCell>
-                        <CallStatusBadge status={l.status} />
-                      </TableCell>
-                    </TableRow>
-                  ))}
-                </TableBody>
-              </Table>
-            </DataTableSection>
-          ) : (
-            <p className="border-y border-[var(--border)] py-8 text-center text-[13px] text-[var(--muted)]">
-              Sem chamadas registradas ainda.
-            </p>
-          )}
-        </TabsContent>
+        {template && hasGuides(template) && (
+          <TabsContent value="guide" fill>
+            <div className="min-h-0 flex-1 lg:overflow-y-auto lg:[scrollbar-width:thin]"><ConnectorGuides {...template} name={inst.name} vars={guide} /></div>
+          </TabsContent>
+        )}
       </Tabs>
-      </div>
-    </MotionConfig>
+    </div>
   );
+}
+
+/** No celular o detalhe é outra tela: abre no topo e, ao voltar, a lista reaparece onde estava. */
+function useMobileDetail() {
+  const [open, setOpen] = useState(false);
+  const listTop = useRef(0);
+  const main = () => document.getElementById('main');
+  useEffect(() => {
+    main()?.scrollTo({ top: open ? 0 : listTop.current });
+  }, [open]);
+  const change = (next: boolean) => {
+    if (next && !open) listTop.current = main()?.scrollTop ?? 0;
+    setOpen(next);
+  };
+  return [open, change] as const;
 }

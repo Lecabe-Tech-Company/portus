@@ -5,6 +5,7 @@ import { createContext, useCallback, useContext, useEffect, useState, type React
 export type Theme = 'light' | 'dark';
 
 const STORAGE_KEY = 'plugway-theme';
+const CHANGE_MS = 450;
 
 interface ThemeContextValue {
   theme: Theme;
@@ -17,6 +18,16 @@ const ThemeContext = createContext<ThemeContextValue>({
   setTheme: () => undefined,
   toggleTheme: () => undefined,
 });
+
+let changeTimer: ReturnType<typeof setTimeout> | undefined;
+
+/** Liga a transição das cores só durante a troca, para ela não pesar no uso normal. */
+function animateThemeChange() {
+  const root = document.documentElement;
+  root.classList.add('theme-changing');
+  clearTimeout(changeTimer);
+  changeTimer = setTimeout(() => root.classList.remove('theme-changing'), CHANGE_MS);
+}
 
 function applyTheme(theme: Theme) {
   const root = document.documentElement;
@@ -48,6 +59,7 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
 
   const setTheme = useCallback((next: Theme) => {
     setThemeState(next);
+    animateThemeChange();
     applyTheme(next);
     try {
       localStorage.setItem(STORAGE_KEY, next);

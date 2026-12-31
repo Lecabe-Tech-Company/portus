@@ -1,114 +1,154 @@
 'use client';
 
-import { useMemo, useState } from 'react';
-import { ChevronLeft, Search } from 'lucide-react';
-import { RiskBadge } from '@/components/grouped-picker';
-import { Input } from '@/components/ui/input';
-import { categorize, toolRisk } from '@/lib/categorize';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { Wrench } from 'lucide-react';
+import { AnimatePresence, motion } from 'motion/react';
+import { formatInteger, toolsLabel } from '@/components/connector/format';
+import { ToolDetail } from '@/components/connector/tool-detail';
+import { UsageBar } from '@/components/connector/usage-bar';
+import type { ConnectorAccess } from '@/components/connector/use-connector-access';
+import type { ToolUsage } from '@/components/connector/use-connector-usage';
+import { EmptyState } from '@/components/empty-state';
+import { LoadMore } from '@/components/ui/load-more';
+import { Skeleton } from '@/components/ui/skeleton';
+import { SplitView } from '@/components/ui/split-view';
+import { useInfinite } from '@/lib/use-infinite';
 import type { Tool } from '@/lib/types';
 import { cn } from '@/lib/utils';
 
-/**
- * UX-01: tools do conector em três painéis (categorias, lista compacta, detalhe), sem scroll de página.
- * Substitui a lista corrida de <details> que chegava a 1.400 px no Notion.
- */
-export function ToolBrowser({ tools }: { tools: Tool[] }) {
-  const [q, setQ] = useState('');
-  const groups = useMemo(() => [...categorize(tools, (t) => t.name)], [tools]);
-  const [group, setGroup] = useState<string>(() => groups[0]?.[0] ?? '');
+export type ToolView = 'all' | 'used' | 'idle';
+
+const EMPTY: Record<ToolView, { title: string; description: string }> = {
+  all: { title: 'Nenhuma ferramenta', description: 'O conector ainda não trouxe ferramentas.' },
+  used: { title: 'Nenhuma ferramenta em uso', description: 'As que forem chamadas nos últimos 7 dias aparecem aqui.' },
+  idle: { title: 'Todas estão em uso', description: 'Cada ferramenta foi chamada ao menos uma vez nos últimos 7 dias.' },
+};
+
+const firstLine = (text: string | undefined) => text?.trim().split('\n')[0];
+
+/** Ferramentas do conector: lista ordenada por uso e, ao lado, a ferramenta escolhida. */
+export function ToolBrowser({ tools, usage, usageFailed, query, view, access, detailOpen, onDetailOpenChange, onOpenAccess, footnote }: {
+  tools: Tool[];
+  /** Uso por ferramenta. Vazio enquanto carrega. */
+  usage: Map<string, ToolUsage> | undefined;
+  usageFailed: boolean;
+  query: string;
+  view: ToolView;
+  access: ConnectorAccess;
+  detailOpen: boolean;
+  onDetailOpenChange: (open: boolean) => void;
+  onOpenAccess: () => void;
+  footnote: string;
+}) {
   const [selectedName, setSelectedName] = useState<string | null>(null);
-  // Celular: a lista e o detalhe se alternam (tocar numa tool abre o detalhe; "Voltar" retorna à lista).
-  const [mobileDetail, setMobileDetail] = useState(false);
-  const term = q.trim().toLowerCase();
-  const list = term
-    ? tools.filter((t) => `${t.name} ${t.description ?? ''}`.toLowerCase().includes(term))
-    : groups.find(([g]) => g === group)?.[1] ?? groups[0]?.[1] ?? [];
-  const selected = list.find((t) => t.name === selectedName) ?? list[0] ?? null;
-  const props = Object.entries(selected?.inputSchema?.properties ?? {});
-  const required = new Set(selected?.inputSchema?.required ?? []);
+  const rootRef = useRef<HTMLDivElement>(null);
+  const term = query.trim().toLocaleLowerCase('pt-BR');
+  const callsOf = (tool: Tool) => usage?.get(tool.name)?.calls ?? 0;
+
+  const sorted = useMemo(() => [...tools].sort((a, b) => (usage?.get(b.name)?.calls ?? 0) - (usage?.get(a.name)?.calls ?? 0)), [tools, usage]);
+  const listed = sorted.filter((tool) =>
+    (view === 'all' || (view === 'used') === callsOf(tool) > 0) &&
+    (!term || `${tool.name} ${tool.description ?? ''}`.toLocaleLowerCase('pt-BR').includes(term)));
+  const { visible, hasMore, showMore, endRef } = useInfinite(listed, { resetKey: `${term}|${view}` });
+  const selected = listed.find((tool) => tool.name === selectedName) ?? listed[0];
+  const most = sorted[0] ? callsOf(sorted[0]) : 0;
+  const total = useMemo(() => [...(usage?.values() ?? [])].reduce((sum, row) => sum + row.calls, 0), [usage]);
+
+  // No celular a lista some ao abrir o detalhe; o foco acompanha para não se perder.
+  const wasOpen = useRef(detailOpen);
+  useEffect(() => {
+    if (wasOpen.current === detailOpen) return;
+    wasOpen.current = detailOpen;
+    if (window.matchMedia('(min-width: 1024px)').matches) return;
+    rootRef.current?.querySelector<HTMLElement>(detailOpen ? 'section button' : '[aria-current="true"]')?.focus();
+  }, [detailOpen]);
+
+  if (!usage && !usageFailed) return <ToolBrowserSkeleton />;
+  if (!selected) return <EmptyState icon={Wrench} {...(term ? { title: 'Nenhuma ferramenta encontrada', description: `Nada com “${query.trim()}” neste filtro.` } : EMPTY[view])} />;
 
   return (
-    <div className="flex min-h-0 flex-1 flex-col gap-2">
-      <div className="relative w-full shrink-0 sm:w-72">
-        <Search className="pointer-events-none absolute left-2.5 top-1/2 size-3.5 -translate-y-1/2 text-[var(--placeholder)]" aria-hidden="true" />
-        <Input type="search" aria-label="Filtrar ferramentas" placeholder={`Filtrar ${tools.length} ferramentas…`} className="pl-8" value={q} onChange={(e) => setQ(e.target.value)} />
-      </div>
-      <div className="grid min-h-0 flex-1 grid-cols-[minmax(0,1fr)] grid-rows-[auto_minmax(0,1fr)] gap-2 md:grid-rows-1 md:grid-cols-[minmax(150px,200px)_minmax(220px,1fr)_minmax(260px,1.2fr)]">
-        <label className="md:hidden">
-          <span className="sr-only">Categoria</span>
-          <select className="h-10 w-full rounded-[var(--radius-control)] border border-[var(--border)] bg-[var(--surface)] px-2 text-[13px]" value={term ? '' : group} onChange={(e) => { setQ(''); setGroup(e.target.value); setSelectedName(null); setMobileDetail(false); }}>
-            {term && <option value="">Resultados da busca ({list.length})</option>}
-            {groups.map(([g, items]) => <option key={g} value={g}>{g} ({items.length})</option>)}
-          </select>
-        </label>
-        <nav aria-label="Categorias de ferramentas" className="relative hidden gap-1 md:flex md:flex-col md:overflow-y-auto md:overflow-x-hidden md:rounded-[var(--radius-control)] md:border md:border-[var(--border)] md:bg-[var(--surface)] md:p-1">
-          {groups.map(([g, items]) => (
-            <button
-              key={g}
-              type="button"
-              aria-current={!term && g === group ? 'true' : undefined}
-              onClick={() => { setQ(''); setGroup(g); setSelectedName(null); setMobileDetail(false); }}
-              className={cn('flex shrink-0 items-center justify-between gap-2 rounded-md px-2.5 py-1.5 text-left text-[12.5px] max-md:border max-md:border-[var(--border)]', !term && g === group ? 'bg-[var(--surface-warm)] font-semibold text-[var(--title)]' : 'text-[var(--text)] hover:bg-[var(--surface-muted)]')}
-            >
-              <span className="truncate">{g}</span>
-              <span className="tabular-nums text-[11.5px] text-[var(--muted)]">{items.length}</span>
-            </button>
-          ))}
-        </nav>
+    <div ref={rootRef} className="flex min-h-0 flex-1 flex-col">
+      <SplitView
+        detailKey={selected.name}
+        detailOpen={detailOpen}
+        onBack={() => onDetailOpenChange(false)}
+        className="lg:grid-cols-[minmax(0,3fr)_minmax(340px,2fr)] lg:gap-8 [&>section]:max-h-full [&>section]:self-start [&>section]:[scrollbar-width:none] lg:[@media(max-height:767px)]:[&>section]:py-4"
+        list={
+          <div className="min-h-0 flex-1 lg:overflow-y-auto lg:pb-8 lg:[mask-image:linear-gradient(to_bottom,#000_calc(100%-32px),transparent)] lg:[scrollbar-width:thin]">
+            <ul aria-label="Ferramentas">
+              <AnimatePresence initial={false} mode="popLayout">
+                {visible.map((tool) => (
+                  <motion.li key={tool.name} initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0 }} transition={{ duration: 0.16 }}>
+                    <ToolRow
+                      tool={tool}
+                      calls={callsOf(tool)}
+                      most={most}
+                      showUse={Boolean(usage)}
+                      selected={tool === selected}
+                      onPick={() => { setSelectedName(tool.name); onDetailOpenChange(true); }}
+                    />
+                  </motion.li>
+                ))}
+              </AnimatePresence>
+            </ul>
+            {hasMore ? <LoadMore ref={endRef} onClick={showMore} /> : <p className="px-3 py-3 text-[13px] text-[var(--muted)]">{listed.length < tools.length ? `${formatInteger(listed.length)} de ${toolsLabel(tools.length)}.` : footnote}</p>}
+          </div>
+        }
+        detail={<ToolDetail tool={selected} usage={usage?.get(selected.name)} total={total} showUse={Boolean(usage)} access={access} onOpenAccess={onOpenAccess} />}
+      />
+      <p className="sr-only" role="status">{term ? `${toolsLabel(listed.length)} na busca` : ''}</p>
+    </div>
+  );
+}
 
-        <ul aria-label="Ferramentas" className={cn('relative min-h-0 divide-y divide-[var(--border)] overflow-y-auto rounded-[var(--radius-control)] border border-[var(--border)] bg-[var(--surface)]', mobileDetail && 'max-md:hidden')}>
-          {list.length === 0 && <li className="p-4 text-[13px] text-[var(--muted)]">Nenhuma ferramenta encontrada com “{q}”.</li>}
-          {list.map((t) => (
-            <li key={t.name}>
-              <button
-                type="button"
-                onClick={() => { setSelectedName(t.name); setMobileDetail(true); }}
-                aria-current={selected?.name === t.name ? 'true' : undefined}
-                className={cn('flex min-h-10 w-full items-center gap-2 px-3 py-1.5 text-left', selected?.name === t.name ? 'bg-[var(--surface-warm)]' : 'hover:bg-[var(--surface-muted)]')}
-                title={t.description}
-              >
-                <span className="code-block min-w-0 flex-1 [overflow-wrap:anywhere] text-[12.5px] leading-tight text-[var(--title)]">{t.name}</span>
-                <RiskBadge risk={toolRisk(t.name, t.annotations?.readOnlyHint)} />
-              </button>
-            </li>
-          ))}
-        </ul>
+function ToolRow({ tool, calls, most, showUse, selected, onPick }: {
+  tool: Tool;
+  calls: number;
+  most: number;
+  showUse: boolean;
+  selected: boolean;
+  onPick: () => void;
+}) {
+  return (
+    <button
+      type="button"
+      aria-current={selected ? 'true' : undefined}
+      onClick={onPick}
+      className={cn(
+        'grid w-full grid-cols-[minmax(0,1fr)_64px] items-center gap-4 rounded-[var(--radius-control)] px-3 py-2 text-left hover:bg-[var(--surface-hover)] focus-visible:-outline-offset-2 sm:grid-cols-[minmax(0,1fr)_96px_64px]',
+        // No celular lista e detalhe são duas telas, então a marca de escolhida só aparece no computador.
+        'max-lg:px-0 lg:aria-[current=true]:bg-[var(--selected)] lg:aria-[current=true]:[&_.quiet]:text-[var(--on-selected)]',
+      )}
+    >
+      <span className="min-w-0">
+        <span className="block font-mono text-[13px] leading-5 text-[var(--title)] [overflow-wrap:anywhere]">{tool.name}</span>
+        {tool.description && <span className="quiet block truncate text-[13px] leading-5 text-[var(--muted)]">{firstLine(tool.description)}</span>}
+      </span>
+      {showUse && (
+        <>
+          <UsageBar share={most ? calls / most : 0} className={cn('max-sm:hidden', selected && 'lg:bg-[var(--background)]')} />
+          <span className="quiet tabular text-right text-[13px] text-[var(--muted)]">
+            {calls ? formatInteger(calls) : 'sem uso'}
+            {calls > 0 && <span className="sr-only"> chamadas</span>}
+          </span>
+        </>
+      )}
+    </button>
+  );
+}
 
-        <section aria-label="Detalhe da ferramenta" className={cn('relative min-h-0 overflow-y-auto rounded-[var(--radius-control)] border border-[var(--border)] bg-[var(--surface)] p-4 md:block', mobileDetail ? 'max-md:block' : 'max-md:hidden')}>
-          <button type="button" onClick={() => setMobileDetail(false)} className="mb-3 inline-flex items-center gap-1 rounded text-[12.5px] font-medium text-[var(--accent)] hover:underline md:hidden">
-            <ChevronLeft className="size-3.5" aria-hidden="true" /> Voltar à lista
-          </button>
-          {selected ? (
-            <div className="grid gap-3 text-[12.5px]">
-              <div className="flex flex-wrap items-center gap-2">
-                <span className="code-block text-[14px] font-semibold text-[var(--title)]">{selected.name}</span>
-                <RiskBadge risk={toolRisk(selected.name, selected.annotations?.readOnlyHint)} />
-              </div>
-              {selected.description && <p className="whitespace-pre-wrap leading-5 text-[var(--text)]">{selected.description}</p>}
-              <div>
-                <p className="mb-1.5 font-semibold text-[var(--title)]">Parâmetros ({props.length})</p>
-                {props.length === 0 ? <p className="text-[var(--muted)]">Sem parâmetros.</p> : (
-                  <ul className="grid gap-1.5">
-                    {props.map(([k, v]) => (
-                      <li key={k}>
-                        <span className="code-block font-medium text-[var(--title)]">{k}</span>
-                        <span className="code-block text-[var(--muted)]"> {v.type ?? 'any'}</span>
-                        {required.has(k) && <span className="ml-1.5 font-medium text-[var(--danger)]">obrigatório</span>}
-                        {v.description && <span className="block text-[var(--muted)]">{v.description}</span>}
-                      </li>
-                    ))}
-                  </ul>
-                )}
-              </div>
-              {selected.instructions && (
-                <pre className="code-block whitespace-pre-wrap rounded-[var(--radius-control)] bg-[var(--surface-muted)] p-3 text-[11.5px] leading-5">{selected.instructions}</pre>
-              )}
-            </div>
-          ) : (
-            <p className="text-[13px] text-[var(--muted)]">Selecione uma ferramenta.</p>
-          )}
-        </section>
+export function ToolBrowserSkeleton() {
+  return (
+    <div role="status" aria-label="Carregando ferramentas" className="grid min-h-0 flex-1 gap-8 overflow-hidden lg:grid-cols-[minmax(0,3fr)_minmax(340px,2fr)]">
+      <div className="grid content-start">
+        {Array.from({ length: 7 }, (_, i) => (
+          <div key={i} className="grid h-14 grid-cols-[minmax(0,1fr)_64px] items-center gap-4 px-3 max-lg:px-0 sm:grid-cols-[minmax(0,1fr)_96px_64px]">
+            <div className="grid gap-2"><Skeleton className="h-3 w-40" /><Skeleton className="h-3 w-3/4" /></div>
+            <Skeleton className="h-2 max-sm:hidden" /><Skeleton className="ml-auto h-3 w-8" />
+          </div>
+        ))}
       </div>
+      <Skeleton className="h-80 max-h-full rounded-[var(--radius-tile)] max-lg:hidden" />
     </div>
   );
 }

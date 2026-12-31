@@ -99,7 +99,7 @@ function inline(text: string): ReactNode[] {
       const href = safeHref(url);
       out.push(
         href ? (
-          <a key={key} href={href} target="_blank" rel="noopener noreferrer" className="font-medium text-[var(--accent)] hover:underline">
+          <a key={key} href={href} target="_blank" rel="noopener noreferrer" className="font-medium text-[var(--accent-strong)] hover:underline">
             {label}
           </a>
         ) : (

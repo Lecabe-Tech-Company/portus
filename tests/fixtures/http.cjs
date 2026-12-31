@@ -3,7 +3,8 @@ const { once } = require('node:events');
 const { StreamableHTTPServerTransport } = require('@modelcontextprotocol/sdk/server/streamableHttp.js');
 const { fakeMcp } = require('./mcp.cjs');
 
-async function startFixture() {
+// requiredToken: com ele, qualquer chamada sem esse valor em x-fixture-token recebe 401, para provar que a credencial configurada chegou.
+async function startFixture({ requiredToken } = {}) {
   const hits = [];
   let mcpCalls = 0;
   const server = http.createServer(async (req, res) => {
@@ -24,6 +25,7 @@ async function startFixture() {
       const body = text ? JSON.parse(text) : null;
       hits.push({ method: req.method, pathname: url.pathname, query: [...url.searchParams], body,
         protectedHeader: req.headers['x-fixture-token'], extraHeader: req.headers['x-extra'] });
+      if (requiredToken !== undefined && req.headers['x-fixture-token'] !== requiredToken) { res.writeHead(401, { 'content-type': 'application/json' }).end('{"error":"credencial ausente"}'); return; }
       if (url.pathname === '/redirect') { res.writeHead(302, { location: '/echo' }).end(); return; }
       if (url.pathname === '/delay') await new Promise(resolve => setTimeout(resolve, 50));
       const status = url.pathname === '/error400' ? 400 : url.pathname === '/error503' ? 503 : 200;

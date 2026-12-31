@@ -1,38 +1,42 @@
 # Plugway Design System — MASTER
 
-> Fonte única de verdade visual, semântica e de interação para toda a interface do Plugway (baseada em `ui-ux-pro-max` · estilo **Minimalism & Swiss Warm Editorial**).
+> Fonte única de verdade visual, semântica e de interação para toda a interface do Plugway. Os valores moram em `apps/web/app/globals.css`; este documento explica para que serve cada um.
 
-## 1. Paleta de Cores & Contraste (WCAG 2.1 AA)
+## 1. Paleta e contraste (WCAG 2.1 AA)
 
-| Token | Light Mode (Padrão) | Dark Mode (grafite) | Papel Semântico |
+Três cores de identidade sobre neutros quentes: **grafite** `#22211F` (base e texto), **cobre** `#F2A17B` (ação primária, seleção em aba, foco) e **líquen** `#C4CC97` (só ferramentas e skills).
+
+| Token | Claro (padrão) | Escuro | Papel |
 |---|---|---|---|
-| `--background` | `#FAF7F2` | `#101113` | Canvas principal |
-| `--surface` | `#FFFFFF` | `#191A1D` | Linhas de tabela, inputs, modais, offcanvas |
-| `--surface-warm` | `#F2E6D6` | `#26272B` | **Warm Sand** — destaques suaves, chips, header de tabela |
-| `--surface-muted` | `#F6F6F7` | `#222327` | Hover de linha, fundo secundário |
-| `--sidebar` | `#0F3D3A` | `#121315` | **Deep Forest** — navegação lateral persistente |
-| `--sidebar-active` | `rgba(244, 177, 59, 0.16)` | `rgba(244, 177, 59, 0.18)` | Item ativo na sidebar (acento **Golden Hour**) |
-| `--accent` | `#0F3D3A` | `#F4B13B` | Ação primária |
-| `--on-accent` | `#FAF7F2` | `#101113` | Texto sobre ação primária (contraste > 10:1) |
-| `--golden` | `#F4B13B` | `#F4B13B` | **Golden Hour** — destaque visual / atenção |
-| `--golden-text` | `#8A5A00` | `#F4B13B` | Texto de aviso acessível sobre fundo claro/escuro (>= 4.5:1) |
-| `--terracotta` | `#E0745E` | `#E0745E` | **Terracotta Clay** — indicador / borda / dark error |
-| `--danger` | `#A93E29` | `#E0745E` | Texto e ação destrutiva (>= 5.2:1 em ambos os modos) |
-| `--positive` | `#166534` | `#4ADE80` | Estado saudável / sucesso |
-| `--border` | `#E6DDD0` | `#1B4743` | Hairline principal entre seções e linhas |
-| `--border-strong` | `#D4C6B2` | `#27615B` | Borda de foco/hover em inputs |
-| `--title` | `#0D2624` | `#F6F6F7` | Títulos e texto principal |
-| `--text` | `#283D3B` | `#DEDFE3` | Texto corrido |
-| `--muted` | `#627370` | `#8FA8A5` | Metadados e legendas |
+| `--background` | `#F6F3EE` | `#22211F` | Página |
+| `--surface` | `#FFFFFF` | `#2C2A27` | Campos, menus, diálogos e painéis laterais |
+| `--tile` | `#E9E3D9` | `#2F2D2A` | Peças e blocos que se separam da página pela cor |
+| `--surface-hover` | `#E8E3DB` | `#3A3733` | Linha ou item sob o ponteiro |
+| `--selected` | `#D0C5B4` | `#524D45` | Item escolhido numa lista |
+| `--sidebar` | `#EDE8E0` | `#1B1A18` | Navegação |
+| `--sidebar-active` | `#D0C5B4` | `#45423E` | Página atual na navegação |
+| `--border` / `--border-field` | `#DDD7CD` / `#CEC6B9` | `#45423E` / `#575249` | Linha entre itens / contorno de campo e de aba |
+| `--accent` / `--on-accent` | `#F2A17B` / `#22211F` | iguais | Ação primária e o texto sobre ela |
+| `--accent-soft` | `#FCE6DB` | `#46322A` | Fundo da ação secundária, com contorno em cobre |
+| `--accent-strong` | `#97451F` | `#F2A17B` | Link e texto na cor da marca |
+| `--supporting` | `#C4CC97` | `#C4CC97` | Ferramentas e skills |
+| `--positive`, `--warning`, `--danger` | `#4B6420`, `#7A5200`, `#A3262A` | `#C4CC97`, `#F2C14E`, `#F4A79F` | Estado, sempre com ícone e texto |
+| `--title`, `--text`, `--muted` | `#22211F`, `#3B3935`, `#5F5A52` | `#F4F1EC`, `#DDD8D0`, `#B3ADA3` | Texto |
 
-### Regras Críticas de Contraste
-- Nunca usar `#F4B13B` (Golden Hour) como texto sobre fundo claro (`#FFFFFF` / `#FAF7F2` / `#F2E6D6`). Usar `#0F3D3A` sobre fundo `#F4B13B`, ou `--golden-text` (`#8A5A00`) para texto sobre claro.
-- Nunca usar `#E0745E` como texto pequeno sobre fundo claro; usar `--danger` (`#A93E29`).
+### Regras de contraste
+- `#F2A17B` nunca é cor de texto no tema claro. Use `--accent-strong`.
+- Sobre cobre e líquen, o texto é grafite, nos dois temas.
+- A cor de estado só reforça o ícone e o rótulo.
 
-## 2. Superfícies e tipografia
-- A área principal do aplicativo usa largura fluida até 2160 px, com as mesmas margens em todas as rotas. Campos de formulário e parágrafos podem ter uma medida de leitura menor.
-- Indicadores e conjuntos de registros podem compartilhar uma superfície delimitada. No celular, priorizar rótulos junto aos valores e detalhes sob demanda.
-- Bricolage Grotesque para a interface e Geist Mono para código.
+### Troca de tema
+- As cores são registradas com `@property` e mudam juntas em 0,4 s, só enquanto o tema troca. Uma cor nova que muda no escuro entra na mesma lista em `globals.css`.
+
+## 2. Superfícies, medidas e tipografia
+- Grade de 8 pontos. Use 4 só como meio passo.
+- Prefira conteúdo aberto na página, separado por uma linha fina. Evite cartão branco com borda: quando um bloco precisar de contorno, use `--tile`, sem borda.
+- No computador, a tela cabe na janela e só a lista rola por dentro. A área principal é fluida até 2160 px.
+- Anybody para a interface: títulos com largura 115% e peso 750 (`h1`, `h2` e a classe `display`), rótulos com peso 475. Geist Mono para código e identificadores.
+- Sem texto em caixa alta e sem degradê.
 
 ## 3. Glossário Oficial da Interface
 - **Conector** = servidor/template MCP (`Installation` / `Template`)
@@ -42,7 +46,11 @@
 - **Secrets & Variables** = `Secret` (confidencial, origens HTTPS) e `Variable` (não confidencial)
 - **Credencial** = acesso de um agente (`Token` ou `OAuth`)
 
-## 4. Padrões de Interação
-- **DataTables**: cabeçalho suave (`--surface-muted`), linhas clicáveis com hover quente, sem borda externa pesada.
-- **Offcanvas de gestão densa** (ex.: Ferramentas/Endpoints por Conector): `w-full md:w-[50vw] xl:w-[30vw] min-w-[360px]`, grid de checkboxes, busca, ações rápidas e rodapé fixo com `Salvar`.
-- **Acessibilidade**: `focus-visible` obrigatório, navegação completa por teclado (`Tab`, `Esc`), `aria-current="page"`, `prefers-reduced-motion`, sem emojis como ícones (apenas SVG Lucide / marcas oficiais).
+## 4. Padrões de interação
+- **Navegação**: um item por assunto. Conectores e Monitoramento abrem uma segunda barra ao lado, com as páginas do assunto. No celular, cinco atalhos ficam embaixo e o último abre o menu completo.
+- **Barra da página**: `PageHeader` mostra o nome da tela, a volta e as ações, e fica presa no topo. No celular as ações viram ícones ao lado do título.
+- **Botões**: um primário por tela, em cobre cheio. Os secundários usam `outline`. Enquanto trabalha, o botão fica travado e mostra o andamento.
+- **Carregamento**: skeleton com o formato do conteúdo. Spinner só em ação de duração imprevisível.
+- **Estados**: toda tela prevê carregando, vazio (com o próximo passo), erro (com nova tentativa) e sucesso.
+- **Ação destrutiva**: a confirmação diz o que deixa de funcionar.
+- **Acessibilidade**: foco visível, teclado completo (`Tab`, `Esc`, setas nas abas), `aria-current="page"`, `prefers-reduced-motion`, ícones só em SVG.

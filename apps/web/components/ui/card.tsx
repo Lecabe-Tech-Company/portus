@@ -11,7 +11,7 @@ export const CardHeader = ({ className, ...props }: React.HTMLAttributes<HTMLDiv
 );
 
 export const CardTitle = ({ className, ...props }: React.HTMLAttributes<HTMLHeadingElement>) => (
-  <h3 className={cn('text-[16px] font-semibold leading-6 text-[var(--title)]', className)} {...props} />
+  <h3 className={cn('text-[16px] leading-6 text-[var(--title)]', className)} {...props} />
 );
 
 export const CardDescription = ({ className, ...props }: React.HTMLAttributes<HTMLParagraphElement>) => (
@@ -22,11 +22,11 @@ export const CardContent = ({ className, ...props }: React.HTMLAttributes<HTMLDi
   <div className={cn('px-5 py-5', className)} {...props} />
 );
 
-/** Rodapé frio, como o das referências: ações à direita. */
+/** Rodapé com as ações. */
 export const CardFooter = ({ className, ...props }: React.HTMLAttributes<HTMLDivElement>) => (
   <div
     className={cn(
-      'flex items-center gap-3 rounded-b-[var(--radius-card)] border-t border-[var(--border)] bg-[var(--surface-footer)] px-5 py-4',
+      'flex items-center gap-3 border-t border-[var(--border)] px-5 py-4',
       className,
     )}
     {...props}

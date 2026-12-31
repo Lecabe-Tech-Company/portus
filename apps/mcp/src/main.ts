@@ -4,7 +4,7 @@ import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/
 import { mcpAuthRouter, getOAuthProtectedResourceMetadataUrl } from '@modelcontextprotocol/sdk/server/auth/router.js';
 import { requireBearerAuth } from '@modelcontextprotocol/sdk/server/auth/middleware/bearerAuth.js';
 import { healthReport } from '@plugway/shared';
-import { env } from '@plugway/core';
+import { env, prisma } from '@plugway/core';
 import { buildHubServer } from './hub';
 import { warmup } from './semantic';
 import { PlugwayOAuthProvider } from './oauth-provider';
@@ -85,9 +85,28 @@ const notAllowed: express.RequestHandler = (_req, res) => {
 app.get('/mcp', notAllowed);
 app.delete('/mcp', notAllowed);
 
-const port = Number(process.env.PORT ?? 3002);
-const httpServer = app.listen(port, '0.0.0.0', () => {
-  console.log(`mcp listening on ${port}`);
-  warmup(); // carrega o modelo de busca por sentido em segundo plano
-});
-process.on('SIGTERM', () => httpServer.close(() => process.exit(0)));
+// O hub lê companyId nas tabelas de recursos e só atende com o schema da company aplicado (a migração roda no plugway-api).
+// Espera o que este build precisa, e não o histórico de migrações: voltar a este build sobre um banco com migrações mais novas
+// continua possível. Uma falha do Redis do plugway-api não entra nessa espera.
+async function waitForSchema() {
+  for (;;) {
+    try {
+      await prisma.company.findFirst({ select: { id: true } });
+      return;
+    } catch {
+      console.log('Aguardando o schema do banco');
+      await new Promise((resolve) => setTimeout(resolve, 3000));
+    }
+  }
+}
+
+async function start() {
+  await waitForSchema();
+  const port = Number(process.env.PORT ?? 3002);
+  const httpServer = app.listen(port, '0.0.0.0', () => {
+    console.log(`mcp listening on ${port}`);
+    warmup(); // carrega o modelo de busca por sentido em segundo plano
+  });
+  process.on('SIGTERM', () => httpServer.close(() => process.exit(0)));
+}
+void start();

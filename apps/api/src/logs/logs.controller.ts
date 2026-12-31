@@ -2,6 +2,11 @@ import { Controller, Get, Query } from '@nestjs/common';
 import { estimateTokens, prisma, type CallStatus, type Prisma, type User } from '@plugway/core';
 import { CurrentUser } from '../common/session';
 
+const DAY_MS = 86400_000;
+const HOUR_MS = 3600_000;
+/** Até dois dias, o dia inteiro num ponto só não mostra nada: a série também vem por hora. */
+const HOURLY_SPAN_MS = 2 * DAY_MS;
+
 const STATUSES: CallStatus[] = ['ok', 'tool_error', 'timeout', 'denied', 'upstream_error'];
 
 function percentile(sorted: number[], p: number) {
@@ -110,17 +115,26 @@ export class LogsController {
       prisma.accessGrant.count({ where: { userId: user.id, revokedAt: null } }),
     ]);
 
-    const byDay = new Map<string, { day: string; calls: number; errors: number }>();
+    const byDay = new Map<string, { day: string; calls: number; errors: number; tokens: number }>();
     const startDayUtc = new Date(Date.UTC(rangeStart.getUTCFullYear(), rangeStart.getUTCMonth(), rangeStart.getUTCDate()));
     const endDayUtc = new Date(Date.UTC(rangeEnd.getUTCFullYear(), rangeEnd.getUTCMonth(), rangeEnd.getUTCDate()));
     for (let cursor = startDayUtc.getTime(); cursor <= endDayUtc.getTime(); cursor += 86400_000) {
       const day = new Date(cursor).toISOString().slice(0, 10);
-      byDay.set(day, { day, calls: 0, errors: 0 });
+      byDay.set(day, { day, calls: 0, errors: 0, tokens: 0 });
     }
 
-    const tools = new Map<string, { mcp: string; tool: string; calls: number; errors: number }>();
+    const hourly = rangeEnd.getTime() - rangeStart.getTime() <= HOURLY_SPAN_MS;
+    const byHour = new Map<number, { hour: string; calls: number; errors: number; tokens: number }>();
+    if (hourly) {
+      const lastHour = Math.floor(Math.min(rangeEnd.getTime(), now) / HOUR_MS);
+      for (let hour = Math.floor(rangeStart.getTime() / HOUR_MS); hour <= lastHour; hour++) {
+        byHour.set(hour, { hour: new Date(hour * HOUR_MS).toISOString(), calls: 0, errors: 0, tokens: 0 });
+      }
+    }
+
+    const tools = new Map<string, { mcp: string; tool: string; calls: number; errors: number; tokens: number }>();
     const mcps = new Map<string, { mcp: string; calls: number; errors: number; totalMs: number }>();
-    const grantStats = new Map<string, { grantId: string | null; grantName: string; calls: number; errors: number }>();
+    const grantStats = new Map<string, { grantId: string | null; grantName: string; calls: number; errors: number; tokens: number }>();
     const durations: number[] = [];
     let errors = 0;
     let inTokens = 0;
@@ -130,18 +144,23 @@ export class LogsController {
       const err = r.status !== 'ok';
       if (err) errors++;
       durations.push(r.durationMs);
-      inTokens += r.inputTokens ?? estimateTokens(r.requestBytes);
-      outTokens += r.outputTokens ?? estimateTokens(r.responseBytes);
+      const inT = r.inputTokens ?? estimateTokens(r.requestBytes);
+      const outT = r.outputTokens ?? estimateTokens(r.responseBytes);
+      const tokens = inT + outT;
+      inTokens += inT;
+      outTokens += outT;
 
-      const d = byDay.get(r.createdAt.toISOString().slice(0, 10));
-      if (d) {
-        d.calls++;
-        if (err) d.errors++;
+      for (const bucket of [byDay.get(r.createdAt.toISOString().slice(0, 10)), byHour.get(Math.floor(r.createdAt.getTime() / HOUR_MS))]) {
+        if (!bucket) continue;
+        bucket.calls++;
+        bucket.tokens += tokens;
+        if (err) bucket.errors++;
       }
 
       const key = `${r.mcp}/${r.tool}`;
-      const t = tools.get(key) ?? { mcp: r.mcp, tool: r.tool, calls: 0, errors: 0 };
+      const t = tools.get(key) ?? { mcp: r.mcp, tool: r.tool, calls: 0, errors: 0, tokens: 0 };
       t.calls++;
+      t.tokens += tokens;
       if (err) t.errors++;
       tools.set(key, t);
 
@@ -157,8 +176,10 @@ export class LogsController {
         grantName: r.grant?.name ?? 'Sem credencial',
         calls: 0,
         errors: 0,
+        tokens: 0,
       };
       g.calls++;
+      g.tokens += tokens;
       if (err) g.errors++;
       grantStats.set(gKey, g);
     }
@@ -186,10 +207,12 @@ export class LogsController {
         accountTotalTokens: (accIn + accOut).toString(),
       },
       byDay: [...byDay.values()],
+      byHour: hourly ? [...byHour.values()] : undefined,
       byGrant: [...grantStats.values()]
         .sort((a, b) => b.calls - a.calls)
         .map((g) => ({ ...g, share: totalCalls ? g.calls / totalCalls : 0 })),
       topTools: [...tools.values()].sort((a, b) => b.calls - a.calls).slice(0, 10),
+      heaviestTools: [...tools.values()].sort((a, b) => b.tokens - a.tokens).slice(0, 10),
       byMcp: [...mcps.values()]
         .sort((a, b) => b.calls - a.calls)
         .map(({ totalMs, ...m }) => ({ ...m, avgMs: Math.round(totalMs / m.calls) })),

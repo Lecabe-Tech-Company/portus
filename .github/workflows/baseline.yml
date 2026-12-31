@@ -44,6 +44,8 @@ jobs:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
+          # A prova da company constrói a versão anterior a partir do histórico (tests/support/previous-build.cjs).
+          fetch-depth: 0
       - uses: actions/setup-node@v4
         with:
           node-version: '24'

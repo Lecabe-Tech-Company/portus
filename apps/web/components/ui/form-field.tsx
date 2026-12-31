@@ -24,6 +24,7 @@ export function FormField({
   required,
   optional,
   aside,
+  announce,
   className,
   children,
 }: {
@@ -33,6 +34,8 @@ export function FormField({
   error?: string | null;
   required?: boolean;
   optional?: boolean;
+  /** O erro entra como alerta: o leitor de tela o anuncia mesmo com o foco já no campo, onde nenhuma mudança de foco o leria. */
+  announce?: boolean;
   /** Ação curta alinhada à direita do rótulo (ex.: "Enviar arquivo"). */
   aside?: React.ReactNode;
   className?: string;
@@ -64,7 +67,7 @@ export function FormField({
       </div>
       {typeof children === 'function' ? children(controlProps) : React.cloneElement(children, controlProps)}
       {error ? (
-        <p id={errorId} className="flex items-start gap-1.5 text-[13px] leading-5 text-[var(--danger)]">
+        <p id={errorId} role={announce ? 'alert' : undefined} className="flex items-start gap-1.5 text-[13px] leading-5 text-[var(--danger)]">
           <AlertCircle className="mt-0.5 h-3.5 w-3.5 shrink-0" aria-hidden="true" />
           {error}
         </p>

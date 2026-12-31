@@ -26,3 +26,5 @@ export function healthReport(
   const ok = !checks || Object.values(checks).every((c) => c.ok);
   return { service, status: ok ? 'ok' : 'degraded', checks };
 }
+
+export * from './company';
