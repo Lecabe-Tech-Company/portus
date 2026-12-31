@@ -7,6 +7,7 @@ import { Switch } from '@/components/ui/switch';
 import { Textarea } from '@/components/ui/textarea';
 import type { RestServiceSummary } from '@/lib/types';
 import { FIELD, SELECT, type EndpointDraft, type PatchDraft } from './draft';
+import { ResponsePolicySwitch } from './response-policy-switch';
 
 function Toggle({ id, title, text, checked, onChange }: { id: string; title: string; text: string; checked: boolean; onChange: (checked: boolean) => void }) {
   return (
@@ -53,8 +54,7 @@ export function GeneralTab({ draft, patch, errors, services, onName, onSlug, onN
       </div>
       <div>
         <Toggle id="ep-enabled" title="Ativo" text="Os agentes com acesso podem chamar." checked={draft.enabled} onChange={(enabled) => patch({ enabled })} />
-        <Toggle id="ep-policy" title="Entregar o corpo da resposta" text="Vale para chamadas com credenciais: o agente recebe o corpo com os segredos mascarados. Desligado, recebe só o status. Trocar o endereço desliga de novo."
-          checked={draft.responsePolicy === 'redacted_body'} onChange={(on) => patch({ responsePolicy: on ? 'redacted_body' : 'metadata_only' })} />
+        <ResponsePolicySwitch id="ep-policy" policy={draft.responsePolicy} onChange={(responsePolicy) => patch({ responsePolicy })} className="border-t border-[var(--border)] py-3" />
         <FormField id="ep-timeout" label="Tempo máximo, em segundos" className="border-t border-[var(--border)] pt-3" hint="De 1 a 60, contando o que roda antes." error={errors.timeoutMs}>
           <Input type="number" min={1} max={60} step="any" className={`${FIELD} max-w-32`} value={draft.timeoutSeconds} onChange={(event) => patch({ timeoutSeconds: event.target.value })} />
         </FormField>

@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { BadRequestException, ConflictException, Injectable, NotFoundException, HttpException, Logger } from '@nestjs/common';
 import {
+  NEW_ENDPOINT_RESPONSE_POLICY,
   SLUG_RE,
   assertRestEndpointInstanceUnchanged,
   RestApiDefinitionError,
@@ -292,7 +293,7 @@ export class RestEndpointsService {
             inputSchema: input.inputSchema ? (input.inputSchema as Prisma.InputJsonValue) : undefined,
             outputSchema: input.outputSchema ? (input.outputSchema as Prisma.InputJsonValue) : undefined,
             timeoutMs: input.timeoutMs,
-            responsePolicy: input.responsePolicy ?? 'metadata_only',
+            responsePolicy: input.responsePolicy ?? NEW_ENDPOINT_RESPONSE_POLICY,
             hooks: hooks as unknown as Prisma.InputJsonValue,
             enabled: input.enabled,
           },

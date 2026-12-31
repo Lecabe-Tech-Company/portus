@@ -3,6 +3,8 @@ const { once } = require('node:events');
 const { StreamableHTTPServerTransport } = require('@modelcontextprotocol/sdk/server/streamableHttp.js');
 const { fakeMcp } = require('./mcp.cjs');
 
+const AUDIO = Buffer.alloc(1_500_000, 7).toString('base64');
+
 async function startFixture() {
   const hits = [];
   let mcpCalls = 0;
@@ -25,6 +27,8 @@ async function startFixture() {
       hits.push({ method: req.method, pathname: url.pathname, query: [...url.searchParams], body,
         protectedHeader: req.headers['x-fixture-token'], extraHeader: req.headers['x-extra'] });
       if (url.pathname === '/redirect') { res.writeHead(302, { location: '/echo' }).end(); return; }
+      // Áudio em Base64, perto do limite de 2 MiB, como nas APIs de texto para fala.
+      if (url.pathname === '/audio') { res.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify({ audio: { data: AUDIO } })); return; }
       if (url.pathname === '/delay') await new Promise(resolve => setTimeout(resolve, 50));
       const status = url.pathname === '/error400' ? 400 : url.pathname === '/error503' ? 503 : 200;
       res.writeHead(status, { 'content-type': 'application/json' });
@@ -42,4 +46,4 @@ async function startFixture() {
     get mcpCalls() { return mcpCalls; },
     async close() { server.closeAllConnections(); await new Promise(resolve => server.close(resolve)); } };
 }
-module.exports = { startFixture };
+module.exports = { startFixture, AUDIO };

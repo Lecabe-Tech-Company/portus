@@ -1,5 +1,5 @@
 import { serializeEditableHooks, toEditableHooks, type EditableHookStep } from '@/components/rest-endpoint/hook-steps';
-import type { HttpMethod, RestEndpointDetail, UrlParamMapping } from '@/lib/types';
+import type { HttpMethod, RestEndpointDetail, RestResponsePolicy, UrlParamMapping } from '@/lib/types';
 
 export const METHODS: HttpMethod[] = ['GET', 'POST', 'PUT', 'PATCH', 'DELETE'];
 
@@ -35,7 +35,7 @@ export interface EndpointDraft {
   url: string;
   timeoutSeconds: string;
   enabled: boolean;
-  responsePolicy: 'metadata_only' | 'redacted_body';
+  responsePolicy: RestResponsePolicy;
   urlParams: UrlParamMapping[];
   fixedQuery: FixedQueryRow[];
   headers: HeaderRow[];
@@ -61,7 +61,7 @@ export function draftFrom(endpoint: RestEndpointDetail | undefined, serviceId: s
     url: endpoint?.url ?? '',
     timeoutSeconds: String((endpoint?.timeoutMs ?? 30_000) / 1000),
     enabled: endpoint?.enabled ?? true,
-    responsePolicy: endpoint?.responsePolicy ?? 'metadata_only',
+    responsePolicy: endpoint?.responsePolicy ?? 'redacted_body',
     urlParams: params.filter((param) => !param.hidden),
     fixedQuery: params.filter((param) => param.hidden).map((param) => ({ name: param.name, value: param.defaultValue })),
     headers: (endpoint?.headers ?? []).map(({ name, value, secret, valueSet, template }) => ({ name, value: value ?? '', secret, valueSet, template: template || undefined })),
@@ -70,6 +70,14 @@ export function draftFrom(endpoint: RestEndpointDetail | undefined, serviceId: s
     inputSchema: asJson(endpoint?.inputSchema),
     outputSchema: asJson(endpoint?.outputSchema),
   };
+}
+
+/**
+ * Mudança de endereço. Em endpoint salvo, sair do endereço conferido liga a sanitização de novo;
+ * quem confia no destino novo desliga em seguida, e continuar digitando não desfaz essa escolha.
+ */
+export function urlChange(draft: EndpointDraft, url: string, savedUrl?: string): Partial<EndpointDraft> {
+  return draft.url === savedUrl && url !== savedUrl ? { url, responsePolicy: 'metadata_only' } : { url };
 }
 
 /** Nomes entre chaves no caminho da URL, sem repetir. */

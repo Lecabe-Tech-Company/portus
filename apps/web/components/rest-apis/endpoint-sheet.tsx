@@ -5,6 +5,7 @@ import { useState } from 'react';
 import { Pencil, Play, Trash2, Zap } from 'lucide-react';
 import { ErrorState } from '@/components/empty-state';
 import { CopyButton } from '@/components/copy-button';
+import { ResponsePolicySwitch } from '@/components/rest-endpoint/response-policy-switch';
 import { StatusBadge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Offcanvas, OffcanvasBody, OffcanvasContent, OffcanvasDescription, OffcanvasHeader, OffcanvasTitle } from '@/components/ui/offcanvas';
@@ -49,7 +50,7 @@ function QuickTest({ endpoint }: { endpoint: RestEndpointSummary }) {
 
 const TITLE = 'mt-6 mb-1 text-[14px] leading-5 text-[var(--title)]';
 
-/** Um endpoint em uma instância: uso, estado e atalhos para testar, editar e excluir. */
+/** Um endpoint em uma instância: uso, estado, sanitização e atalhos para testar, editar e excluir. */
 export function EndpointSheet({ endpoint, where, usage, actions, onClose }: {
   endpoint: RestEndpointSummary | null;
   /** API e instância, como "Omie, Loja Centro". */
@@ -81,6 +82,7 @@ export function EndpointSheet({ endpoint, where, usage, actions, onClose }: {
               </span>
               <Switch checked={endpoint.enabled} disabled={actions.busy.has(endpoint.id)} onCheckedChange={(on) => void actions.setEnabled([endpoint], on)} aria-labelledby="endpoint-enabled" />
             </div>
+            <ResponsePolicySwitch id="endpoint-policy" policy={endpoint.responsePolicy} disabled={actions.busy.has(endpoint.id)} onChange={(policy) => void actions.setResponsePolicy(endpoint, policy)} className="mt-4" />
 
             <h3 className={TITLE}>Últimos 7 dias</h3>
             <p>{usage?.calls

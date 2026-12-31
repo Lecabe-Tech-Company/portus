@@ -1,6 +1,6 @@
 import { performance } from 'node:perf_hooks';
 import { abortable, assertJsonDepth, containsSensitive, inputLimit, publicRestError, RestExecutionError, sensitiveVariants } from './rest-safety';
-export { publicRestError, REST_RESPONSE_POLICIES, RestExecutionError } from './rest-safety';
+export { NEW_ENDPOINT_RESPONSE_POLICY, publicRestError, REST_RESPONSE_POLICIES, RestExecutionError } from './rest-safety';
 import type { CallToolResult } from '@modelcontextprotocol/sdk/types.js';
 import { z } from 'zod';
 import { decryptJson, encryptJson } from './crypto';

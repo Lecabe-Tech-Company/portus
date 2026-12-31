@@ -22,7 +22,7 @@ function formatBytes(bytes: number) {
 function hiddenReason(result: RestEndpointTestResult, policy: RestEndpointDetail['responsePolicy']) {
   if (result.truncated) return 'O corpo não chega ao agente: a resposta passa do limite de tamanho.';
   if (!result.ok) return 'O corpo não chega ao agente quando a API responde com erro.';
-  if (policy !== 'redacted_body') return 'O corpo não chega ao agente. Para liberar, edite o endpoint e permita o corpo nas chamadas com credenciais.';
+  if (policy !== 'redacted_body') return 'O corpo não chega ao agente. Para liberar, desligue Sanitizar a resposta.';
   return 'O corpo não chega ao agente: a resposta contém uma credencial.';
 }
 

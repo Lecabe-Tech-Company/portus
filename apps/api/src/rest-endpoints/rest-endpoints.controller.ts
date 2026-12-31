@@ -1,6 +1,7 @@
 import { Body, Controller, Delete, Get, HttpCode, Param, ParseUUIDPipe, Patch, Post } from '@nestjs/common';
 import { z } from 'zod';
 import {
+  NEW_ENDPOINT_RESPONSE_POLICY,
   REST_RESPONSE_POLICIES,
   httpMethodSchema,
   restHeaderInputSchema,
@@ -35,7 +36,7 @@ const createSchema = z.object({
   outputSchema: jsonObject.optional().default(null),
   timeoutMs: z.number().int().min(1000).max(60000).default(30000),
   enabled: z.boolean().default(true),
-  responsePolicy: z.enum(REST_RESPONSE_POLICIES).default('metadata_only'),
+  responsePolicy: z.enum(REST_RESPONSE_POLICIES).default(NEW_ENDPOINT_RESPONSE_POLICY),
   hooks: endpointHooksSchema.optional().default({ pre: [], post: [] }),
 });
 

@@ -1,6 +1,7 @@
 import { Prisma, prisma, type HttpMethod } from './db';
 import { assertPublicUrl, parsePublicUrl } from './net';
 import { encryptEndpointHeaders, normalizeUrlParams, type UrlParamMapping } from './rest';
+import { NEW_ENDPOINT_RESPONSE_POLICY } from './rest-safety';
 import { SLUG_RE } from './templates';
 
 const CREDENTIAL_PARAM = /token|secret|password|credential|authorization|api.?key|signature/i;
@@ -148,7 +149,7 @@ export async function instantiateRestApiDefinition(userId: string, id: string, i
         used.add(candidate);
         return {
           ...op, userId, serviceId: service.id, slug: candidate,
-          url: baseUrl + path, enabled: false, headers,
+          url: baseUrl + path, enabled: false, headers, responsePolicy: NEW_ENDPOINT_RESPONSE_POLICY,
           inputSchema: inputSchema ? inputSchema as Prisma.InputJsonValue : undefined,
           outputSchema: outputSchema ? outputSchema as Prisma.InputJsonValue : undefined,
         };

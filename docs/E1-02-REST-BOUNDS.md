@@ -20,6 +20,8 @@ Entrada: corpo 1 MiB, 30 headers configurados/adicionais (excluindo defaults), 8
 
 ## Administração
 
+> Desde 31/12/2026, endpoint novo nasce com `redacted_body` (ajuste da ADR-EVO-17), e a opção na tela se chama **Sanitizar a resposta**: desligada, o agente recebe o corpo. Fica no painel do endpoint, na tela dele e em Editar → Geral. O texto abaixo descreve a entrega original.
+
 Migration aditiva `20261130033000_rest_response_policy` adiciona enum e coluna com default metadata_only. Não altera ciphertext nem exige novos secrets/env. Na tela **Endpoints REST → Editar**, a opção **Permitir corpo de sucesso sanitizado** é opt-in para API confiável. Ao mudar URL na UI, opção é desmarcada; na API, mudança de URL sem política explícita também restaura metadata_only. O agente não pode alterar essa política. A exportação administrativa inclui política e mantém headers mascarados. Nomes sensíveis são mascarados mesmo se flag antiga for falsa.
 
 **Atenção:** endpoints legados autenticados que dependem do body precisarão de opt-in pelo proprietário após revisão. Não habilitar indiscriminadamente. Mesmo em redacted_body, transformações arbitrárias, fragmentação ou dados desconhecidos podem escapar; metadata_only é a escolha segura para destino não confiável. Não há garantia DLP.

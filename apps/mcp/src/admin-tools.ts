@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import type { CallToolResult } from '@modelcontextprotocol/sdk/types.js';
 import { z } from 'zod';
 import {
+  NEW_ENDPOINT_RESPONSE_POLICY,
   NetworkPolicyError,
   Prisma,
   SLUG_RE,
@@ -1294,7 +1295,7 @@ export async function callAdminTool(
             outputSchema: input.outputSchema == null ? Prisma.JsonNull : (input.outputSchema as Prisma.InputJsonValue),
             hooks: (input.hooks ?? { pre: [], post: [] }) as unknown as Prisma.InputJsonValue,
             timeoutMs: input.timeoutMs ?? 15_000,
-            responsePolicy: input.responsePolicy ?? 'redacted_body',
+            responsePolicy: input.responsePolicy ?? NEW_ENDPOINT_RESPONSE_POLICY,
             useServiceAuth: input.useServiceAuth ?? true,
             enabled: input.enabled ?? true,
           },

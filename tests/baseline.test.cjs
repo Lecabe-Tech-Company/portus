@@ -35,7 +35,7 @@ const { buildHubServer } = require('../apps/mcp/dist/hub');
 const { Client } = require('@modelcontextprotocol/sdk/client/index.js');
 const { InMemoryTransport } = require('@modelcontextprotocol/sdk/inMemory.js');
 const { StdioClientTransport } = require('@modelcontextprotocol/sdk/client/stdio.js');
-const { startFixture } = require('./fixtures/http.cjs');
+const { AUDIO, startFixture } = require('./fixtures/http.cjs');
 
 class BaselineModule {}
 Module({ controllers: [RestEndpointsController, StoredValuesController, AccountController], providers: [
@@ -307,8 +307,19 @@ test('Fixture controls: redirect and delay local; external fetch refused', async
   assert.throws(() => fetch('http://127.0.0.1:1/'), /outside fixture/);
 });
 
+test('new endpoints deliver the whole body to the agent, and sanitizing is a switch', async () => {
+  const ep = await createRest('new-audio', { url: fixture.origin + '/audio', headers: [{ name: 'X-Fixture-Token', value: sentinel, secret: true }] });
+  assert.equal(ep.responsePolicy, 'redacted_body');
+  const callAudio = async () => body(await call(hub, 'plugway-rest', 'call_api_endpoint', { slug: 'new-audio' }));
+  assert.equal((await callAudio()).body.audio.data, AUDIO);
+  assert.equal((await api('PATCH', '/' + ep.id, { responsePolicy: 'metadata_only' })).status, 200);
+  assert.equal((await callAudio()).body, null);
+  assert.equal((await api('PATCH', '/' + ep.id, { responsePolicy: 'redacted_body' })).status, 200);
+  assert.equal((await callAudio()).body.audio.data, AUDIO);
+});
+
 test('T12 admin/MCP protected responses, explicit policy, trace and CallLog sanitized', async () => {
-  const ep = await createRest('safe-response', { url: fixture.origin + '/header-echo', headers: [{ name: 'X-Fixture-Token', value: sentinel, secret: true }] });
+  const ep = await createRest('safe-response', { url: fixture.origin + '/header-echo', responsePolicy: 'metadata_only', headers: [{ name: 'X-Fixture-Token', value: sentinel, secret: true }] });
   assert.equal(ep.responsePolicy, 'metadata_only');
   const admin = await api('POST', '/' + ep.id + '/test', {});
   assert.equal(admin.status, 200);

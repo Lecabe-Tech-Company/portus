@@ -169,7 +169,7 @@ export function ApiStreet({ apis, group, focusId }: { apis: RestApis; group: Api
           !found.length && rows.length ? <>Nenhum endpoint com esse filtro. <Button variant="link" onClick={() => { setQuery(''); setFilter('all'); setCategory(''); }}>Limpar filtros</Button></>
           : noInstance ? 'Os endpoints passam a existir quando você cria uma instância.'
           : !rows.length ? 'Nenhum endpoint ainda. Crie o primeiro para os agentes usarem.'
-          : mode === 'usage' ? 'Chamadas dos agentes nos últimos 7 dias. Clique em uma barra para ver e testar o endpoint naquela instância.'
+          : mode === 'usage' ? `Chamadas dos agentes nos últimos 7 dias. Clique no nome de um endpoint para ver as opções dele${instances.length > 1 ? ', ou em uma barra para abrir naquela instância' : ''}.`
           : `Só os endpoints ativos aparecem para os agentes.${hasUsage ? '' : ' As barras de uso surgem aqui depois da primeira chamada.'}`
         }</p>
       </div>

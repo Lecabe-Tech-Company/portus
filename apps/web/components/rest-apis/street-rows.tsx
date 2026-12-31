@@ -55,6 +55,22 @@ function StateCell({ context, instance, endpoint }: { context: StreetContext; in
   );
 }
 
+/** Nome da operação. Abre as opções do endpoint na primeira instância à vista que o tem; as barras abrem nas outras. */
+function RowName({ row, context }: { row: StreetRow; context: StreetContext }) {
+  const instance = context.instances.find(({ id }) => row.cells.has(id));
+  const text = (
+    <>
+      <span className="line-clamp-2 text-[14px] font-[475] leading-5 text-[var(--title)] [overflow-wrap:anywhere]">{row.name}</span>
+      <span className="block truncate font-mono text-[11px] leading-4 text-[var(--muted)]" title={row.path}>{context.crowded && `${row.method} `}{row.path}</span>
+    </>
+  );
+  if (!instance) return <span className="min-w-0 flex-1">{text}</span>;
+  return (
+    <button type="button" onClick={() => context.onOpen(instance, row.cells.get(instance.id)!)} aria-label={`Opções de ${row.name}`}
+      className="min-w-0 flex-1 rounded-[var(--radius-control)] text-left hover:bg-[var(--surface-hover)]">{text}</button>
+  );
+}
+
 /** Uma operação da API, com uma casa por instância. */
 export function EndpointRow({ row, context, selected, onSelect }: { row: StreetRow; context: StreetContext; selected: boolean; onSelect?: (on: boolean) => void }) {
   const Cell = context.mode === 'usage' ? UsageCell : StateCell;
@@ -63,10 +79,7 @@ export function EndpointRow({ row, context, selected, onSelect }: { row: StreetR
       <div role="rowheader" className="flex min-w-0 items-center gap-2">
         {onSelect && <Checkbox aria-label={`Escolher ${row.name}`} checked={selected} onCheckedChange={(value) => onSelect(value === true)} />}
         {!context.crowded && <span className="w-12 shrink-0 font-mono text-[12px] text-[var(--muted)]">{row.method}</span>}
-        <span className="min-w-0 flex-1">
-          <span className="line-clamp-2 text-[14px] font-[475] leading-5 text-[var(--title)] [overflow-wrap:anywhere]">{row.name}</span>
-          <span className="block truncate font-mono text-[11px] leading-4 text-[var(--muted)]" title={row.path}>{context.crowded && `${row.method} `}{row.path}</span>
-        </span>
+        <RowName row={row} context={context} />
       </div>
       {context.instances.map((instance) => {
         const endpoint = row.cells.get(instance.id);
