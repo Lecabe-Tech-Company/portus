@@ -229,13 +229,12 @@ export function startSandboxMonitor() {
     assertReady,
     async dispatch<T>(client: Client, send: () => Promise<T>): Promise<T> {
       await assertReady();
-      if (PRODUCTION) {
-        if (!ready) throw new RunnerSandboxUnavailableError();
-        if (!processLimitsReady(client)) {
-          ready = false;
-          void client.close().catch(() => console.warn('runner: falha ao encerrar processo sem limites confirmados'));
-          throw new RunnerSandboxUnavailableError();
-        }
+      if (PRODUCTION && !ready) throw new RunnerSandboxUnavailableError();
+      if (!client.transport) throw new Error('O conector de pacote encerrou a conexão.');
+      if (PRODUCTION && !processLimitsReady(client)) {
+        ready = false;
+        void client.close().catch(() => console.warn('runner: falha ao encerrar processo sem limites confirmados'));
+        throw new RunnerSandboxUnavailableError();
       }
       return send();
     },
