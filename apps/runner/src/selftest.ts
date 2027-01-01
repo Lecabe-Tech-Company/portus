@@ -3,13 +3,16 @@
  * Uso no container do runner: `node apps/runner/dist/selftest.js`
  * Sai com código 0 só se todas as verificações passarem.
  */
+import { execFile, spawn, type ChildProcess } from 'node:child_process';
+import { createSocket } from 'node:dgram';
 import { once } from 'node:events';
 import { lookup } from 'node:dns/promises';
 import { readFileSync, readdirSync, rmdirSync } from 'node:fs';
-import { connect } from 'node:net';
+import { connect, createServer } from 'node:net';
 import { constants, networkInterfaces } from 'node:os';
 import { join } from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
+import { promisify } from 'node:util';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js';
 import { spawnJailed, jailArgs, workDir, cgroupReady, processCgroup, INSTALL_ROOT, JAIL_DIAGNOSTIC_UID_MIN, LIMITS, NSJAIL_BIN, type JailSpec } from './jail';
@@ -43,6 +46,7 @@ const PYTHON = ['/usr/bin/python3', '-c'];
 
 const SECRET = 'segredo-da-vizinha';
 const SHM_KEY = 0x504c57;
+/** Abaixo da faixa sorteada pelo kernel: o DNS do Docker já ocupa uma porta UDP dela no contêiner. */
 const PORT = 4100;
 
 /** Tenta alcançar cada recurso da instalação vizinha. O segredo vai partido para não casar com o próprio script. */
@@ -96,8 +100,19 @@ ctypes.memmove(libc.shmat(libc.shmget(${SHM_KEY}, 4096, 0o1666), None, 0), b'${S
 subprocess.run([sys.executable, '-c', sys.argv[1]], env={}, check=True)
 signal.pause()`;
 
-/** O servidor também pode recusar estas a um processo comum, com o mesmo erro; a recusa delas não prova o filtro. */
-const HOST_MAY_DENY = ['unshare', 'bpf', 'io_uring_setup'];
+/** Gateway que o pasta anuncia ao processo (entrypoint.sh). Sem --no-map-gw, ele leva ao loopback do contêiner. */
+const PASTA_GATEWAY = '10.255.255.1';
+
+/** Fala com o eco do runner em cada endereço, por TCP e por UDP. */
+const TALK_TO_ECHO = `
+import json, socket, sys
+def answers(kind, host):
+    with socket.socket(socket.AF_INET, kind) as s:
+        s.settimeout(1)
+        try: s.connect((host, int(sys.argv[1]))); s.send(b'eco'); return s.recv(3) == b'eco'
+        except OSError: return False
+kinds = {'TCP': socket.SOCK_STREAM, 'UDP': socket.SOCK_DGRAM}
+print(json.dumps({name: {host: answers(kind, host) for host in sys.argv[2:]} for name, kind in kinds.items()}))`;
 
 /** Números x86-64. */
 const DENIED_SYSCALLS = `
@@ -115,8 +130,10 @@ print(json.dumps({
 }))`;
 
 /** Roda um script dentro do jail e devolve stdout/código. */
-async function run(installation: Installation, [command, ...args]: string[], timeLimitSec = 20): Promise<{ code: number | null; out: string; err: string }> {
-  const child = spawnJailed({ ...installation, command, args, timeLimitSec });
+const run = (installation: Installation, [command, ...args]: string[], timeLimitSec = 20) =>
+  collect(spawnJailed({ ...installation, command, args, timeLimitSec }));
+
+async function collect(child: ChildProcess): Promise<{ code: number | null; out: string; err: string }> {
   let out = '';
   let err = '';
   child.stdout!.on('data', (d) => (out += d));
@@ -182,8 +199,39 @@ async function checkInternalNetwork() {
 
   // Lê as interfaces e rotas do processo: uma conexão externa também falharia em um servidor sem IPv6.
   const v6 = await run(SELF, ['/usr/bin/cat', '/proc/net/if_inet6', '/proc/net/ipv6_route']);
-  const usable = v6.out.split('\n').filter((line) => line && !/^f[ef][89ab0]0| lo$/.test(line));
-  record('IPv6 desligado', usable.length === 0 && (v6.code === 0 || v6.err.includes('No such file')), usable.join('; ') || v6.err || 'só loopback e enlace local');
+  const usable = v6.out.split('\n').filter((line) => line && !line.endsWith(' lo'));
+  // As duas leituras precisam terminar. Sem IPv6 no kernel, os dois arquivos não existem.
+  const complete = v6.code === 0 || v6.err.match(/No such file/g)?.length === 2;
+  record('IPv6 desligado', usable.length === 0 && complete, usable.join('; ') || v6.err || 'só loopback');
+}
+
+/** Um eco do runner em todos os endereços do contêiner: a instalação não chega a ele por nenhum, nem pelo gateway do pasta. */
+async function checkRunnerEcho() {
+  let arrivals = 0;
+  const tcp = createServer((socket) => {
+    arrivals++;
+    socket.on('error', () => {}).pipe(socket);
+  }).listen(PORT, '0.0.0.0');
+  await once(tcp, 'listening');
+  const udp = createSocket('udp4', (message, from) => {
+    arrivals++;
+    udp.send(message, from.port, from.address);
+  }).bind(PORT, '0.0.0.0');
+  await once(udp, 'listening');
+
+  const hosts = Object.values(networkInterfaces()).flatMap((list) => list ?? []).filter((nic) => nic.family === 'IPv4').map((nic) => nic.address);
+  const talk = [...PYTHON, TALK_TO_ECHO, String(PORT)];
+  const control = parseReport<Record<string, boolean>>((await promisify(execFile)(talk[0], [...talk.slice(1), ...hosts])).stdout);
+  arrivals = 0;
+  const attempt = await run(SELF, [...talk, PASTA_GATEWAY, ...hosts], 60);
+  const reached = parseReport<Record<string, boolean>>(attempt.out);
+  for (const protocol of ['TCP', 'UDP']) {
+    const answered = hosts.length > 1 && hosts.every((host) => control[protocol]?.[host] === true);
+    const blocked = [PASTA_GATEWAY, ...hosts].every((host) => reached[protocol]?.[host] === false);
+    record(`deny eco do runner por ${protocol}`, answered && blocked && arrivals === 0, `runner ${JSON.stringify(control[protocol])}, instalação ${JSON.stringify(reached[protocol]) ?? attempt.err}; chegadas=${arrivals}`);
+  }
+  tcp.close();
+  udp.close();
 }
 
 /** Nomes dos processos da instalação: os do pacote, pelo gid, e o nsjail e o pasta, que trazem o gid no ambiente antes de assumi-lo. */
@@ -235,11 +283,20 @@ async function checkSyscalls() {
   const fields = Object.fromEntries(status.out.split('\n').map((line) => line.split(':\t')));
   record('sem privilégios e com filtro', Number(`0x${fields.CapEff}`) === 0 && fields.NoNewPrivs === '1' && fields.Seccomp === '2', status.out.replace(/\s+/g, ' ') || status.err);
 
-  const calls = await run(SELF, [...PYTHON, DENIED_SYSCALLS]);
-  const errnos = Object.entries(parseReport<number>(calls.out));
-  const denied = errnos.filter(([name, errno]) => errno === constants.errno[name === 'clone3' ? 'ENOSYS' : 'EPERM']).map(([name]) => name);
-  record('operações negadas pelo filtro', denied.filter((name) => !HOST_MAY_DENY.includes(name)).length === 8, calls.out || calls.err);
-  record('operações negadas pelo filtro ou pelo servidor', HOST_MAY_DENY.every((name) => denied.includes(name)), HOST_MAY_DENY.join(', '));
+  // O mesmo processo sem o filtro: o servidor também pode recusar uma operação, e só a diferença mostra o que é do filtro.
+  const unfiltered = jailArgs({ ...SELF, command: PYTHON[0], args: [PYTHON[1], DENIED_SYSCALLS], timeLimitSec: 20 });
+  unfiltered.splice(unfiltered.indexOf('--seccomp_string'), 2);
+  const calls = [await run(SELF, [...PYTHON, DENIED_SYSCALLS]), await collect(spawn(NSJAIL_BIN, unfiltered, { env: {} }))];
+  const [filtered, bare] = calls.map(({ out }) => parseReport<number>(out));
+  const names = Object.keys(bare);
+  const denied = names.filter((name) => filtered[name] === constants.errno[name === 'clone3' ? 'ENOSYS' : 'EPERM']);
+  const unclear = denied.filter((name) => filtered[name] === bare[name]);
+  for (const name of unclear) console.log(`SKIP  operação ${name}  (inconclusivo: sem o filtro, o erro é o mesmo)`);
+  record(
+    'operações negadas pelo filtro',
+    denied.length === names.length && unclear.length < names.length,
+    `${denied.length - unclear.length}/${names.length} atribuídas ao filtro; ${calls.map(({ out, err }) => out || err).join(' sem o filtro ')}`,
+  );
 }
 
 /** Lê o teto e o contador no cgroup da instalação, com o processo ainda vivo: só eles provam quem aplicou o limite, e em que valor. */
@@ -284,6 +341,7 @@ async function main() {
   console.log(`runner selftest — install root ${INSTALL_ROOT}`);
 
   await checkInternalNetwork();
+  await checkRunnerEcho();
 
   const net = await jailedNode(
     `fetch('https://registry.npmjs.org/-/ping',{signal:AbortSignal.timeout(10000)})` +
