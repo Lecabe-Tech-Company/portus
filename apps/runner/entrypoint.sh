@@ -60,44 +60,29 @@ case "${1:-}" in
     ;;
 esac
 
-# Por uid para o processo e por gid para o pasta, que é quem abre as conexões no contêiner.
-# O resto da saída é negado, menos a do próprio runner: perder uma regra fecha a saída dos pacotes ativos, em vez de abri-la.
-filter_output() {
-  "$1" -A PLUGWAY_JAIL -j ACCEPT && "$1" -A OUTPUT -m owner ! --gid-owner "$JAIL_IDS" -j ACCEPT || return 1
-  for owner in gid uid; do
-    "$1" -D OUTPUT -m owner "--$owner-owner" "$JAIL_IDS" -j PLUGWAY_JAIL 2>/dev/null || :
-    "$1" -I OUTPUT 1 -m owner "--$owner-owner" "$JAIL_IDS" -j PLUGWAY_JAIL || return 1
-  done
-  "$1" -P OUTPUT DROP
-}
-
-apply_v4() {
-  iptables -N PLUGWAY_JAIL 2>/dev/null || iptables -F PLUGWAY_JAIL || return 1
+# O destino só é liberado com uma marca de cada rede negada. Perder uma regra deixa os pacotes ativos sem saída, em vez de
+# abrir aquela rede. A marca tem 32 bits: com mais redes que isso, o iptables recusa a regra e o runner recusa pacotes.
+apply_filter() {
+  ipt="$1"
+  bit=1
+  shift
+  "$ipt" -N PLUGWAY_JAIL 2>/dev/null || "$ipt" -F PLUGWAY_JAIL || return 1
   # DNS embutido do Docker (127.0.0.11, porta aleatória via NAT).
-  iptables -A PLUGWAY_JAIL -d 127.0.0.11/32 -j ACCEPT || return 1
-  for net in 0.0.0.0/8 10.0.0.0/8 100.64.0.0/10 127.0.0.0/8 169.254.0.0/16 172.16.0.0/12 192.168.0.0/16 224.0.0.0/4 240.0.0.0/4; do
-    iptables -A PLUGWAY_JAIL -d "$net" -j REJECT || return 1
+  [ "$ipt" = ip6tables ] || "$ipt" -A PLUGWAY_JAIL -d 127.0.0.11/32 -j ACCEPT || return 1
+  for net in "$@"; do
+    "$ipt" -A PLUGWAY_JAIL ! -d "$net" -j MARK --or-mark "$bit" || return 1
+    bit=$((bit * 2))
   done
-  filter_output iptables
-}
-
-apply_v6() {
-  ip6tables -N PLUGWAY_JAIL 2>/dev/null || ip6tables -F PLUGWAY_JAIL || return 1
-  for net in ::1/128 ::/128 ::ffff:0:0/96 fc00::/7 fe80::/10 ff00::/8; do
-    ip6tables -A PLUGWAY_JAIL -d "$net" -j REJECT || return 1
+  "$ipt" -A PLUGWAY_JAIL -m mark --mark "$((bit - 1))/$((bit - 1))" -j ACCEPT || return 1
+  "$ipt" -A PLUGWAY_JAIL -j REJECT || return 1
+  # O resto da saída é negado, menos a do próprio runner.
+  "$ipt" -A OUTPUT -m owner ! --gid-owner "$JAIL_IDS" -j ACCEPT || return 1
+  # Por uid para o processo e por gid para o pasta, que é quem abre as conexões no contêiner.
+  for owner in gid uid; do
+    "$ipt" -D OUTPUT -m owner "--$owner-owner" "$JAIL_IDS" -j PLUGWAY_JAIL 2>/dev/null || :
+    "$ipt" -I OUTPUT 1 -m owner "--$owner-owner" "$JAIL_IDS" -j PLUGWAY_JAIL || return 1
   done
-  filter_output ip6tables
-}
-
-apply_extra() {
-  # CIDRs extras, ex. o IP público do próprio host (painel do Coolify, SSH, portas publicadas).
-  extra=$(printf '%s' "${RUNNER_DENY_EXTRA:-}" | tr ',' ' ') || return 1
-  for net in $extra; do
-    case "$net" in
-      *:*) ip6tables -I PLUGWAY_JAIL -d "$net" -j REJECT || return 1 ;;
-      *) iptables -I PLUGWAY_JAIL -d "$net" -j REJECT || return 1 ;;
-    esac
-  done
+  "$ipt" -P OUTPUT DROP
 }
 
 # cgroup v2 delegado para os jails: /sys/fs/cgroup/jails com memory, pids e cpu.
@@ -115,13 +100,22 @@ setup_cgroup() {
 }
 
 prepare_firewall() {
-  apply_v4 || return 1
+  deny4="0.0.0.0/8 10.0.0.0/8 100.64.0.0/10 127.0.0.0/8 169.254.0.0/16 172.16.0.0/12 192.168.0.0/16 224.0.0.0/4 240.0.0.0/4"
+  deny6="::1/128 ::/128 ::ffff:0:0/96 fc00::/7 fe80::/10 ff00::/8"
+  # CIDRs extras, ex. o IP público do próprio host (painel do Coolify, SSH, portas publicadas).
+  extra=$(printf '%s' "${RUNNER_DENY_EXTRA:-}" | tr ',' ' ') || return 1
+  for net in $extra; do
+    case "$net" in
+      *:*) deny6="$deny6 $net" ;;
+      *) deny4="$deny4 $net" ;;
+    esac
+  done
+  apply_filter iptables $deny4 || return 1
   if [ "${NODE_ENV:-}" = production ] || ip6tables -L OUTPUT >/dev/null 2>&1; then
-    apply_v6 || return 1
+    apply_filter ip6tables $deny6
   else
     echo "runner: ip6tables indisponível, IPv6 não filtrado" >&2
   fi
-  apply_extra
 }
 
 record_firewall() {
