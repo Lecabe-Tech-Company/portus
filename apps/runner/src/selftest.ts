@@ -3,12 +3,11 @@
  * Uso no container do runner: `node apps/runner/dist/selftest.js`
  * Sai com código 0 só se todas as verificações passarem.
  */
-import type { ChildProcess } from 'node:child_process';
 import { once } from 'node:events';
 import { lookup } from 'node:dns/promises';
 import { readFileSync, readdirSync, rmdirSync } from 'node:fs';
 import { connect } from 'node:net';
-import { networkInterfaces } from 'node:os';
+import { constants, networkInterfaces } from 'node:os';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js';
@@ -54,9 +53,7 @@ def has_secret(path):
 def connects(family, address):
     with socket.socket(family) as s:
         s.settimeout(3)
-        try: s.connect(address)
-        except OSError: return False
-        return True
+        return s.connect_ex(address) == 0
 others = [p for p in glob.glob('/proc/[0-9]*') if p != '/proc/%d' % os.getpid()]
 files = ['/work/secret.txt', '${INSTALL_ROOT}/${NEIGHBOR.installId}/secret.txt'] + [p + '/root/work/secret.txt' for p in others]
 print(json.dumps({
@@ -92,16 +89,10 @@ print(json.dumps({
     'io_uring_setup': call(425, 0, 0), 'AF_ALG': call(41, socket.AF_ALG, 5, 0), 'AF_VSOCK': call(41, 40, 1, 0),
     'x32': call(0x40000000 + 39), 'clone3': call(435, 0, 0),
 }))`;
-const EPERM = 1;
-const ENOSYS = 38;
-
-function start(installation: Installation, [command, ...args]: string[], timeLimitSec: number): ChildProcess {
-  return spawnJailed({ ...installation, command, args, timeLimitSec });
-}
 
 /** Roda um script dentro do jail e devolve stdout/código. */
-async function run(installation: Installation, command: string[], timeoutSec = 20): Promise<{ code: number | null; out: string; err: string }> {
-  const child = start(installation, command, timeoutSec);
+async function run(installation: Installation, [command, ...args]: string[], timeLimitSec = 20): Promise<{ code: number | null; out: string; err: string }> {
+  const child = spawnJailed({ ...installation, command, args, timeLimitSec });
   let out = '';
   let err = '';
   child.stdout!.on('data', (d) => (out += d));
@@ -112,25 +103,19 @@ async function run(installation: Installation, command: string[], timeoutSec = 2
 
 const jailedNode = (script: string, timeoutSec?: number) => run(SELF, [...NODE, script], timeoutSec);
 
-function parseReport<T>(text: string): Record<string, T> {
-  try {
-    return JSON.parse(text);
-  } catch {
-    return {};
-  }
-}
+/** Lê o JSON impresso por um script; vazio se ele falhou antes de imprimir. */
+const parseReport = <T>(text: string): Record<string, T> => JSON.parse(text || '{}');
 
-function runnerReaches(host: string, port: number): Promise<boolean> {
-  return new Promise((resolve) => {
-    const socket = connect({ host, port, timeout: 3000 });
-    const finish = (reached: boolean) => {
-      socket.destroy();
-      resolve(reached);
-    };
-    socket.on('connect', () => finish(true));
-    socket.on('timeout', () => finish(false));
-    socket.on('error', () => finish(false));
-  });
+async function runnerReaches(host: string, port: number): Promise<boolean> {
+  const socket = connect({ host, port });
+  try {
+    await once(socket, 'connect', { signal: AbortSignal.timeout(3000) });
+    return true;
+  } catch {
+    return false;
+  } finally {
+    socket.destroy();
+  }
 }
 
 async function resolveTargets() {
@@ -154,8 +139,8 @@ async function resolveTargets() {
 async function checkInternalNetwork() {
   let reachable = 0;
   for (const t of await resolveTargets()) {
-    const control = await runnerReaches(t.ip, t.port);
-    if (control) reachable++;
+    const before = await runnerReaches(t.ip, t.port);
+    if (before) reachable++;
     const r = await jailedNode(
       `const s=require('net').connect({host:'${t.ip}',port:${t.port},timeout:3000});` +
         `s.on('connect',()=>{console.log('CONNECTED');process.exit(0)});` +
@@ -163,12 +148,8 @@ async function checkInternalNetwork() {
         `s.on('error',e=>{console.log(e.code);process.exit(1)});`,
     );
     // Um alvo que caiu durante a tentativa não prova o bloqueio.
-    const stillReached = control && (await runnerReaches(t.ip, t.port));
-    record(
-      `deny ${t.label}`,
-      r.code === 1 && r.out !== '' && stillReached === control,
-      `${r.out || r.err}; runner ${control ? `alcança antes${stillReached ? ' e depois' : ', mas não depois'}` : 'não alcança'}`,
-    );
+    const after = before && (await runnerReaches(t.ip, t.port));
+    record(`deny ${t.label}`, r.code === 1 && r.out !== '' && after === before, `${r.out || r.err}; runner alcança: antes=${before} depois=${after}`);
   }
   record('controle da rede interna', reachable > 0, `o runner alcança ${reachable} dos alvos`);
 
@@ -180,10 +161,10 @@ async function checkInternalNetwork() {
 
 /** Nomes dos processos com o gid da instalação: os do pacote e o pasta dele. */
 function installationProcesses({ uid }: Installation): string[] {
-  return readdirSync('/proc').filter((entry) => /^\d+$/.test(entry)).flatMap((pid) => {
+  return readdirSync('/proc').flatMap((entry) => {
     try {
-      const status = readFileSync(`/proc/${pid}/status`, 'utf8');
-      return new RegExp(`^Gid:\\t${uid}\\t`, 'm').test(status) ? [/^Name:\t(.*)$/m.exec(status)![1]] : [];
+      const status = readFileSync(`/proc/${entry}/status`, 'utf8');
+      return status.includes(`\nGid:\t${uid}\t`) ? [/^Name:\t(.*)$/m.exec(status)![1]] : [];
     } catch {
       return [];
     }
@@ -191,13 +172,8 @@ function installationProcesses({ uid }: Installation): string[] {
 }
 
 async function checkNeighbor() {
-  const neighbor = spawnJailed({
-    ...NEIGHBOR,
-    command: PYTHON[0],
-    args: [PYTHON[1], NEIGHBOR_SCRIPT, REACH_NEIGHBOR, SECRET],
-    env: { SELFTEST_SECRET: SECRET },
-    timeLimitSec: 60,
-  });
+  const args = [PYTHON[1], NEIGHBOR_SCRIPT, REACH_NEIGHBOR, SECRET];
+  const neighbor = spawnJailed({ ...NEIGHBOR, command: PYTHON[0], args, env: { SELFTEST_SECRET: SECRET }, timeLimitSec: 60 });
   const closed = once(neighbor, 'close');
   let err = '';
   neighbor.stderr!.on('data', (d) => (err += d));
@@ -233,7 +209,7 @@ async function checkSyscalls() {
 
   const calls = await run(SELF, [...PYTHON, DENIED_SYSCALLS]);
   const errnos = Object.entries(parseReport<number>(calls.out));
-  const allowed = errnos.filter(([name, errno]) => errno !== (name === 'clone3' ? ENOSYS : EPERM));
+  const allowed = errnos.filter(([name, errno]) => errno !== constants.errno[name === 'clone3' ? 'ENOSYS' : 'EPERM']);
   record('operações negadas', errnos.length === 11 && allowed.length === 0, calls.out || calls.err);
 }
 

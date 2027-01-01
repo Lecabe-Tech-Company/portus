@@ -104,8 +104,6 @@ As demais capabilities ficam fora, inclusive `DAC_OVERRIDE`: o runner não lê n
 
 O host precisa do módulo `tun`. Confira antes do deploy com `ls -l /dev/net/tun`; se o arquivo não existir, rode `sudo modprobe tun` e inclua `tun` em `/etc/modules-load.d/`. Sem o módulo, o runner continua respondendo, mas recusa os conectores de pacote.
 
-Os pacotes saem só por IPv4. Um conector que dependa de um endereço exclusivamente IPv6 não funciona.
-
 Se o `selftest` falhar por falta de permissão no host:
 
 - **Ubuntu 23.10+**: verificar `sysctl kernel.apparmor_restrict_unprivileged_userns`. Se for `1`, o host bloqueia user namespaces; ajustar para `0` ou criar perfil AppArmor para o runner.

@@ -8,7 +8,10 @@ if [ "${0##*/}" = pasta ]; then
   # O nsjail chama o pasta antes do exec do processo. Entre a troca de uid e o exec, o kernel nega ao pasta os namespaces dele.
   while read -r name < "/proc/$target/comm" && [ "$name" = nsjail ]; do sleep 0.01; done
   # uid 0 é o dono do user namespace do jail; o gid da instalação faz o firewall alcançar esta saída.
-  exec /usr/local/libexec/passt/pasta --config-net -f -q --runas "0:${PLUGWAY_JAIL_GID:?}" \
+  # Depois da troca de uid, o pasta não pode ler /proc/<pid>/ns e, por isso, não vigia o fim do processo: o kernel o encerra
+  # quando o nsjail morre. Trocar de gid apaga o pdeathsig; o setpriv troca antes e o define de novo.
+  exec setpriv --regid "${PLUGWAY_JAIL_GID:?}" --clear-groups --pdeathsig KILL \
+    /usr/local/libexec/passt/pasta --config-net -f -q --runas "0:$PLUGWAY_JAIL_GID" --no-netns-quit \
     -4 --no-map-gw --no-dhcp -t none -u none -T none -U none \
     -a 10.255.255.2 -n 255.255.255.0 -g 10.255.255.1 -I eth0 --dns-forward 10.255.255.53 "$target"
 fi

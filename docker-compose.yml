@@ -152,7 +152,7 @@ services:
     memswap_limit: ${RUNNER_MEM_LIMIT:-4g}
     cpus: ${RUNNER_CPUS:-2}
     pids_limit: 4096
-    # Recolhe os processos órfãos: o pasta só termina quando o processo do pacote deixa de existir em /proc.
+    # Recolhe os processos que o nsjail deixa órfãos quando é morto; o Node, como processo 1, não faz isso.
     init: true
     # Só neste serviço. A função de cada privilégio está em DEPLOY.md, "Privilégios do runner".
     cap_drop: [ALL]
