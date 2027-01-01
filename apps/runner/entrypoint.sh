@@ -11,10 +11,11 @@ if [ "${0##*/}" = pasta ]; then
   # Depois da troca de uid, o pasta não pode ler /proc/<pid>/ns e, por isso, não vigia o fim do processo: o kernel o encerra
   # quando o nsjail morre. Trocar de gid apaga o pdeathsig; o setpriv troca antes e o define de novo. O nsjail pode ter morrido
   # antes disso, sem gerar sinal: a rede só é aberta se ele ainda for o pai.
+  # -4 só deixa o pasta sem IPv6. Com MTU abaixo de 1280, o kernel também não liga o IPv6 nesta interface, nem o endereço local.
   exec setpriv --regid "${PLUGWAY_JAIL_GID:?}" --clear-groups --pdeathsig KILL \
     /bin/sh -c 'read -r parent < "/proc/$PPID/comm" && [ "$parent" = nsjail ] && exec "$@"' sh \
     /usr/local/libexec/passt/pasta --config-net -f -q --runas "0:$PLUGWAY_JAIL_GID" --no-netns-quit \
-    -4 --no-map-gw --no-dhcp -t none -u none -T none -U none \
+    -4 -m 1279 --no-map-gw --no-dhcp -t none -u none -T none -U none \
     -a 10.255.255.2 -n 255.255.255.0 -g 10.255.255.1 -I eth0 --dns-forward 10.255.255.53 "$target"
 fi
 
