@@ -2,20 +2,24 @@
 # Firewall, limites e rede dos processos em sandbox (SPEC §9.1).
 set -efu
 
+NET_SYSCTL=/run/plugway-net-sysctl
+
 # O nsjail inicia "pasta" pelo PATH, com argumentos que abririam o loopback do contêiner; este modo os troca.
 if [ "${0##*/}" = pasta ]; then
   for target in "$@"; do :; done
   # O nsjail chama o pasta antes do exec do processo. Entre a troca de uid e o exec, o kernel nega ao pasta os namespaces dele.
   while read -r name < "/proc/$target/comm" && [ "$name" = nsjail ]; do sleep 0.01; done
+  # -4 só desliga o IPv6 do pasta. A interface que ele cria a seguir herda este padrão, e o kernel não dá a ela endereço nem rota IPv6.
+  nsenter -t "$target" -U -n --preserve-credentials /bin/sh -c \
+    '[ ! -e /proc/net/if_inet6 ] || echo 1 > "$1/ipv6/conf/default/disable_ipv6"' sh "$NET_SYSCTL" || exit 1
   # uid 0 é o dono do user namespace do jail; o gid da instalação faz o firewall alcançar esta saída.
   # Depois da troca de uid, o pasta não pode ler /proc/<pid>/ns e, por isso, não vigia o fim do processo: o kernel o encerra
   # quando o nsjail morre. Trocar de gid apaga o pdeathsig; o setpriv troca antes e o define de novo. O nsjail pode ter morrido
   # antes disso, sem gerar sinal: a rede só é aberta se ele ainda for o pai.
-  # -4 só deixa o pasta sem IPv6. Com MTU abaixo de 1280, o kernel também não liga o IPv6 nesta interface, nem o endereço local.
   exec setpriv --regid "${PLUGWAY_JAIL_GID:?}" --clear-groups --pdeathsig KILL \
     /bin/sh -c 'read -r parent < "/proc/$PPID/comm" && [ "$parent" = nsjail ] && exec "$@"' sh \
     /usr/local/libexec/passt/pasta --config-net -f -q --runas "0:$PLUGWAY_JAIL_GID" --no-netns-quit \
-    -4 -m 1279 --no-map-gw --no-dhcp -t none -u none -T none -U none \
+    -4 --no-map-gw --no-dhcp -t none -u none -T none -U none \
     -a 10.255.255.2 -n 255.255.255.0 -g 10.255.255.1 -I eth0 --dns-forward 10.255.255.53 "$target"
 fi
 
@@ -127,6 +131,9 @@ record_firewall() {
 # O nó é criado aqui, e não declarado no compose, para que um host sem tun recuse pacotes sem derrubar o runner.
 prepare_network() {
   printf 'nameserver 10.255.255.53\n' > /run/plugway-resolv.conf || return 1
+  # Com os caminhos do sistema protegidos, /proc/sys fica somente leitura no contêiner. Esta cópia gravável só traz os ajustes de rede.
+  mkdir -p "$NET_SYSCTL" && mount --bind /proc/sys/net "$NET_SYSCTL" || return 1
+  mount -o remount,bind,rw,nosuid,nodev,noexec "$NET_SYSCTL" || return 1
   [ -c /dev/net/tun ] || { mkdir -p /dev/net && mknod -m 600 /dev/net/tun c 10 200; }
 }
 

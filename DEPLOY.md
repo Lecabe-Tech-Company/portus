@@ -92,7 +92,7 @@ security_opt: [seccomp=unconfined, apparmor=unconfined, systempaths=unconfined]
 
 | Privilégio | Para que serve | Sem ele |
 |---|---|---|
-| `SYS_ADMIN` | O entrypoint remonta `/sys/fs/cgroup` com escrita para delegar os limites por processo. O runner o mantém porque hosts Ubuntu com `kernel.apparmor_restrict_unprivileged_userns=1` restringem os namespaces criados sem ele | Sem limites; pacotes recusados |
+| `SYS_ADMIN` | O entrypoint remonta `/sys/fs/cgroup` com escrita para delegar os limites por processo e prepara a escrita em `/proc/sys/net`, usada para desligar o IPv6 de cada processo. O runner o mantém porque hosts Ubuntu com `kernel.apparmor_restrict_unprivileged_userns=1` restringem os namespaces criados sem ele | Sem limites; pacotes recusados |
 | `NET_ADMIN` | O entrypoint aplica o firewall, e o runner o confere antes de cada chamada | Sem firewall; pacotes recusados |
 | `SETUID`, `SETGID` | O nsjail associa o processo ao uid e ao gid da instalação, e o `pasta` assume esse gid | Nenhum pacote inicia |
 | `CHOWN` | O runner entrega a pasta de cada instalação ao uid dela | Nenhum pacote inicia |
