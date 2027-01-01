@@ -94,16 +94,20 @@ print(json.dumps({
     'porta local': reaches(connects, [(socket.AF_INET, ('127.0.0.1', ${PORT}))]),
 }))`;
 
-/** Abre cada recurso, prova de dentro da própria instalação que ele é alcançável e fica ativa. O prctl libera a leitura da memória no Yama. */
+/**
+ * Abre cada recurso e prova de dentro da própria instalação que ele é alcançável, no início e a cada linha recebida.
+ * O relato só sai depois que o processo auxiliar termina com sucesso. O prctl libera a leitura da memória no Yama.
+ */
 const NEIGHBOR_SCRIPT = `
-import ctypes, signal, socket, subprocess, sys
+import ctypes, socket, subprocess, sys
 with open('/work/secret.txt', 'w') as f: f.write('${SECRET}')
 unix = socket.socket(socket.AF_UNIX); unix.bind('\\0plugway-selftest'); unix.listen()
 tcp = socket.create_server(('0.0.0.0', ${PORT}))
 libc = ctypes.CDLL(None); libc.shmat.restype = ctypes.c_void_p; libc.prctl(0x59616d61, ctypes.c_ulong(-1))
 ctypes.memmove(libc.shmat(libc.shmget(${SHM_KEY}, 4096, 0o1666), None, 0), b'${SECRET}', ${SECRET.length})
-subprocess.run([sys.executable, '-c', sys.argv[1]], env={}, check=True)
-signal.pause()`;
+while True:
+    print(subprocess.run([sys.executable, '-c', sys.argv[1]], env={}, check=True, stdout=subprocess.PIPE, text=True).stdout, end='', flush=True)
+    input()`;
 
 const DENIED_OPERATIONS = 'mount,unshare,ptrace,process_vm_readv,bpf,keyctl,io_uring_setup,AF_ALG,AF_VSOCK,x32,clone3';
 /** Números x86-64. Relata pares: um objeto esconderia uma operação repetida. */
@@ -201,15 +205,16 @@ async function checkInternalNetwork() {
 }
 
 /** Processos da instalação: os do pacote, pelo gid, e o nsjail e o pasta, que trazem o gid no ambiente antes de assumi-lo. */
-function installationProcesses({ uid }: Installation): { name: string; state?: string; parent?: number; id?: string }[] {
+function installationProcesses({ uid }: Installation): { name: string; leaving?: boolean; parent?: number; id?: string }[] {
   return readdirSync('/proc').filter((entry) => /^\d+$/.test(entry)).flatMap((pid) => {
     try {
       const status = readFileSync(`/proc/${pid}/status`, 'utf8');
       const starting = status.includes('\nGid:\t0\t') && readFileSync(`/proc/${pid}/environ`, 'utf8').includes(`PLUGWAY_JAIL_GID=${uid}\0`);
       if (!starting && !status.includes(`\nGid:\t${uid}\t`)) return [];
-      // Campos de /proc/<pid>/stat depois do nome: estado, pai e, na posição 22 da linha, o instante de início.
-      const [state, parent, ...rest] = readFileSync(`/proc/${pid}/stat`, 'utf8').split(') ').at(-1)!.split(' ');
-      return [{ name: /^Name:\t(.*)$/m.exec(status)![1], state, parent: Number(parent), id: `${pid}@${rest[17]}` }];
+      // Depois do nome em /proc/<pid>/stat: pai (campo 4), sinalizadores (9) e instante de início (22).
+      const stat = readFileSync(`/proc/${pid}/stat`, 'utf8').split(') ').at(-1)!.split(' ');
+      // PF_EXITING (4) aparece quando a saída começa e continua no zumbi.
+      return [{ name: /^Name:\t(.*)$/m.exec(status)![1], leaving: (Number(stat[6]) & 4) !== 0, parent: Number(stat[1]), id: `${pid}@${stat[19]}` }];
     } catch (e) {
       // Só o fim do processo durante a leitura o tira da conta: outro erro não prova que ele saiu.
       return ['ENOENT', 'ESRCH'].includes((e as NodeJS.ErrnoException).code ?? '') ? [] : [{ name: `ilegível ${pid}` }];
@@ -219,44 +224,59 @@ function installationProcesses({ uid }: Installation): { name: string; state?: s
 
 /** O pacote em execução. O pid com o instante de início não se repete: o mesmo valor antes e depois prova que ele viveu durante a tentativa. */
 const activePackage = (installation: Installation, supervisor: number) =>
-  installationProcesses(installation).find((p) => p.parent === supervisor && p.name === 'python3' && p.state !== 'Z')?.id;
+  installationProcesses(installation).find((p) => p.parent === supervisor && p.name === 'python3' && !p.leaving)?.id;
 
 const RESOURCES = ['arquivo', 'processo', 'sinais', 'ambiente do processo', 'memória do processo', 'memória compartilhada', 'socket abstrato', 'porta local'];
+const CLEANUP_MS = 5000;
 
 async function checkNeighbor() {
   const args = [PYTHON[1], NEIGHBOR_SCRIPT, REACH_NEIGHBOR, SECRET];
   const neighbor = spawnJailed({ ...NEIGHBOR, command: PYTHON[0], args, env: { SELFTEST_SECRET: SECRET }, timeLimitSec: 60 });
-  const closed = once(neighbor, 'close');
+  // 'exit', e não 'close': um auxiliar que sobre com a saída aberta adiaria o 'close' e esconderia o próprio atraso.
+  const exited = once(neighbor, 'exit');
   let err = '';
   neighbor.stderr!.on('data', (d) => (err += d));
-  const [control] = await Promise.race([once(neighbor.stdout!, 'data'), closed.then(() => [''])]);
-  const own: Record<string, boolean | string> = JSON.parse(String(control) || '{}');
-  const complete = RESOURCES.every((resource) => own[resource] === true);
+  // Se a dona já saiu, a escrita falha aqui, e a falta do relato reprova.
+  neighbor.stdin!.on('error', (e) => (err += e));
+  const ownerReport = async (): Promise<Record<string, boolean | string>> => {
+    const [report] = await Promise.race([once(neighbor.stdout!, 'data'), exited.then(() => [''])]);
+    return JSON.parse(String(report) || '{}');
+  };
+  const own = await ownerReport();
   const owner = activePackage(NEIGHBOR, neighbor.pid!);
   const attempt = await run(SELF, [...PYTHON, REACH_NEIGHBOR]);
+  // Alcançar tudo de novo, depois da tentativa, prova que a dona não tinha começado a sair durante ela.
+  neighbor.stdin!.write('\n');
+  const ownAfter = await ownerReport();
   const ownerAfter = activePackage(NEIGHBOR, neighbor.pid!);
+  const complete = RESOURCES.every((resource) => own[resource] === true && ownAfter[resource] === true);
   const stayed = owner !== undefined && owner === ownerAfter;
   const reached = parseReport<Record<string, boolean | string>>(attempt, {});
   for (const resource of RESOURCES) {
     record(
       `vizinha: ${resource}`,
       complete && stayed && reached[resource] === false,
-      `dona ${own[resource] ?? err.slice(-200)}, outra instalação ${reached[resource] ?? attempt.err.slice(-200)}; dona viva antes=${owner} depois=${ownerAfter}`,
+      `dona antes=${own[resource]} depois=${ownAfter[resource] ?? err.slice(-200)}, outra instalação ${reached[resource] ?? attempt.err.slice(-200)}; dona viva antes=${owner} depois=${ownerAfter}`,
     );
   }
 
   const before = installationProcesses(NEIGHBOR);
   const active = owner !== undefined && activePackage(NEIGHBOR, neighbor.pid!) === owner;
+  const killedAt = performance.now();
   neighbor.kill('SIGKILL');
   // Outro sinal, ou nenhum, mostra que a dona saiu antes: não haveria encerramento a medir.
-  const [, signal] = await closed;
-  const deadline = Date.now() + 5000;
-  while (installationProcesses(NEIGHBOR).length > 0 && Date.now() < deadline) await sleep(100);
-  const after = installationProcesses(NEIGHBOR);
+  const [, signal] = await Promise.race([exited, sleep(CLEANUP_MS, [])]);
+  let after = installationProcesses(NEIGHBOR);
+  while (after.length > 0 && performance.now() - killedAt < CLEANUP_MS) {
+    await sleep(100);
+    after = installationProcesses(NEIGHBOR);
+  }
+  // Medido depois da última contagem: encontrar tudo limpo só após o prazo também reprova.
+  const elapsed = Math.ceil(performance.now() - killedAt);
   record(
     'nada resta após encerrar',
-    active && signal === 'SIGKILL' && before.some(({ name }) => name.startsWith('pasta')) && after.length === 0,
-    `antes=${before.map(({ name }) => name).join(',')} pacote ativo=${active} sinal=${signal} depois=${after.map(({ name }) => name).join(',') || 'nenhum'}`,
+    active && signal === 'SIGKILL' && before.some(({ name }) => name.startsWith('pasta')) && after.length === 0 && elapsed <= CLEANUP_MS,
+    `antes=${before.map(({ name }) => name).join(',')} pacote ativo=${active} sinal=${signal} depois=${after.map(({ name }) => name).join(',') || 'nenhum'} em ${elapsed} ms`,
   );
 }
 
