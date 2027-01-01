@@ -6,6 +6,7 @@ import {
 import { z } from 'zod';
 import { CurrentUser } from '../common/session';
 import { ZodPipe } from '../common/zod';
+import { ImportOperationsPipe } from '../common/import-operations-pipe';
 import { commitOperationSchema } from '../rest-endpoints/rest-import.controller';
 
 const identity = {
@@ -64,7 +65,7 @@ export class RestApiDefinitionsController {
   }
 
   @Post()
-  async save(@CurrentUser() user: User, @Body(new ZodPipe(definitionSchema)) input: z.infer<typeof definitionSchema>) {
+  async save(@CurrentUser() user: User, @Body(new ImportOperationsPipe(definitionSchema)) input: z.infer<typeof definitionSchema>) {
     try {
       return await saveRestApiDefinition(user.id, input);
     } catch (err) {
