@@ -10,8 +10,8 @@ if [ "${0##*/}" = pasta ]; then
   # O nsjail chama o pasta antes do exec do processo. Entre a troca de uid e o exec, o kernel nega ao pasta os namespaces dele.
   while read -r name < "/proc/$target/comm" && [ "$name" = nsjail ]; do sleep 0.01; done
   # -4 só desliga o IPv6 do pasta. A interface que ele cria a seguir herda este padrão, e o kernel não dá a ela endereço nem rota IPv6.
-  nsenter -t "$target" -U -n --preserve-credentials /bin/sh -c \
-    '[ ! -e /proc/net/if_inet6 ] || echo 1 > "$1/ipv6/conf/default/disable_ipv6"' sh "$NET_SYSCTL" || exit 1
+  # Uma falha aqui não decide nada: o pacote só começa se a espera pela rede (src/jail.ts) confirmar o resultado na própria interface.
+  nsenter -t "$target" -U -n --preserve-credentials /bin/sh -c 'echo 1 > "$1"' sh "$NET_SYSCTL/ipv6/conf/default/disable_ipv6" || :
   # uid 0 é o dono do user namespace do jail; o gid da instalação faz o firewall alcançar esta saída.
   # Depois da troca de uid, o pasta não pode ler /proc/<pid>/ns e, por isso, não vigia o fim do processo: o kernel o encerra
   # quando o nsjail morre. Trocar de gid apaga o pdeathsig; o setpriv troca antes e o define de novo. O nsjail pode ter morrido

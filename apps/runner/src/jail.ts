@@ -39,12 +39,20 @@ ERRNO(1) {
 ERRNO(38) { clone3 }
 DEFAULT ALLOW`;
 
-/** Só entrega o processo ao pacote com a rede pronta: a rota para 10.255.255.1 é o último passo do pasta. */
+/**
+ * Só entrega o processo ao pacote com a rede pronta: a rota para 10.255.255.1 é o último passo do pasta.
+ * Também exige ler, na própria interface, que o IPv6 está desligado. Só uma listagem completa de /proc/net prova um kernel sem IPv6.
+ */
 const WAIT_FOR_NETWORK = `
 until /usr/bin/grep -q 01FFFF0A /proc/net/route; do
   [ $((tries += 1)) -lt 80 ] || { echo 'a rede do processo não ficou pronta' >&2; exit 1; }
   /usr/bin/sleep 0.05
 done
+files=$(/usr/bin/ls /proc/net) && case "$files" in
+  *if_inet6* | *ipv6_route*) read -r off < /proc/sys/net/ipv6/conf/eth0/disable_ipv6 && [ "$off" = 1 ] ;;
+  *route*) ;;
+  *) false ;;
+esac || { echo 'o IPv6 da interface não foi confirmado como desligado' >&2; exit 1; }
 exec "$@"`;
 
 export interface JailSpec {
