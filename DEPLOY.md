@@ -96,9 +96,10 @@ security_opt: [seccomp=unconfined, apparmor=unconfined, systempaths=unconfined]
 | `NET_ADMIN` | O entrypoint aplica o firewall, e o runner o confere antes de cada chamada | Sem firewall; pacotes recusados |
 | `SETUID`, `SETGID` | O nsjail associa o processo ao uid e ao gid da instalação, e o `pasta` assume esse gid | Nenhum pacote inicia |
 | `CHOWN` | O runner entrega a pasta de cada instalação ao uid dela | Nenhum pacote inicia |
-| `MKNOD` e `c 10:200` | O entrypoint cria `/dev/net/tun`, usado pelo `pasta` de cada processo | Sem rede própria; pacotes recusados |
-| `seccomp` liberado | O nsjail monta a raiz do processo e troca para ela | Nenhum pacote inicia, na imagem de ensaio da SPEC §15 |
-| `apparmor` e `systempaths` liberados | Hipótese: o nsjail cria namespaces e monta o `/proc` do processo | Não comprovado: a sonda da imagem de ensaio passou sem `systempaths` no Docker local, e `apparmor` não foi testado (SPEC §15) |
+| `MKNOD` | O entrypoint cria `/dev/net/tun`, usado pelo `pasta` de cada processo | Sem rede própria; pacotes recusados |
+| `seccomp` liberado | O nsjail monta a raiz do processo e troca para ela | Nenhum pacote inicia |
+| `c 10:200` | Hipótese: libera o acesso a `/dev/net/tun` onde o Docker não o permite por padrão | Não comprovado: a sonda passou sem a regra no Docker local (SPEC §15) |
+| `apparmor` e `systempaths` liberados | Hipótese: o nsjail cria namespaces e monta o `/proc` do processo | Não comprovado: a sonda passou sem `systempaths` no Docker local, e `apparmor` não foi testado (SPEC §15) |
 
 As demais capabilities ficam fora, inclusive `DAC_OVERRIDE`: o runner não lê nem apaga o conteúdo das pastas de instalação. Os processos dos pacotes não recebem nenhum desses privilégios e têm um filtro de operações próprio (SPEC §9.1).
 
