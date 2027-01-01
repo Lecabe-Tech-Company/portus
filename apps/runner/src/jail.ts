@@ -50,7 +50,7 @@ until /usr/bin/grep -q 01FFFF0A /proc/net/route; do
   [ $((tries += 1)) -lt 80 ] || { echo 'a rede do processo não ficou pronta' >&2; exit 1; }
   /usr/bin/sleep 0.05
 done
-[ "$(/usr/bin/cat /proc/sys/net/ipv6/conf/eth0/disable_ipv6)" = 1 ] || { echo 'o IPv6 da interface não foi confirmado como desligado' >&2; exit 1; }
+off=$(/usr/bin/cat /proc/sys/net/ipv6/conf/eth0/disable_ipv6) && [ "$off" = 1 ] || { echo 'o IPv6 da interface não foi confirmado como desligado' >&2; exit 1; }
 exec "$@"`;
 
 export interface JailSpec {
