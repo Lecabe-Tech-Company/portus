@@ -96,6 +96,7 @@ ctypes.memmove(libc.shmat(libc.shmget(${SHM_KEY}, 4096, 0o1666), None, 0), b'${S
 subprocess.run([sys.executable, '-c', sys.argv[1]], env={}, check=True)
 signal.pause()`;
 
+const DENIED_OPERATIONS = 'mount,unshare,ptrace,process_vm_readv,bpf,keyctl,io_uring_setup,AF_ALG,AF_VSOCK,x32,clone3';
 /** Números x86-64. */
 const DENIED_SYSCALLS = `
 import ctypes, json, socket
@@ -124,8 +125,8 @@ async function run(installation: Installation, [command, ...args]: string[], tim
 
 const jailedNode = (script: string, timeoutSec?: number) => run(SELF, [...NODE, script], timeoutSec);
 
-/** Lê o JSON impresso por um script; vazio se ele falhou antes de imprimir. */
-const parseReport = <T>(text: string): Record<string, T> => JSON.parse(text || '{}');
+/** Lê o JSON impresso por um script; vazio se ele não terminou com sucesso. */
+const parseReport = <T>({ code, out }: { code: number | null; out: string }): Record<string, T> => (code === 0 ? JSON.parse(out || '{}') : {});
 
 async function runnerReaches(host: string, port: number): Promise<boolean> {
   const socket = connect({ host, port });
@@ -143,7 +144,8 @@ async function resolveTargets() {
   const targets: { target: string; label: string; ip: string; port: number }[] = [];
   for (const target of DENY_TARGETS) {
     const [, host, port] = /^\[?(.+?)\]?:(\d+)$/.exec(target) ?? [];
-    try {
+    if (!host) record(`deny ${target}`, false, 'alvo inválido: use host:porta');
+    else try {
       for (const { address } of await lookup(host, { all: true })) targets.push({ target, label: `${target} (${address})`, ip: address, port: Number(port) });
     } catch {
       console.log(`SKIP  deny ${target}  (não verificado: o nome não resolve a partir do runner)`);
@@ -173,30 +175,33 @@ async function checkInternalNetwork() {
     );
     // Um alvo que caiu durante a tentativa não prova o bloqueio.
     const after = await runnerReaches(t.ip, t.port);
-    record(`deny ${t.label}`, r.code === 1 && r.out !== '' && after, `${r.out || r.err}; runner alcança depois=${after}`);
+    const blocked = /^(TIMEOUT|ECONNREFUSED|ENETUNREACH|EHOSTUNREACH|EADDRNOTAVAIL)$/.test(r.out);
+    record(`deny ${t.label}`, r.code === 1 && blocked && after, `${r.out || r.err}; runner alcança depois=${after}`);
   }
-  for (const target of REQUIRED_TARGETS) record(`controle ${target}`, reached.has(target), `o runner alcança=${reached.has(target)}`);
+  for (const target of [...REQUIRED_TARGETS, 'self']) record(`controle ${target}`, reached.has(target), `o runner alcança=${reached.has(target)}`);
 
   // Lê as interfaces e rotas do processo: uma conexão externa também falharia em um servidor sem IPv6.
   const v6 = await jailedNode(
-    `console.log(JSON.stringify(['if_inet6','ipv6_route'].map(f=>{try{return require('fs').readFileSync('/proc/net/'+f,'utf8')}catch(e){return e.code}})))`,
+    `const read=f=>{try{return require('fs').readFileSync('/proc/'+f,'utf8')}catch(e){return e.code}};` +
+      `console.log(JSON.stringify({route:read('net/route'),addresses:read('net/if_inet6'),routes:read('net/ipv6_route'),off:read('sys/net/ipv6/conf/eth0/disable_ipv6')}))`,
   );
-  const tables: string[] = JSON.parse(v6.out || '[]');
-  // Sem IPv6 no kernel, o próprio processo relata a falta dos dois arquivos; qualquer outro erro de leitura reprova.
-  const absent = tables.length === 2 && tables.every((table) => table === 'ENOENT');
-  const usable = tables.flatMap((table) => table.split('\n')).filter((line) => line && !line.endsWith(' lo'));
-  record('IPv6 desligado', absent || (tables.length === 2 && usable.length === 0), absent ? 'ausente no kernel' : usable.join('; ') || v6.err || 'só loopback');
+  const { route = '', addresses = '', routes = '', off = '' } = parseReport<string>(v6);
+  // A rota IPv4 prova que a leitura funciona. Com ela, a falta dos três arquivos é um kernel sem IPv6; qualquer outro erro reprova.
+  const absent = [addresses, routes, off].every((file) => file === 'ENOENT');
+  const onlyLoopback = [addresses, routes].every((table) => table !== '' && table.trimEnd().split('\n').every((line) => line.endsWith(' lo')));
+  record('IPv6 desligado', route.includes('eth0') && (absent || (off === '1\n' && onlyLoopback)), v6.out || v6.err);
 }
 
 /** Nomes dos processos da instalação: os do pacote, pelo gid, e o nsjail e o pasta, que trazem o gid no ambiente antes de assumi-lo. */
 function installationProcesses({ uid }: Installation): string[] {
-  return readdirSync('/proc').flatMap((entry) => {
+  return readdirSync('/proc').filter((entry) => /^\d+$/.test(entry)).flatMap((pid) => {
     try {
-      const status = readFileSync(`/proc/${entry}/status`, 'utf8');
-      const owned = status.includes(`\nGid:\t${uid}\t`) || readFileSync(`/proc/${entry}/environ`, 'utf8').includes(`PLUGWAY_JAIL_GID=${uid}\0`);
-      return owned ? [/^Name:\t(.*)$/m.exec(status)![1]] : [];
-    } catch {
-      return [];
+      const status = readFileSync(`/proc/${pid}/status`, 'utf8');
+      const starting = status.includes('\nGid:\t0\t') && readFileSync(`/proc/${pid}/environ`, 'utf8').includes(`PLUGWAY_JAIL_GID=${uid}\0`);
+      return starting || status.includes(`\nGid:\t${uid}\t`) ? [/^Name:\t(.*)$/m.exec(status)![1]] : [];
+    } catch (e) {
+      // Só o fim do processo durante a leitura o tira da conta: outro erro não prova que ele saiu.
+      return ['ENOENT', 'ESRCH'].includes((e as NodeJS.ErrnoException).code ?? '') ? [] : [`ilegível ${pid}`];
     }
   });
 }
@@ -208,9 +213,9 @@ async function checkNeighbor() {
   let err = '';
   neighbor.stderr!.on('data', (d) => (err += d));
   const [control] = await Promise.race([once(neighbor.stdout!, 'data'), closed.then(() => [''])]);
-  const own = parseReport<boolean>(String(control));
+  const own: Record<string, boolean> = JSON.parse(String(control) || '{}');
   const attempt = await run(SELF, [...PYTHON, REACH_NEIGHBOR]);
-  const reached = parseReport<boolean>(attempt.out);
+  const reached = parseReport<boolean>(attempt);
   for (const resource of ['arquivo', 'processo', 'sinais', 'ambiente do processo', 'memória do processo', 'memória compartilhada', 'socket abstrato', 'porta local']) {
     record(
       `vizinha: ${resource}`,
@@ -233,15 +238,17 @@ async function checkNeighbor() {
 }
 
 async function checkSyscalls() {
-  const status = await run(SELF, ['/usr/bin/grep', '-E', '^(CapEff|CapBnd|NoNewPrivs|Seccomp):', '/proc/self/status']);
+  const status = await run(SELF, ['/usr/bin/grep', '-E', '^(Cap...|NoNewPrivs|Seccomp):', '/proc/self/status']);
   const fields = Object.fromEntries(status.out.split('\n').map((line) => line.split(':\t')));
-  record('sem privilégios e com filtro', Number(`0x${fields.CapEff}`) === 0 && fields.NoNewPrivs === '1' && fields.Seccomp === '2', status.out.replace(/\s+/g, ' ') || status.err);
+  const powerless = ['CapInh', 'CapPrm', 'CapEff', 'CapBnd', 'CapAmb'].every((set) => /^0+$/.test(fields[set]));
+  record('sem privilégios e com filtro', status.code === 0 && powerless && fields.NoNewPrivs === '1' && fields.Seccomp === '2', status.out.replace(/\s+/g, ' ') || status.err);
 
   const calls = await run(SELF, [...PYTHON, DENIED_SYSCALLS]);
-  const errnos = Object.entries(parseReport<number>(calls.out));
+  const errnos = Object.entries(parseReport<number>(calls));
   // O servidor também pode recusar algumas: isto confirma a recusa, não quem recusou.
   const denied = errnos.every(([name, errno]) => errno === constants.errno[name === 'clone3' ? 'ENOSYS' : 'EPERM']);
-  record('operações negadas', errnos.length > 0 && denied, calls.out || calls.err);
+  const complete = errnos.map(([name]) => name).join(',') === DENIED_OPERATIONS;
+  record('operações negadas', complete && denied, calls.out || calls.err);
 }
 
 /** Lê o teto e o contador no cgroup da instalação, com o processo ainda vivo: só eles provam quem aplicou o limite, e em que valor. */
@@ -292,7 +299,7 @@ async function main() {
       `.then(r=>{console.log(r.status);process.exit(r.ok?0:1)})` +
       `.catch(e=>{console.log(String(e.cause?.code??e));process.exit(1)})`,
   );
-  record('allow https registry.npmjs.org', net.code === 0, net.out || net.err);
+  record('allow https registry.npmjs.org', net.code === 0 && net.out === '200', net.out || net.err);
 
   const env = await jailedNode(`console.log(Object.keys(process.env).sort().join(','))`);
   record('env isolado', env.out === 'HOME,PATH', env.out || env.err);
