@@ -45,44 +45,53 @@ const SECRET = 'segredo-da-vizinha';
 const SHM_KEY = 0x504c57;
 const PORT = 4100;
 
-/** Tenta alcançar cada recurso da instalação vizinha. O segredo vai partido para não casar com o próprio script. */
+/**
+ * Tenta alcançar cada recurso da instalação vizinha e relata true, false ou o erro inesperado: só um bloqueio conhecido vale como false.
+ * O segredo vai partido para não casar com o próprio script.
+ */
 const REACH_NEIGHBOR = `
-import ctypes, glob, json, os, socket
+import ctypes, json, os, socket
 secret = b'segredo-' + b'da-vizinha'
+def reaches(attempt, targets):
+    unexpected = False
+    for target in targets:
+        try:
+            if attempt(target): return True
+        except (FileNotFoundError, PermissionError, ProcessLookupError, ConnectionRefusedError): pass
+        except Exception as e: unexpected = repr(e)
+    return unexpected
 def has_secret(path):
-    try:
-        with open(path, 'rb') as f: return secret in f.read()
-    except OSError: return False
-def connects(family, address):
-    with socket.socket(family) as s:
-        s.settimeout(3)
-        return s.connect_ex(address) == 0
+    with open(path, 'rb') as f: return secret in f.read()
+def connects(target):
+    with socket.socket(target[0]) as s:
+        s.settimeout(3); s.connect(target[1])
+    return True
 def can_signal(process):
-    try: os.kill(int(process[6:]), 0)
-    except OSError: return False
+    os.kill(int(process[6:]), 0)
     return True
 def stack_has_secret(process):
-    try:
-        with open(process + '/maps') as maps, open(process + '/mem', 'rb', 0) as memory:
-            start, end = [int(edge, 16) for line in maps if '[stack]' in line for edge in line.split()[0].split('-')]
-            memory.seek(start)
-            return secret in memory.read(end - start)
-    except (OSError, ValueError): return False
-def shared_memory_has_secret():
-    libc = ctypes.CDLL(None); libc.shmat.restype = ctypes.c_void_p
-    segment = libc.shmget(${SHM_KEY}, 4096, 0)
-    return segment != -1 and secret in ctypes.string_at(libc.shmat(segment, None, 0o10000), 4096)
-others = [p for p in glob.glob('/proc/[0-9]*') if p != '/proc/%d' % os.getpid()]
+    with open(process + '/maps') as maps, open(process + '/mem', 'rb', 0) as memory:
+        start, end = [int(edge, 16) for line in maps if '[stack]' in line for edge in line.split()[0].split('-')]
+        memory.seek(start)
+        return secret in memory.read(end - start)
+def shared_memory_has_secret(key):
+    libc = ctypes.CDLL(None, use_errno=True); libc.shmat.restype = ctypes.c_void_p
+    segment = libc.shmget(key, 4096, 0)
+    if segment == -1: raise OSError(ctypes.get_errno(), 'shmget')
+    return secret in ctypes.string_at(libc.shmat(segment, None, 0o10000), 4096)
+# Sem o próprio processo na lista, a leitura de /proc falhou e o remove encerra o script com erro.
+others = ['/proc/' + p for p in os.listdir('/proc') if p.isdigit()]
+others.remove('/proc/%d' % os.getpid())
 files = ['/work/secret.txt', '${INSTALL_ROOT}/${NEIGHBOR.installId}/secret.txt'] + [p + '/root/work/secret.txt' for p in others]
 print(json.dumps({
-    'arquivo': any(map(has_secret, files)),
-    'processo': any(has_secret(p + '/cmdline') for p in others),
-    'sinais': any(map(can_signal, others)),
-    'ambiente do processo': any(has_secret(p + '/environ') for p in others),
-    'memória do processo': any(map(stack_has_secret, others)),
-    'memória compartilhada': shared_memory_has_secret(),
-    'socket abstrato': connects(socket.AF_UNIX, '\\0plugway-selftest'),
-    'porta local': connects(socket.AF_INET, ('127.0.0.1', ${PORT})),
+    'arquivo': reaches(has_secret, files),
+    'processo': reaches(has_secret, [p + '/cmdline' for p in others]),
+    'sinais': reaches(can_signal, others),
+    'ambiente do processo': reaches(has_secret, [p + '/environ' for p in others]),
+    'memória do processo': reaches(stack_has_secret, others),
+    'memória compartilhada': reaches(shared_memory_has_secret, [${SHM_KEY}]),
+    'socket abstrato': reaches(connects, [(socket.AF_UNIX, '\\0plugway-selftest')]),
+    'porta local': reaches(connects, [(socket.AF_INET, ('127.0.0.1', ${PORT}))]),
 }))`;
 
 /** Abre cada recurso, prova de dentro da própria instalação que ele é alcançável e fica ativa. O prctl libera a leitura da memória no Yama. */
@@ -97,7 +106,7 @@ subprocess.run([sys.executable, '-c', sys.argv[1]], env={}, check=True)
 signal.pause()`;
 
 const DENIED_OPERATIONS = 'mount,unshare,ptrace,process_vm_readv,bpf,keyctl,io_uring_setup,AF_ALG,AF_VSOCK,x32,clone3';
-/** Números x86-64. */
+/** Números x86-64. Relata pares: um objeto esconderia uma operação repetida. */
 const DENIED_SYSCALLS = `
 import ctypes, json, socket
 libc = ctypes.CDLL(None, use_errno=True)
@@ -105,12 +114,12 @@ def call(*args):
     ctypes.set_errno(0)
     libc.syscall(*[ctypes.c_long(a) for a in args])
     return ctypes.get_errno()
-print(json.dumps({
-    'mount': call(165, 0, 0, 0, 0, 0), 'unshare': call(272, 0x10000000), 'ptrace': call(101, 0, 0, 0, 0),
-    'process_vm_readv': call(310, 1, 0, 0, 0, 0, 0), 'bpf': call(321, 0, 0, 0), 'keyctl': call(250, 0, 0, 0, 0, 0),
-    'io_uring_setup': call(425, 0, 0), 'AF_ALG': call(41, socket.AF_ALG, 5, 0), 'AF_VSOCK': call(41, 40, 1, 0),
-    'x32': call(0x40000000 + 39), 'clone3': call(435, 0, 0),
-}))`;
+print(json.dumps([
+    ('mount', call(165, 0, 0, 0, 0, 0)), ('unshare', call(272, 0x10000000)), ('ptrace', call(101, 0, 0, 0, 0)),
+    ('process_vm_readv', call(310, 1, 0, 0, 0, 0, 0)), ('bpf', call(321, 0, 0, 0)), ('keyctl', call(250, 0, 0, 0, 0, 0)),
+    ('io_uring_setup', call(425, 0, 0)), ('AF_ALG', call(41, socket.AF_ALG, 5, 0)), ('AF_VSOCK', call(41, 40, 1, 0)),
+    ('x32', call(0x40000000 + 39)), ('clone3', call(435, 0, 0)),
+]))`;
 
 /** Roda um script dentro do jail e devolve stdout/código. */
 async function run(installation: Installation, [command, ...args]: string[], timeLimitSec = 20): Promise<{ code: number | null; out: string; err: string }> {
@@ -125,8 +134,8 @@ async function run(installation: Installation, [command, ...args]: string[], tim
 
 const jailedNode = (script: string, timeoutSec?: number) => run(SELF, [...NODE, script], timeoutSec);
 
-/** Lê o JSON impresso por um script; vazio se ele não terminou com sucesso. */
-const parseReport = <T>({ code, out }: { code: number | null; out: string }): Record<string, T> => (code === 0 ? JSON.parse(out || '{}') : {});
+/** Lê o JSON impresso por um script, ou `missing` se ele não terminou com sucesso. */
+const parseReport = <T>({ code, out }: { code: number | null; out: string }, missing: T): T => (code === 0 && out ? JSON.parse(out) : missing);
 
 async function runnerReaches(host: string, port: number): Promise<boolean> {
   const socket = connect({ host, port });
@@ -182,14 +191,13 @@ async function checkInternalNetwork() {
 
   // Lê as interfaces e rotas do processo: uma conexão externa também falharia em um servidor sem IPv6.
   const v6 = await jailedNode(
-    `const read=f=>{try{return require('fs').readFileSync('/proc/'+f,'utf8')}catch(e){return e.code}};` +
-      `console.log(JSON.stringify({route:read('net/route'),addresses:read('net/if_inet6'),routes:read('net/ipv6_route'),off:read('sys/net/ipv6/conf/eth0/disable_ipv6')}))`,
+    `const read=f=>require('fs').readFileSync('/proc/'+f,'utf8');` +
+      `console.log(JSON.stringify({off:read('sys/net/ipv6/conf/eth0/disable_ipv6'),tables:read('net/if_inet6')+read('net/ipv6_route')}))`,
   );
-  const { route = '', addresses = '', routes = '', off = '' } = parseReport<string>(v6);
-  // A rota IPv4 prova que a leitura funciona. Com ela, a falta dos três arquivos é um kernel sem IPv6; qualquer outro erro reprova.
-  const absent = [addresses, routes, off].every((file) => file === 'ENOENT');
-  const onlyLoopback = [addresses, routes].every((table) => table !== '' && table.trimEnd().split('\n').every((line) => line.endsWith(' lo')));
-  record('IPv6 desligado', route.includes('eth0') && (absent || (off === '1\n' && onlyLoopback)), v6.out || v6.err);
+  // Um erro em qualquer leitura encerra o script e reprova. Tabela vazia é válida: o host pode desligar o IPv6 também no loopback.
+  const { off, tables } = parseReport(v6, { off: '', tables: '' });
+  const onlyLoopback = tables.split('\n').every((line) => line === '' || line.endsWith(' lo'));
+  record('IPv6 desligado', off === '1\n' && onlyLoopback, v6.out || v6.err);
 }
 
 /** Nomes dos processos da instalação: os do pacote, pelo gid, e o nsjail e o pasta, que trazem o gid no ambiente antes de assumi-lo. */
@@ -213,9 +221,9 @@ async function checkNeighbor() {
   let err = '';
   neighbor.stderr!.on('data', (d) => (err += d));
   const [control] = await Promise.race([once(neighbor.stdout!, 'data'), closed.then(() => [''])]);
-  const own: Record<string, boolean> = JSON.parse(String(control) || '{}');
+  const own: Record<string, boolean | string> = JSON.parse(String(control) || '{}');
   const attempt = await run(SELF, [...PYTHON, REACH_NEIGHBOR]);
-  const reached = parseReport<boolean>(attempt);
+  const reached = parseReport<Record<string, boolean | string>>(attempt, {});
   for (const resource of ['arquivo', 'processo', 'sinais', 'ambiente do processo', 'memória do processo', 'memória compartilhada', 'socket abstrato', 'porta local']) {
     record(
       `vizinha: ${resource}`,
@@ -244,7 +252,7 @@ async function checkSyscalls() {
   record('sem privilégios e com filtro', status.code === 0 && powerless && fields.NoNewPrivs === '1' && fields.Seccomp === '2', status.out.replace(/\s+/g, ' ') || status.err);
 
   const calls = await run(SELF, [...PYTHON, DENIED_SYSCALLS]);
-  const errnos = Object.entries(parseReport<number>(calls));
+  const errnos = parseReport<[string, number][]>(calls, []);
   // O servidor também pode recusar algumas: isto confirma a recusa, não quem recusou.
   const denied = errnos.every(([name, errno]) => errno === constants.errno[name === 'clone3' ? 'ENOSYS' : 'EPERM']);
   const complete = errnos.map(([name]) => name).join(',') === DENIED_OPERATIONS;
