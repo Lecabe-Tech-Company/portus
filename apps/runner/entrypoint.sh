@@ -9,8 +9,10 @@ if [ "${0##*/}" = pasta ]; then
   while read -r name < "/proc/$target/comm" && [ "$name" = nsjail ]; do sleep 0.01; done
   # uid 0 é o dono do user namespace do jail; o gid da instalação faz o firewall alcançar esta saída.
   # Depois da troca de uid, o pasta não pode ler /proc/<pid>/ns e, por isso, não vigia o fim do processo: o kernel o encerra
-  # quando o nsjail morre. Trocar de gid apaga o pdeathsig; o setpriv troca antes e o define de novo.
+  # quando o nsjail morre. Trocar de gid apaga o pdeathsig; o setpriv troca antes e o define de novo. O nsjail pode ter morrido
+  # antes disso, sem gerar sinal: a rede só é aberta se ele ainda for o pai.
   exec setpriv --regid "${PLUGWAY_JAIL_GID:?}" --clear-groups --pdeathsig KILL \
+    /bin/sh -c 'read -r parent < "/proc/$PPID/comm" && [ "$parent" = nsjail ] && exec "$@"' sh \
     /usr/local/libexec/passt/pasta --config-net -f -q --runas "0:$PLUGWAY_JAIL_GID" --no-netns-quit \
     -4 --no-map-gw --no-dhcp -t none -u none -T none -U none \
     -a 10.255.255.2 -n 255.255.255.0 -g 10.255.255.1 -I eth0 --dns-forward 10.255.255.53 "$target"
@@ -26,9 +28,10 @@ firewall_state() {
     printf '%s\n' "$save"
     printf '%s\n' "$table" | awk -v uid_jump="-A OUTPUT -m owner --uid-owner $JAIL_IDS -j PLUGWAY_JAIL" \
       -v gid_jump="-A OUTPUT -m owner --gid-owner $JAIL_IDS -j PLUGWAY_JAIL" '
+      /^:OUTPUT DROP / { closed = 1 }
       /^-A OUTPUT / { output[++outputs] = $0 }
       /^-A PLUGWAY_JAIL / { print; chain_seen = 1 }
-      END { if (output[1] != uid_jump || output[2] != gid_jump || !chain_seen) exit 1 }
+      END { if (output[1] != uid_jump || output[2] != gid_jump || !chain_seen || !closed) exit 1 }
     ' || return 1
   done
 }
@@ -58,17 +61,20 @@ case "${1:-}" in
 esac
 
 # Por uid para o processo e por gid para o pasta, que é quem abre as conexões no contêiner.
+# O resto da saída é negado, menos a do próprio runner: perder uma regra fecha a saída dos pacotes ativos, em vez de abri-la.
 filter_output() {
+  "$1" -A PLUGWAY_JAIL -j ACCEPT && "$1" -A OUTPUT -m owner ! --gid-owner "$JAIL_IDS" -j ACCEPT || return 1
   for owner in gid uid; do
     "$1" -D OUTPUT -m owner "--$owner-owner" "$JAIL_IDS" -j PLUGWAY_JAIL 2>/dev/null || :
     "$1" -I OUTPUT 1 -m owner "--$owner-owner" "$JAIL_IDS" -j PLUGWAY_JAIL || return 1
   done
+  "$1" -P OUTPUT DROP
 }
 
 apply_v4() {
   iptables -N PLUGWAY_JAIL 2>/dev/null || iptables -F PLUGWAY_JAIL || return 1
   # DNS embutido do Docker (127.0.0.11, porta aleatória via NAT).
-  iptables -A PLUGWAY_JAIL -d 127.0.0.11/32 -j RETURN || return 1
+  iptables -A PLUGWAY_JAIL -d 127.0.0.11/32 -j ACCEPT || return 1
   for net in 0.0.0.0/8 10.0.0.0/8 100.64.0.0/10 127.0.0.0/8 169.254.0.0/16 172.16.0.0/12 192.168.0.0/16 224.0.0.0/4 240.0.0.0/4; do
     iptables -A PLUGWAY_JAIL -d "$net" -j REJECT || return 1
   done
@@ -88,8 +94,8 @@ apply_extra() {
   extra=$(printf '%s' "${RUNNER_DENY_EXTRA:-}" | tr ',' ' ') || return 1
   for net in $extra; do
     case "$net" in
-      *:*) ip6tables -A PLUGWAY_JAIL -d "$net" -j REJECT || return 1 ;;
-      *) iptables -A PLUGWAY_JAIL -d "$net" -j REJECT || return 1 ;;
+      *:*) ip6tables -I PLUGWAY_JAIL -d "$net" -j REJECT || return 1 ;;
+      *) iptables -I PLUGWAY_JAIL -d "$net" -j REJECT || return 1 ;;
     esac
   done
 }

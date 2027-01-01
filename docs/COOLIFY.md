@@ -55,13 +55,7 @@ sysctl user.max_user_namespaces
 ls -l /dev/net/tun
 ```
 
-- `kernel.apparmor_restrict_unprivileged_userns = 1` (Ubuntu 23.10+) **bloqueia** o sandbox. Libere:
-
-  ```sh
-  echo 'kernel.apparmor_restrict_unprivileged_userns=0' | sudo tee /etc/sysctl.d/60-plugway-userns.conf
-  sudo sysctl --system
-  ```
-
+- `kernel.apparmor_restrict_unprivileged_userns = 1` (Ubuntu 23.10+) pode impedir o sandbox. Não desligue: a trava protege o servidor inteiro. Siga com o deploy e decida pelo resultado da Etapa 8.1.
 - `user.max_user_namespaces` precisa ser maior que `0` (o padrão já é).
 - Se `/dev/net/tun` não existir, os conectores de pacote são recusados. Carregue o módulo, também após reiniciar:
 
@@ -308,7 +302,7 @@ Abra no navegador (ou `curl`):
    SELFTEST_DENY="<ip-postgres>:5432,<ip-redis>:6379,<ip-api>:3001,<ip-publico>:8000,<ip-publico>:22,169.254.169.254:80" node dist/selftest.js
    ```
 
-   **Qualquer `FAIL` = não libere o cadastro público.** Veja a seção de problemas abaixo.
+   **Qualquer `FAIL` = não libere o cadastro público.** Veja a seção de problemas abaixo. `SKIP` também não aprova: nem o runner alcançou o alvo. Confira o IP e a porta; se estiverem certos, registre o alvo como não verificado.
 
 ---
 
@@ -395,9 +389,9 @@ Alguns MCPs remotos (ex. GitHub, Notion, Linear) exigem login OAuth do usuário 
 | Login funciona mas desloga ao recarregar | `APP_URL` diferente do domínio acessado | `APP_URL` precisa ser exatamente `https://plugway.lecabe.com.br` |
 | OAuth de terceiro volta com erro `redirect_uri` | callback cadastrado errado no provedor | use exatamente `https://plugway.lecabe.com.br/api/oauth/upstream/callback` |
 
-### Último recurso para o runner
+### Se o `selftest` continuar falhando
 
-Se o `selftest` continuar falhando por permissão mesmo com as Etapas 0.2 e 0.3 corretas, edite `docker-compose.yml` no serviço `plugway-runner` e adicione `privileged: true`. Isso reduz o isolamento do container do runner (os MCPs continuam presos no nsjail), então registre a decisão no SPEC §14.
+Com as Etapas 0.2 e 0.3 corretas e falha por permissão, pare aqui. Os conectores de pacote ficam recusados, e o resto do site funciona. Guarde a saída e compare as alternativas da [SPEC §15](../SPEC.md#15-perguntas-em-aberto) antes de mudar qualquer proteção. Não adicione `privileged: true`.
 
 ---
 
@@ -411,7 +405,7 @@ Se o `selftest` continuar falhando por permissão mesmo com as Etapas 0.2 e 0.3 
 - [ ] Domínio só no `gateway`; **Connect To Predefined Network** ligado
 - [ ] Todos os 5 serviços healthy
 - [ ] `/api/health` e `/mcp/health` ok; `sandbox.ok = true` no MCP para liberar conectores de pacote
-- [ ] `node dist/selftest.js` sem `FAIL` (inclusive com `SELFTEST_DENY`)
+- [ ] `node dist/selftest.js` sem `FAIL` (inclusive com `SELFTEST_DENY`) e cada `SKIP` conferido
 - [ ] Conta admin criada, com MFA ativo
 - [ ] MCP de teste instalado e chamado por um agente
 - [ ] Resend verificada (antes de abrir cadastro público)

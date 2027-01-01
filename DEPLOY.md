@@ -61,7 +61,7 @@ Uma transação interrompida após a gravação do ZIP, ou a exclusão de uma co
     node dist/selftest.js
     ```
 
-    Esperado: `N/N verificações passaram`. Qualquer `FAIL` bloqueia a fase 4.
+    Esperado: `N/N verificações passaram`. Qualquer `FAIL` bloqueia a fase 4. `SKIP` não é aprovação: o alvo não foi verificado, porque nem o runner o alcança.
     Para testar também os IPs internos do Coolify, passe-os explicitamente:
 
     ```sh
@@ -98,16 +98,13 @@ security_opt: [seccomp=unconfined, apparmor=unconfined, systempaths=unconfined]
 | `CHOWN` | O runner entrega a pasta de cada instalação ao uid dela | Nenhum pacote inicia |
 | `MKNOD` e `c 10:200` | O entrypoint cria `/dev/net/tun`, usado pelo `pasta` de cada processo | Sem rede própria; pacotes recusados |
 | `seccomp` liberado | O nsjail monta a raiz do processo e troca para ela | Nenhum pacote inicia |
-| `apparmor` e `systempaths` liberados | O nsjail cria namespaces e monta o `/proc` do processo | Depende do host; ver SPEC §15 antes de retirar |
+| `apparmor` e `systempaths` liberados | Hipótese: o nsjail cria namespaces e monta o `/proc` do processo | Não comprovado: a sonda passou sem `systempaths` no Docker local, e `apparmor` não foi testado (SPEC §15) |
 
 As demais capabilities ficam fora, inclusive `DAC_OVERRIDE`: o runner não lê nem apaga o conteúdo das pastas de instalação. Os processos dos pacotes não recebem nenhum desses privilégios e têm um filtro de operações próprio (SPEC §9.1).
 
 O host precisa do módulo `tun`. Confira antes do deploy com `ls -l /dev/net/tun`; se o arquivo não existir, rode `sudo modprobe tun` e inclua `tun` em `/etc/modules-load.d/`. Sem o módulo, o runner continua respondendo, mas recusa os conectores de pacote.
 
-Se o `selftest` falhar por falta de permissão no host:
-
-- **Ubuntu 23.10+**: verificar `sysctl kernel.apparmor_restrict_unprivileged_userns`. Se for `1`, o host bloqueia user namespaces; ajustar para `0` ou criar perfil AppArmor para o runner.
-- Último recurso: `privileged: true` no runner (registrar no SPEC §14 se for necessário).
+Se o `selftest` falhar por falta de permissão no host, mantenha os conectores de pacote recusados e guarde a saída. Não use `privileged: true` nem desligue `kernel.apparmor_restrict_unprivileged_userns`, que protege o servidor inteiro: compare antes as alternativas da SPEC §15 e registre a decisão.
 
 ## Problemas comuns
 

@@ -1,7 +1,7 @@
 import { execFile, spawn, type ChildProcess } from 'node:child_process';
 import { once } from 'node:events';
 import { mkdirSync, chownSync, existsSync, readFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { extname, join } from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
 import type { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js';
@@ -38,6 +38,15 @@ ERRNO(1) {
 }
 ERRNO(38) { clone3 }
 DEFAULT ALLOW`;
+
+/** Só entrega o processo ao pacote com a rede pronta: a rota para 10.255.255.1 é o último passo do pasta. */
+const WAIT_FOR_NETWORK = `
+until /usr/bin/grep -q 01FFFF0A /proc/net/route; do
+  [ $((tries += 1)) -lt 80 ] || { echo 'a rede do processo não ficou pronta' >&2; exit 1; }
+  /usr/bin/sleep 0.05
+done
+unset PWD tries
+exec "$@"`;
 
 export interface JailSpec {
   /** Id estável da instalação; vira o diretório /work. */
@@ -92,17 +101,20 @@ function checkProtection(): Promise<boolean> {
   });
 }
 
+/** Em modo once, o nsjail 3.6 aplica os limites ao filho direto, não ao PID do transporte. O outro filho é o pasta. */
+export function processCgroup(pid: number): string | undefined {
+  const children = readFileSync(`/proc/${pid}/task/${pid}/children`, 'utf8').trim().split(/\s+/);
+  return children.map((child) => join(CGROUP_JAILS, `NSJAIL.${child}`)).find((group) => existsSync(group));
+}
+
 function processLimitsReady(pid: number): boolean {
   try {
-    // Em modo once, o nsjail 3.6 aplica os limites ao filho direto, não ao PID do transporte. O outro filho é o pasta.
-    const children = readFileSync(`/proc/${pid}/task/${pid}/children`, 'utf8').trim().split(/\s+/);
-    const child = children.find((candidate) => existsSync(join(CGROUP_JAILS, `NSJAIL.${candidate}`)));
-    if (!child) return false;
-    const group = join(CGROUP_JAILS, `NSJAIL.${child}`);
+    const group = processCgroup(pid);
+    if (!group) return false;
     if (!Object.entries(PROCESS_LIMITS).every(([file, expected]) => readFileSync(join(group, file), 'utf8').trim() === expected)) {
       return false;
     }
-    return readFileSync(join(group, 'cgroup.procs'), 'utf8').trim().split(/\s+/).includes(child);
+    return readFileSync(join(group, 'cgroup.procs'), 'utf8').trim().split(/\s+/).includes(extname(group).slice(1));
   } catch {
     return false;
   }
@@ -176,6 +188,7 @@ export function jailArgs(spec: JailSpec): string[] {
     '-B', `${dir}:/work`,
     ...Object.entries(env).flatMap(([k, v]) => ['-E', `${k}=${v}`]),
     '--',
+    '/bin/sh', '-c', WAIT_FOR_NETWORK, 'sh',
     spec.command,
     ...spec.args,
   ];
@@ -197,9 +210,8 @@ async function probeSandbox(): Promise<string | undefined> {
     const child = spawnJailed({
       installId: 'healthcheck',
       uid: JAIL_DIAGNOSTIC_UID_MIN,
-      command: '/bin/sh',
-      // Só termina com a rede própria configurada; o endereço é o que o entrypoint passa ao pasta.
-      args: ['-c', 'until grep -q 10.255.255.2 /proc/net/fib_trie; do sleep 0.05; done'],
+      command: '/bin/true',
+      args: [],
       timeLimitSec: 5,
     });
     child.stdout?.resume();
