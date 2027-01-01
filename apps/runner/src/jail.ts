@@ -45,7 +45,6 @@ until /usr/bin/grep -q 01FFFF0A /proc/net/route; do
   [ $((tries += 1)) -lt 80 ] || { echo 'a rede do processo não ficou pronta' >&2; exit 1; }
   /usr/bin/sleep 0.05
 done
-unset PWD tries
 exec "$@"`;
 
 export interface JailSpec {
@@ -156,7 +155,8 @@ export function jailArgs(spec: JailSpec): string[] {
   mkdirSync(dir, { recursive: true, mode: 0o700 });
   chownSync(dir, spec.uid, spec.uid);
 
-  const env = { HOME: '/work', PATH: JAIL_PATH, ...spec.env };
+  const base = { HOME: '/work', PATH: JAIL_PATH };
+  const assignments = (env: Record<string, string>) => Object.entries(env).map(([k, v]) => `${k}=${v}`);
   return [
     PRODUCTION ? '--run-protected-jail' : '--run-jail', String(spec.uid),
     '--mode', 'o',
@@ -186,9 +186,11 @@ export function jailArgs(spec: JailSpec): string[] {
     '-R', '/dev/random',
     '-T', '/tmp',
     '-B', `${dir}:/work`,
-    ...Object.entries(env).flatMap(([k, v]) => ['-E', `${k}=${v}`]),
+    ...assignments(base).flatMap((assignment) => ['-E', assignment]),
     '--',
     '/bin/sh', '-c', WAIT_FOR_NETWORK, 'sh',
+    // A configuração do pacote só entra depois da espera: nem altera os comandos dela, nem chega incompleta.
+    '/usr/bin/env', '-i', '--', ...assignments({ ...base, ...spec.env }),
     spec.command,
     ...spec.args,
   ];
