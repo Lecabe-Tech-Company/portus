@@ -47,7 +47,7 @@ Uma transação interrompida após a gravação do ZIP, ou a exclusão de uma co
    - `ENCRYPTION_KEY` = `openssl rand -base64 32` — cifra segredos dos MCPs e tokens OAuth. **Perder ou trocar esta chave invalida todos os segredos salvos.**
    - `ADMIN_EMAILS` = emails que viram admin ao se cadastrar (separados por vírgula). Admin precisa ativar MFA para abrir o painel.
    - `RESEND_API_KEY` e `MAIL_FROM` — confirmação de email e reset de senha. Sem a chave, os links saem só no log da api.
-   - `RUNNER_DENY_EXTRA` = `<IP público do servidor>/32` — sem isso, os jails alcançam o painel do Coolify (:8000), SSH e portas publicadas do host
+   - `RUNNER_DENY_EXTRA` = `<IP público do servidor>/32` — sem isso, os jails alcançam o painel do Coolify (:8000), SSH e portas publicadas do host. Até 23 faixas IPv4 e 26 IPv6; acima disso, os pacotes são recusados ([detalhes](docs/ENV.md#runner_deny_extra))
    - limites opcionais do contêiner: `RUNNER_MEM_LIMIT` (padrão `4g`), `RUNNER_CPUS` (`2`)
    - limites por processo: `RUNNER_JAIL_MEM_MB` (`512` MiB, sem swap), `RUNNER_JAIL_PIDS` (`128`), `RUNNER_JAIL_CPU_MS` (`500` ms de CPU por segundo). Use inteiros positivos.
 8. **Deploy**.

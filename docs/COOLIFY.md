@@ -219,7 +219,7 @@ Resource `plugway` → aba **Environment Variables**. O Coolify já lista as var
 | `APP_URL` | `https://plugway.lecabe.com.br` | sim | sem barra no final |
 | `ENCRYPTION_KEY` | gerada na Etapa 2 | sim | **nunca trocar depois** |
 | `RUNNER_SHARED_SECRET` | gerada na Etapa 2 | sim | |
-| `RUNNER_DENY_EXTRA` | `<IP público>/32` — Etapa 0.4 | sim (segurança) | ex. `203.0.113.10/32` |
+| `RUNNER_DENY_EXTRA` | `<IP público>/32` — Etapa 0.4 | sim (segurança) | ex. `203.0.113.10/32`. Até 23 faixas IPv4 e 26 IPv6; acima disso, os pacotes são recusados ([detalhes](ENV.md#runner_deny_extra)) |
 | `ADMIN_EMAILS` | seu email, ex. `voce@lecabe.com.br` | recomendado | quem se cadastrar com esse email vira admin |
 | `RESEND_API_KEY` | chave da Resend (Etapa 6) | recomendado | sem ela os emails só saem no log |
 | `MAIL_FROM` | `Plugway <no-reply@lecabe.com.br>` | não | domínio precisa estar verificado na Resend |
