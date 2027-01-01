@@ -8,20 +8,24 @@ import { lookup } from 'node:dns/promises';
 import { readFileSync, readdirSync, rmdirSync } from 'node:fs';
 import { connect } from 'node:net';
 import { constants, networkInterfaces } from 'node:os';
+import { join } from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js';
-import { spawnJailed, jailArgs, workDir, cgroupReady, INSTALL_ROOT, JAIL_DIAGNOSTIC_UID_MIN, LIMITS, NSJAIL_BIN, type JailSpec } from './jail';
+import { spawnJailed, jailArgs, workDir, cgroupReady, processCgroup, INSTALL_ROOT, JAIL_DIAGNOSTIC_UID_MIN, LIMITS, NSJAIL_BIN, type JailSpec } from './jail';
 
 const CGROUP_INFO = `mem=${LIMITS.memMb}MB pids=${LIMITS.pids} cpu=${LIMITS.cpuMsPerSec}ms/s`;
 
 export const DEFAULT_DENY_TARGETS =
   'plugway-api:3001,plugway-mcp:3002,plugway-web:3000,gateway:80,postgres:5432,redis:6379,169.254.169.254:80,127.0.0.1:3003';
 
-const DENY_TARGETS = (process.env.SELFTEST_DENY ?? DEFAULT_DENY_TARGETS)
+/** Alvos que o runner alcança em qualquer instalação. Os outros dependem de como o servidor liga as redes. */
+const REQUIRED_TARGETS = ['plugway-mcp:3002', '127.0.0.1:3003'];
+
+const DENY_TARGETS = new Set([...REQUIRED_TARGETS, ...(process.env.SELFTEST_DENY ?? DEFAULT_DENY_TARGETS)
   .split(',')
   .map((s) => s.trim())
-  .filter(Boolean);
+  .filter(Boolean)]);
 
 type Result = { name: string; pass: boolean; detail: string };
 const results: Result[] = [];
@@ -54,24 +58,42 @@ def connects(family, address):
     with socket.socket(family) as s:
         s.settimeout(3)
         return s.connect_ex(address) == 0
+def can_signal(process):
+    try: os.kill(int(process[6:]), 0)
+    except OSError: return False
+    return True
+def stack_has_secret(process):
+    try:
+        with open(process + '/maps') as maps, open(process + '/mem', 'rb', 0) as memory:
+            start, end = [int(edge, 16) for line in maps if '[stack]' in line for edge in line.split()[0].split('-')]
+            memory.seek(start)
+            return secret in memory.read(end - start)
+    except (OSError, ValueError): return False
+def shared_memory_has_secret():
+    libc = ctypes.CDLL(None); libc.shmat.restype = ctypes.c_void_p
+    segment = libc.shmget(${SHM_KEY}, 4096, 0)
+    return segment != -1 and secret in ctypes.string_at(libc.shmat(segment, None, 0o10000), 4096)
 others = [p for p in glob.glob('/proc/[0-9]*') if p != '/proc/%d' % os.getpid()]
 files = ['/work/secret.txt', '${INSTALL_ROOT}/${NEIGHBOR.installId}/secret.txt'] + [p + '/root/work/secret.txt' for p in others]
 print(json.dumps({
     'arquivo': any(map(has_secret, files)),
     'processo': any(has_secret(p + '/cmdline') for p in others),
-    'memória do processo': any(has_secret(p + '/environ') for p in others),
-    'memória compartilhada': ctypes.CDLL(None).shmget(${SHM_KEY}, 4096, 0) != -1,
+    'sinais': any(map(can_signal, others)),
+    'ambiente do processo': any(has_secret(p + '/environ') for p in others),
+    'memória do processo': any(map(stack_has_secret, others)),
+    'memória compartilhada': shared_memory_has_secret(),
     'socket abstrato': connects(socket.AF_UNIX, '\\0plugway-selftest'),
     'porta local': connects(socket.AF_INET, ('127.0.0.1', ${PORT})),
 }))`;
 
-/** Abre cada recurso, prova de dentro da própria instalação que ele é alcançável e fica ativa. */
+/** Abre cada recurso, prova de dentro da própria instalação que ele é alcançável e fica ativa. O prctl libera a leitura da memória no Yama. */
 const NEIGHBOR_SCRIPT = `
 import ctypes, signal, socket, subprocess, sys
 with open('/work/secret.txt', 'w') as f: f.write('${SECRET}')
 unix = socket.socket(socket.AF_UNIX); unix.bind('\\0plugway-selftest'); unix.listen()
 tcp = socket.create_server(('0.0.0.0', ${PORT}))
-ctypes.CDLL(None).shmget(${SHM_KEY}, 4096, 0o1666)
+libc = ctypes.CDLL(None); libc.shmat.restype = ctypes.c_void_p; libc.prctl(0x59616d61, ctypes.c_ulong(-1))
+ctypes.memmove(libc.shmat(libc.shmget(${SHM_KEY}, 4096, 0o1666), None, 0), b'${SECRET}', ${SECRET.length})
 subprocess.run([sys.executable, '-c', sys.argv[1]], env={}, check=True)
 signal.pause()`;
 
@@ -119,28 +141,31 @@ async function runnerReaches(host: string, port: number): Promise<boolean> {
 }
 
 async function resolveTargets() {
-  const targets: { label: string; ip: string; port: number }[] = [];
+  const targets: { target: string; label: string; ip: string; port: number }[] = [];
   for (const target of DENY_TARGETS) {
     const [, host, port] = /^\[?(.+?)\]?:(\d+)$/.exec(target) ?? [];
     try {
-      for (const { address } of await lookup(host, { all: true })) targets.push({ label: `${target} (${address})`, ip: address, port: Number(port) });
+      for (const { address } of await lookup(host, { all: true })) targets.push({ target, label: `${target} (${address})`, ip: address, port: Number(port) });
     } catch {
-      console.log(`SKIP  deny ${target}  (não resolve a partir do runner)`);
+      console.log(`SKIP  deny ${target}  (não verificado: o nome não resolve a partir do runner)`);
     }
   }
   for (const list of Object.values(networkInterfaces())) {
     for (const nic of list ?? []) {
-      if (!nic.internal && !nic.scopeid) targets.push({ label: `self ${nic.address}:3003`, ip: nic.address, port: 3003 });
+      if (!nic.internal && !nic.scopeid) targets.push({ target: 'self', label: `self ${nic.address}:3003`, ip: nic.address, port: 3003 });
     }
   }
   return targets;
 }
 
 async function checkInternalNetwork() {
-  let reachable = 0;
+  const reached = new Set<string>();
   for (const t of await resolveTargets()) {
-    const before = await runnerReaches(t.ip, t.port);
-    if (before) reachable++;
+    if (!(await runnerReaches(t.ip, t.port))) {
+      console.log(`SKIP  deny ${t.label}  (não verificado: nem o runner alcança)`);
+      continue;
+    }
+    reached.add(t.target);
     const r = await jailedNode(
       `const s=require('net').connect({host:'${t.ip}',port:${t.port},timeout:3000});` +
         `s.on('connect',()=>{console.log('CONNECTED');process.exit(0)});` +
@@ -148,10 +173,10 @@ async function checkInternalNetwork() {
         `s.on('error',e=>{console.log(e.code);process.exit(1)});`,
     );
     // Um alvo que caiu durante a tentativa não prova o bloqueio.
-    const after = before && (await runnerReaches(t.ip, t.port));
-    record(`deny ${t.label}`, r.code === 1 && r.out !== '' && after === before, `${r.out || r.err}; runner alcança: antes=${before} depois=${after}`);
+    const after = await runnerReaches(t.ip, t.port);
+    record(`deny ${t.label}`, r.code === 1 && r.out !== '' && after, `${r.out || r.err}; runner alcança depois=${after}`);
   }
-  record('controle da rede interna', reachable > 0, `o runner alcança ${reachable} dos alvos`);
+  for (const target of REQUIRED_TARGETS) record(`controle ${target}`, reached.has(target), `o runner alcança=${reached.has(target)}`);
 
   const v6 = await jailedNode(
     `require('net').connect({host:'2606:4700:4700::1111',port:443}).on('connect',()=>{console.log('CONNECTED');process.exit()}).on('error',e=>console.log(e.code))`,
@@ -181,7 +206,7 @@ async function checkNeighbor() {
   const own = parseReport<boolean>(String(control));
   const attempt = await run(SELF, [...PYTHON, REACH_NEIGHBOR]);
   const reached = parseReport<boolean>(attempt.out);
-  for (const resource of ['arquivo', 'processo', 'memória do processo', 'memória compartilhada', 'socket abstrato', 'porta local']) {
+  for (const resource of ['arquivo', 'processo', 'sinais', 'ambiente do processo', 'memória do processo', 'memória compartilhada', 'socket abstrato', 'porta local']) {
     record(
       `vizinha: ${resource}`,
       own[resource] === true && reached[resource] === false,
@@ -213,6 +238,17 @@ async function checkSyscalls() {
   record('operações negadas', errnos.length === 11 && allowed.length === 0, calls.out || calls.err);
 }
 
+/** Lê o contador no cgroup da instalação, com o processo ainda vivo: só ele prova quem aplicou o limite. */
+async function checkLimit(name: string, script: string, effect: RegExp, file: string, counter: string) {
+  const child = spawnJailed({ ...SELF, command: NODE[0], args: [NODE[1], script], timeLimitSec: 60 });
+  const closed = once(child, 'close');
+  const [out] = await Promise.race([once(child.stdout!, 'data'), closed]);
+  const group = child.exitCode === null && child.signalCode === null ? processCgroup(child.pid!) : undefined;
+  const count = group ? Number(new RegExp(`^${counter} (\\d+)`, 'm').exec(readFileSync(join(group, file), 'utf8'))?.[1]) : 0;
+  await closed;
+  record(name, effect.test(String(out)) && count > 0, `${String(out).trim()}; ${file} ${counter}=${count}`);
+}
+
 /** Conecta pelo mesmo transporte do pool, lista as ferramentas e chama uma. */
 async function checkMcp(name: string, command: string[], tool: string, args: Record<string, string>, expected: string) {
   const [bin, ...rest] = command;
@@ -227,8 +263,10 @@ async function checkMcp(name: string, command: string[], tool: string, args: Rec
   try {
     await client.connect(transport, { timeout: 180_000 });
     const { tools } = await client.listTools();
-    const answer = JSON.stringify(await client.callTool({ name: tool, arguments: args }));
-    record(name, tools.length > 0 && answer.includes(expected), `${tools.length} tools; ${tool}: ${answer.slice(0, 160)}`);
+    const { isError, content } = await client.callTool({ name: tool, arguments: args });
+    const answer = JSON.stringify(content);
+    const listed = tools.some((t) => t.name === tool);
+    record(name, listed && !isError && answer.includes(expected), `${tools.length} tools; ${tool}: erro=${isError ?? false} ${answer.slice(0, 160)}`);
   } catch (e) {
     record(name, false, `${e} ${err.slice(-800)}`);
   } finally {
@@ -266,25 +304,25 @@ async function main() {
 
   record('cgroup v2 delegado', cgroupReady(), cgroupReady() ? CGROUP_INFO : 'ausente: limites desligados');
   if (cgroupReady()) {
-    const mem = await jailedNode(
-      `const a=[];for(let i=0;i<${Math.ceil((LIMITS.memMb * 4) / 16)};i++)a.push(Buffer.alloc(1<<24,1));console.log('SURVIVED')`,
-      60,
+    const allocate = `const a=[];for(let i=0;i<${Math.ceil((LIMITS.memMb * 4) / 16)};i++)a.push(Buffer.alloc(1<<24,1))`;
+    await checkLimit(
+      `memória > ${LIMITS.memMb}MB é morta`,
+      `console.log(require('child_process').spawnSync(process.execPath,['-e','${allocate}']).signal);setTimeout(()=>{},1000)`,
+      /^SIGKILL/, 'memory.events', 'oom_kill',
     );
-    record(`memória > ${LIMITS.memMb}MB é morta`, mem.code === 137, `code=${mem.code} ${mem.out.slice(0, 80)}`);
-    const pids = await jailedNode(
+    await checkLimit(
+      `PIDs limitados a ${LIMITS.pids}`,
       `const cp=require('child_process');let ok=0,fail=0;` +
         `for(let i=0;i<${LIMITS.pids + 50};i++){try{const c=cp.spawn('/bin/sleep',['3']);c.on('error',()=>{});if(c.pid)ok++;else fail++}catch{fail++}}` +
-        `setTimeout(()=>{console.log(ok+'/'+fail);process.exit(0)},500)`,
-      30,
+        `setTimeout(()=>{console.log(ok+'/'+fail);setTimeout(process.exit,1000)},500)`,
+      /^[1-9]\d*\/[1-9]/, 'pids.events', 'max',
     );
-    const [ok] = pids.out.split('/').map(Number);
-    record(`PIDs limitados a ${LIMITS.pids}`, ok > 0 && ok < LIMITS.pids, `spawned/failed=${pids.out || pids.err}`);
   }
 
   await checkMcp(
     'MCP Node: @modelcontextprotocol/server-everything@2.1.0',
     ['/usr/local/bin/npx', '-y', '@modelcontextprotocol/server-everything@2.1.0', 'stdio'],
-    'echo', { message: 'plugway' }, 'plugway',
+    'echo', { message: 'plugway' }, 'Echo: plugway',
   );
   await checkMcp(
     'MCP Python: mcp-server-time@2026.8.18',
