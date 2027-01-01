@@ -200,19 +200,28 @@ async function checkInternalNetwork() {
   record('IPv6 desligado', off === '1\n' && onlyLoopback, v6.out || v6.err);
 }
 
-/** Nomes dos processos da instalação: os do pacote, pelo gid, e o nsjail e o pasta, que trazem o gid no ambiente antes de assumi-lo. */
-function installationProcesses({ uid }: Installation): string[] {
+/** Processos da instalação: os do pacote, pelo gid, e o nsjail e o pasta, que trazem o gid no ambiente antes de assumi-lo. */
+function installationProcesses({ uid }: Installation): { name: string; state?: string; parent?: number; id?: string }[] {
   return readdirSync('/proc').filter((entry) => /^\d+$/.test(entry)).flatMap((pid) => {
     try {
       const status = readFileSync(`/proc/${pid}/status`, 'utf8');
       const starting = status.includes('\nGid:\t0\t') && readFileSync(`/proc/${pid}/environ`, 'utf8').includes(`PLUGWAY_JAIL_GID=${uid}\0`);
-      return starting || status.includes(`\nGid:\t${uid}\t`) ? [/^Name:\t(.*)$/m.exec(status)![1]] : [];
+      if (!starting && !status.includes(`\nGid:\t${uid}\t`)) return [];
+      // Campos de /proc/<pid>/stat depois do nome: estado, pai e, na posição 22 da linha, o instante de início.
+      const [state, parent, ...rest] = readFileSync(`/proc/${pid}/stat`, 'utf8').split(') ').at(-1)!.split(' ');
+      return [{ name: /^Name:\t(.*)$/m.exec(status)![1], state, parent: Number(parent), id: `${pid}@${rest[17]}` }];
     } catch (e) {
       // Só o fim do processo durante a leitura o tira da conta: outro erro não prova que ele saiu.
-      return ['ENOENT', 'ESRCH'].includes((e as NodeJS.ErrnoException).code ?? '') ? [] : [`ilegível ${pid}`];
+      return ['ENOENT', 'ESRCH'].includes((e as NodeJS.ErrnoException).code ?? '') ? [] : [{ name: `ilegível ${pid}` }];
     }
   });
 }
+
+/** O pacote em execução. O pid com o instante de início não se repete: o mesmo valor antes e depois prova que ele viveu durante a tentativa. */
+const activePackage = (installation: Installation, supervisor: number) =>
+  installationProcesses(installation).find((p) => p.parent === supervisor && p.name === 'python3' && p.state !== 'Z')?.id;
+
+const RESOURCES = ['arquivo', 'processo', 'sinais', 'ambiente do processo', 'memória do processo', 'memória compartilhada', 'socket abstrato', 'porta local'];
 
 async function checkNeighbor() {
   const args = [PYTHON[1], NEIGHBOR_SCRIPT, REACH_NEIGHBOR, SECRET];
@@ -222,26 +231,32 @@ async function checkNeighbor() {
   neighbor.stderr!.on('data', (d) => (err += d));
   const [control] = await Promise.race([once(neighbor.stdout!, 'data'), closed.then(() => [''])]);
   const own: Record<string, boolean | string> = JSON.parse(String(control) || '{}');
+  const complete = RESOURCES.every((resource) => own[resource] === true);
+  const owner = activePackage(NEIGHBOR, neighbor.pid!);
   const attempt = await run(SELF, [...PYTHON, REACH_NEIGHBOR]);
+  const ownerAfter = activePackage(NEIGHBOR, neighbor.pid!);
+  const stayed = owner !== undefined && owner === ownerAfter;
   const reached = parseReport<Record<string, boolean | string>>(attempt, {});
-  for (const resource of ['arquivo', 'processo', 'sinais', 'ambiente do processo', 'memória do processo', 'memória compartilhada', 'socket abstrato', 'porta local']) {
+  for (const resource of RESOURCES) {
     record(
       `vizinha: ${resource}`,
-      own[resource] === true && reached[resource] === false,
-      `dona ${own[resource] ?? err.slice(-200)}, outra instalação ${reached[resource] ?? attempt.err.slice(-200)}`,
+      complete && stayed && reached[resource] === false,
+      `dona ${own[resource] ?? err.slice(-200)}, outra instalação ${reached[resource] ?? attempt.err.slice(-200)}; dona viva antes=${owner} depois=${ownerAfter}`,
     );
   }
 
   const before = installationProcesses(NEIGHBOR);
+  const active = owner !== undefined && activePackage(NEIGHBOR, neighbor.pid!) === owner;
   neighbor.kill('SIGKILL');
-  await closed;
+  // Outro sinal, ou nenhum, mostra que a dona saiu antes: não haveria encerramento a medir.
+  const [, signal] = await closed;
   const deadline = Date.now() + 5000;
   while (installationProcesses(NEIGHBOR).length > 0 && Date.now() < deadline) await sleep(100);
   const after = installationProcesses(NEIGHBOR);
   record(
     'nada resta após encerrar',
-    before.length > 1 && before.some((name) => name.startsWith('pasta')) && after.length === 0,
-    `antes=${before.join(',')} depois=${after.join(',') || 'nenhum'}`,
+    active && signal === 'SIGKILL' && before.some(({ name }) => name.startsWith('pasta')) && after.length === 0,
+    `antes=${before.map(({ name }) => name).join(',')} pacote ativo=${active} sinal=${signal} depois=${after.map(({ name }) => name).join(',') || 'nenhum'}`,
   );
 }
 
