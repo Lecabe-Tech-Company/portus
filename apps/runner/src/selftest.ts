@@ -19,13 +19,12 @@ const CGROUP_INFO = `mem=${LIMITS.memMb}MB pids=${LIMITS.pids} cpu=${LIMITS.cpuM
 export const DEFAULT_DENY_TARGETS =
   'plugway-api:3001,plugway-mcp:3002,plugway-web:3000,gateway:80,postgres:5432,redis:6379,169.254.169.254:80,127.0.0.1:3003';
 
-/** Alvos que o runner alcança em qualquer instalação. Os outros dependem de como o servidor liga as redes. */
-const REQUIRED_TARGETS = ['plugway-mcp:3002', '127.0.0.1:3003'];
+const parseTargets = (list: string) => list.split(',').map((s) => s.trim()).filter(Boolean);
 
-const DENY_TARGETS = new Set([...REQUIRED_TARGETS, ...(process.env.SELFTEST_DENY ?? DEFAULT_DENY_TARGETS)
-  .split(',')
-  .map((s) => s.trim())
-  .filter(Boolean)]);
+/** Alvos que o runner alcança em qualquer instalação. Os outros dependem do servidor: SELFTEST_REQUIRE reprova se algum não responder. */
+const REQUIRED_TARGETS = ['plugway-mcp:3002', '127.0.0.1:3003', ...parseTargets(process.env.SELFTEST_REQUIRE ?? '')];
+
+const DENY_TARGETS = new Set([...REQUIRED_TARGETS, ...parseTargets(process.env.SELFTEST_DENY ?? DEFAULT_DENY_TARGETS)]);
 
 type Result = { name: string; pass: boolean; detail: string };
 const results: Result[] = [];
@@ -34,7 +33,7 @@ const record = (name: string, pass: boolean, detail: string) => {
   console.log(`${pass ? 'PASS' : 'FAIL'}  ${name}  ${detail}`);
 };
 
-type Installation = Pick<JailSpec, 'installId' | 'uid'>;
+type Installation = Pick<JailSpec, 'installId' | 'uid' | 'env'>;
 const SELF: Installation = { installId: 'selftest', uid: JAIL_DIAGNOSTIC_UID_MIN + 1 };
 const NEIGHBOR: Installation = { installId: 'selftest-other', uid: JAIL_DIAGNOSTIC_UID_MIN + 2 };
 const PACKAGE: Installation = { installId: 'selftest-mcp', uid: JAIL_DIAGNOSTIC_UID_MIN + 3 };
@@ -97,7 +96,10 @@ ctypes.memmove(libc.shmat(libc.shmget(${SHM_KEY}, 4096, 0o1666), None, 0), b'${S
 subprocess.run([sys.executable, '-c', sys.argv[1]], env={}, check=True)
 signal.pause()`;
 
-/** Números x86-64. Sem o filtro, estas chamadas dão outro resultado mesmo a um processo sem privilégio. */
+/** O servidor também pode recusar estas a um processo comum, com o mesmo erro; a recusa delas não prova o filtro. */
+const HOST_MAY_DENY = ['unshare', 'bpf', 'io_uring_setup'];
+
+/** Números x86-64. */
 const DENIED_SYSCALLS = `
 import ctypes, json, socket
 libc = ctypes.CDLL(None, use_errno=True)
@@ -178,18 +180,19 @@ async function checkInternalNetwork() {
   }
   for (const target of REQUIRED_TARGETS) record(`controle ${target}`, reached.has(target), `o runner alcança=${reached.has(target)}`);
 
-  const v6 = await jailedNode(
-    `require('net').connect({host:'2606:4700:4700::1111',port:443}).on('connect',()=>{console.log('CONNECTED');process.exit()}).on('error',e=>console.log(e.code))`,
-  );
-  record('IPv6 desligado', v6.out === 'ENETUNREACH', v6.out || v6.err);
+  // Lê as interfaces e rotas do processo: uma conexão externa também falharia em um servidor sem IPv6.
+  const v6 = await run(SELF, ['/usr/bin/cat', '/proc/net/if_inet6', '/proc/net/ipv6_route']);
+  const usable = v6.out.split('\n').filter((line) => line && !/^f[ef][89ab0]0| lo$/.test(line));
+  record('IPv6 desligado', usable.length === 0 && (v6.code === 0 || v6.err.includes('No such file')), usable.join('; ') || v6.err || 'só loopback e enlace local');
 }
 
-/** Nomes dos processos com o gid da instalação: os do pacote e o pasta dele. */
+/** Nomes dos processos da instalação: os do pacote, pelo gid, e o nsjail e o pasta, que trazem o gid no ambiente antes de assumi-lo. */
 function installationProcesses({ uid }: Installation): string[] {
   return readdirSync('/proc').flatMap((entry) => {
     try {
       const status = readFileSync(`/proc/${entry}/status`, 'utf8');
-      return status.includes(`\nGid:\t${uid}\t`) ? [/^Name:\t(.*)$/m.exec(status)![1]] : [];
+      const owned = status.includes(`\nGid:\t${uid}\t`) || readFileSync(`/proc/${entry}/environ`, 'utf8').includes(`PLUGWAY_JAIL_GID=${uid}\0`);
+      return owned ? [/^Name:\t(.*)$/m.exec(status)![1]] : [];
     } catch {
       return [];
     }
@@ -234,19 +237,22 @@ async function checkSyscalls() {
 
   const calls = await run(SELF, [...PYTHON, DENIED_SYSCALLS]);
   const errnos = Object.entries(parseReport<number>(calls.out));
-  const allowed = errnos.filter(([name, errno]) => errno !== constants.errno[name === 'clone3' ? 'ENOSYS' : 'EPERM']);
-  record('operações negadas', errnos.length === 11 && allowed.length === 0, calls.out || calls.err);
+  const denied = errnos.filter(([name, errno]) => errno === constants.errno[name === 'clone3' ? 'ENOSYS' : 'EPERM']).map(([name]) => name);
+  record('operações negadas pelo filtro', denied.filter((name) => !HOST_MAY_DENY.includes(name)).length === 8, calls.out || calls.err);
+  record('operações negadas pelo filtro ou pelo servidor', HOST_MAY_DENY.every((name) => denied.includes(name)), HOST_MAY_DENY.join(', '));
 }
 
-/** Lê o contador no cgroup da instalação, com o processo ainda vivo: só ele prova quem aplicou o limite. */
-async function checkLimit(name: string, script: string, effect: RegExp, file: string, counter: string) {
+/** Lê o teto e o contador no cgroup da instalação, com o processo ainda vivo: só eles provam quem aplicou o limite, e em que valor. */
+async function checkLimit(name: string, script: string, effect: RegExp, resource: 'memory' | 'pids', counter: string, expected: number) {
   const child = spawnJailed({ ...SELF, command: NODE[0], args: [NODE[1], script], timeLimitSec: 60 });
   const closed = once(child, 'close');
   const [out] = await Promise.race([once(child.stdout!, 'data'), closed]);
   const group = child.exitCode === null && child.signalCode === null ? processCgroup(child.pid!) : undefined;
-  const count = group ? Number(new RegExp(`^${counter} (\\d+)`, 'm').exec(readFileSync(join(group, file), 'utf8'))?.[1]) : 0;
+  const read = (file: string) => (group ? readFileSync(join(group, `${resource}.${file}`), 'utf8') : '');
+  const count = Number(new RegExp(`^${counter} (\\d+)`, 'm').exec(read('events'))?.[1] ?? 0);
+  const max = Number(read('max'));
   await closed;
-  record(name, effect.test(String(out)) && count > 0, `${String(out).trim()}; ${file} ${counter}=${count}`);
+  record(name, effect.test(String(out)) && count > 0 && max === expected, `${String(out).trim()}; ${resource}.events ${counter}=${count}; ${resource}.max=${max}`);
 }
 
 /** Conecta pelo mesmo transporte do pool, lista as ferramentas e chama uma. */
@@ -289,6 +295,11 @@ async function main() {
   const env = await jailedNode(`console.log(Object.keys(process.env).sort().join(','))`);
   record('env isolado', env.out === 'HOME,PATH', env.out || env.err);
 
+  // Nomes que o interpretador da espera pela rede também usa: nenhum pode alterá-la nem se perder.
+  const config = { tries: '500', PWD: '/configurado', PATH: '/configurado' };
+  const kept = await run({ ...SELF, env: config }, [...NODE, `const {tries,PWD,PATH}=process.env;console.log(JSON.stringify({tries,PWD,PATH}))`]);
+  record('configuração intacta', kept.out === JSON.stringify(config), kept.out || kept.err);
+
   await checkNeighbor();
   const root = await jailedNode(
     `try{console.log(require('fs').readdirSync('${INSTALL_ROOT}').join(','))}catch(e){console.log(e.code)}`,
@@ -308,14 +319,14 @@ async function main() {
     await checkLimit(
       `memória > ${LIMITS.memMb}MB é morta`,
       `console.log(require('child_process').spawnSync(process.execPath,['-e','${allocate}']).signal);setTimeout(()=>{},1000)`,
-      /^SIGKILL/, 'memory.events', 'oom_kill',
+      /^SIGKILL/, 'memory', 'oom_kill', LIMITS.memMb * 1024 * 1024,
     );
     await checkLimit(
       `PIDs limitados a ${LIMITS.pids}`,
       `const cp=require('child_process');let ok=0,fail=0;` +
         `for(let i=0;i<${LIMITS.pids + 50};i++){try{const c=cp.spawn('/bin/sleep',['3']);c.on('error',()=>{});if(c.pid)ok++;else fail++}catch{fail++}}` +
         `setTimeout(()=>{console.log(ok+'/'+fail);setTimeout(process.exit,1000)},500)`,
-      /^[1-9]\d*\/[1-9]/, 'pids.events', 'max',
+      /^[1-9]\d*\/[1-9]/, 'pids', 'max', LIMITS.pids,
     );
   }
 

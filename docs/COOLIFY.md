@@ -302,7 +302,7 @@ Abra no navegador (ou `curl`):
    SELFTEST_DENY="<ip-postgres>:5432,<ip-redis>:6379,<ip-api>:3001,<ip-publico>:8000,<ip-publico>:22,169.254.169.254:80" node dist/selftest.js
    ```
 
-   **Qualquer `FAIL` = não libere o cadastro público.** Veja a seção de problemas abaixo. `SKIP` também não aprova: nem o runner alcançou o alvo. Confira o IP e a porta; se estiverem certos, registre o alvo como não verificado.
+   **Qualquer `FAIL` = não libere o cadastro público.** Veja a seção de problemas abaixo. `SKIP` também não aprova: nem o runner alcançou o alvo. Confira o IP e a porta; se estiverem certos, registre o alvo como não verificado. Para exigir resposta de um alvo, passe-o em `SELFTEST_REQUIRE`.
 
 ---
 
