@@ -33,6 +33,8 @@ Uma transação interrompida após a gravação do ZIP, ou a exclusão de uma co
 
 ## Checklist do primeiro deploy
 
+O host precisa ser x86-64: o filtro de operações não compila em ARM64, e os pacotes seriam recusados. Também precisa do módulo `tun`. Confira os dois antes do deploy: `uname -m` responde `x86_64`, e `ls -l /dev/net/tun` mostra o arquivo. Se ele não existir, rode `sudo modprobe tun` e inclua `tun` em `/etc/modules-load.d/`. Sem o módulo, o runner continua respondendo, mas recusa os conectores de pacote.
+
 1. **DNS**: registro `A` (ou `CNAME`) de `plugway.lecabe.com.br` para o servidor do Coolify.
 2. **Postgres**: criar resource PostgreSQL. Anotar a *Postgres URL (internal)*.
 3. **Redis**: criar resource Redis. Anotar a *Redis URL (internal)*.
@@ -61,7 +63,7 @@ Uma transação interrompida após a gravação do ZIP, ou a exclusão de uma co
     node dist/selftest.js
     ```
 
-    Esperado: `N/N verificações passaram`. Qualquer `FAIL` bloqueia a fase 4. `SKIP` não é aprovação: o alvo não foi verificado, porque nem o runner o alcança.
+    O `selftest` só passa com código de saída 0 (confira com `echo $?` logo depois) e `N/N verificações passaram` na última linha. Com `FAIL`, outro código ou sem esse resumo, ele não passou: bloqueie a fase 4 e siga [este procedimento](#privilégios-do-runner). `SKIP` não é aprovação: o alvo não foi verificado, porque nem o runner o alcança.
     Para testar também os IPs internos do Coolify, passe-os explicitamente. Use `SELFTEST_REQUIRE`, no mesmo formato, para os que precisam responder ao runner: sem resposta, eles saem como `FAIL`.
 
     ```sh
@@ -103,9 +105,8 @@ security_opt: [seccomp=unconfined, apparmor=unconfined, systempaths=unconfined]
 
 As demais capabilities ficam fora, inclusive `DAC_OVERRIDE`: o runner não lê nem apaga o conteúdo das pastas de instalação. Os processos dos pacotes não recebem nenhum desses privilégios e têm um filtro de operações próprio (SPEC §9.1).
 
-O host precisa ser x86-64: o filtro de operações não compila em ARM64, e os pacotes seriam recusados. Também precisa do módulo `tun`. Confira antes do deploy com `ls -l /dev/net/tun`; se o arquivo não existir, rode `sudo modprobe tun` e inclua `tun` em `/etc/modules-load.d/`. Sem o módulo, o runner continua respondendo, mas recusa os conectores de pacote.
-
-O `selftest` só informa o resultado: uma falha nele não recusa os conectores de pacote. Se houver `FAIL`, guarde a saída e pare o contêiner `plugway-runner` no servidor com `docker stop`. O `/mcp/health` passa a responder 503, com `checks.runner.ok = false`. Só o inicie de novo para repetir o `selftest` e pare-o outra vez se houver `FAIL`; um novo deploy também o inicia. Não use `privileged: true` nem desligue `kernel.apparmor_restrict_unprivileged_userns`, que protege o servidor inteiro: compare antes as alternativas da SPEC §15 e registre a decisão.
+- **Se o `selftest` não passar:** ele só informa o resultado, sem recusar os conectores de pacote. Guarde a saída. No Coolify, desligue **Auto Deploy** em *Advanced*, cancele um deploy em andamento e não use Deploy, Redeploy nem Restart no resource `plugway`: todos iniciam o runner de novo. No servidor, rode `docker ps --filter label=com.docker.compose.service=plugway-runner --format '{{.ID}} {{.Names}} {{.Label "com.docker.compose.project"}}'`. Escolha o contêiner cujo projeto é o identificador do resource, o trecho depois de `application/` no endereço da página dele no Coolify, e pare-o com `docker stop <id>`. Confirme que `/mcp/health` responde 503 com `checks.runner.ok = false`.
+- **Para religar o runner:** repita o `selftest` com a correção em uma cópia descartável, com dados fictícios e em um host com o mesmo sistema e as mesmas proteções, nunca no runner de produção. Só faça o novo deploy e reative o **Auto Deploy** depois que ele passar lá. Se o host não suportar a proteção, mantenha o runner parado, compare as alternativas da SPEC §15 e registre a decisão em §14. Não use `privileged: true` nem desligue `kernel.apparmor_restrict_unprivileged_userns`, que protege o servidor inteiro.
 
 ## Problemas comuns
 

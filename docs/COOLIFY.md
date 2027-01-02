@@ -47,21 +47,18 @@ stat -fc %T /sys/fs/cgroup
 - Saída `cgroup2fs` → ok.
 - Saída `tmpfs` → host está em cgroup v1. Em Ubuntu/Debian, adicione `systemd.unified_cgroup_hierarchy=1` em `GRUB_CMDLINE_LINUX` no `/etc/default/grub`, rode `sudo update-grub` e reinicie o servidor.
 
-### 0.3 User namespaces e módulo `tun` (obrigatórios para o nsjail)
+### 0.3 Arquitetura, user namespaces e módulo `tun` (obrigatórios para o nsjail)
 
 ```sh
 sysctl kernel.apparmor_restrict_unprivileged_userns 2>/dev/null
 sysctl user.max_user_namespaces
-ls -l /dev/net/tun
+uname -m; ls -l /dev/net/tun
 ```
 
 - `kernel.apparmor_restrict_unprivileged_userns = 1` (Ubuntu 23.10+) pode impedir o sandbox. Não desligue: a trava protege o servidor inteiro. Siga com o deploy e decida pelo resultado da Etapa 8.1.
 - `user.max_user_namespaces` precisa ser maior que `0` (o padrão já é).
-- Se `/dev/net/tun` não existir, os conectores de pacote são recusados. Carregue o módulo, também após reiniciar:
-
-  ```sh
-  echo tun | sudo tee /etc/modules-load.d/tun.conf && sudo modprobe tun
-  ```
+- `uname -m` precisa responder `x86_64`. Em ARM64 o filtro de operações não compila, e os conectores de pacote são recusados: use outro servidor.
+- Se `/dev/net/tun` não existir, os conectores de pacote são recusados. Carregue o módulo, também após reiniciar: `echo tun | sudo tee /etc/modules-load.d/tun.conf && sudo modprobe tun`
 
 ### 0.4 Anote o IP público do servidor
 
@@ -302,7 +299,7 @@ Abra no navegador (ou `curl`):
    SELFTEST_DENY="<ip-postgres>:5432,<ip-redis>:6379,<ip-api>:3001,<ip-publico>:8000,<ip-publico>:22,169.254.169.254:80" node dist/selftest.js
    ```
 
-   **Qualquer `FAIL` = não libere o cadastro público.** Veja a seção de problemas abaixo. `SKIP` também não aprova: nem o runner alcançou o alvo. Confira o IP e a porta; se estiverem certos, registre o alvo como não verificado. Para exigir resposta de um alvo, passe-o em `SELFTEST_REQUIRE`.
+   Cada rodada só passa com código de saída 0 (confira com `echo $?` logo depois) e o resumo `N/N` na última linha. **Com `FAIL`, outro código ou sem o resumo, não libere o cadastro público** e siga [o que fazer](#se-o-selftest-não-passar). `SKIP` também não aprova: nem o runner alcançou o alvo. Confira o IP e a porta; se estiverem certos, registre o alvo como não verificado. Para exigir resposta de um alvo, passe-o em `SELFTEST_REQUIRE`.
 
 ---
 
@@ -389,23 +386,23 @@ Alguns MCPs remotos (ex. GitHub, Notion, Linear) exigem login OAuth do usuário 
 | Login funciona mas desloga ao recarregar | `APP_URL` diferente do domínio acessado | `APP_URL` precisa ser exatamente `https://plugway.lecabe.com.br` |
 | OAuth de terceiro volta com erro `redirect_uri` | callback cadastrado errado no provedor | use exatamente `https://plugway.lecabe.com.br/api/oauth/upstream/callback` |
 
-### Se o `selftest` continuar falhando
+### Se o `selftest` não passar
 
-O `selftest` só informa: a falha não recusa os conectores de pacote. Guarde a saída e pare o contêiner `plugway-runner` no servidor com `docker stop`; um novo deploy o inicia de novo ([detalhes](../DEPLOY.md#privilégios-do-runner)). Se as Etapas 0.2 e 0.3 estiverem corretas e a falha for por permissão, compare as alternativas da [SPEC §15](../SPEC.md#15-perguntas-em-aberto) antes de mudar qualquer proteção. Não adicione `privileged: true`.
+Ele só informa o resultado, sem recusar os conectores de pacote. Pare o runner e só o religue como descreve o [DEPLOY.md](../DEPLOY.md#privilégios-do-runner), que também vale contra novos deploys. Não use `privileged: true`.
 
 ---
 
 ## Checklist final
 
 - [ ] DNS `plugway.lecabe.com.br` aponta para o servidor
-- [ ] cgroup v2 e user namespaces ok no host
+- [ ] Host x86-64, com cgroup v2, user namespaces e módulo `tun`
 - [ ] `plugway-postgres` e `plugway-redis` healthy, sem acesso público
 - [ ] Backup diário do Postgres configurado
 - [ ] `ENCRYPTION_KEY` guardada fora do Coolify
 - [ ] Domínio só no `gateway`; **Connect To Predefined Network** ligado
 - [ ] Todos os 5 serviços healthy
 - [ ] `/api/health` e `/mcp/health` ok; `sandbox.ok = true` no MCP para liberar conectores de pacote
-- [ ] `node dist/selftest.js` sem `FAIL` (inclusive com `SELFTEST_DENY`) e cada `SKIP` conferido
+- [ ] `node dist/selftest.js` com código de saída 0 e resumo `N/N` (inclusive com `SELFTEST_DENY`), e cada `SKIP` conferido
 - [ ] Conta admin criada, com MFA ativo
 - [ ] MCP de teste instalado e chamado por um agente
 - [ ] Resend verificada (antes de abrir cadastro público)
