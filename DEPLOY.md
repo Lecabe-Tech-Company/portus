@@ -33,6 +33,8 @@ Uma transação interrompida após a gravação do ZIP, ou a exclusão de uma co
 
 ## Checklist do primeiro deploy
 
+O host precisa ser x86-64: o filtro de operações não compila em ARM64, e os pacotes seriam recusados. Também precisa do módulo `tun`. Confira os dois antes do deploy: `uname -m` responde `x86_64`, e `ls -l /dev/net/tun` mostra o arquivo. Se ele não existir, rode `sudo modprobe tun` e inclua `tun` em `/etc/modules-load.d/`. Sem o módulo, o runner continua respondendo, mas recusa os conectores de pacote.
+
 1. **DNS**: registro `A` (ou `CNAME`) de `plugway.lecabe.com.br` para o servidor do Coolify.
 2. **Postgres**: criar resource PostgreSQL. Anotar a *Postgres URL (internal)*.
 3. **Redis**: criar resource Redis. Anotar a *Redis URL (internal)*.
@@ -47,7 +49,7 @@ Uma transação interrompida após a gravação do ZIP, ou a exclusão de uma co
    - `ENCRYPTION_KEY` = `openssl rand -base64 32` — cifra segredos dos MCPs e tokens OAuth. **Perder ou trocar esta chave invalida todos os segredos salvos.**
    - `ADMIN_EMAILS` = emails que viram admin ao se cadastrar (separados por vírgula). Admin precisa ativar MFA para abrir o painel.
    - `RESEND_API_KEY` e `MAIL_FROM` — confirmação de email e reset de senha. Sem a chave, os links saem só no log da api.
-   - `RUNNER_DENY_EXTRA` = `<IP público do servidor>/32` — sem isso, os jails alcançam o painel do Coolify (:8000), SSH e portas publicadas do host
+   - `RUNNER_DENY_EXTRA` = `<IP público do servidor>/32` — sem isso, os jails alcançam o painel do Coolify (:8000), SSH e portas publicadas do host. Até 23 faixas IPv4 e 26 IPv6; acima disso, os pacotes são recusados ([detalhes](docs/ENV.md#runner_deny_extra))
    - limites opcionais do contêiner: `RUNNER_MEM_LIMIT` (padrão `4g`), `RUNNER_CPUS` (`2`)
    - limites por processo: `RUNNER_JAIL_MEM_MB` (`512` MiB, sem swap), `RUNNER_JAIL_PIDS` (`128`), `RUNNER_JAIL_CPU_MS` (`500` ms de CPU por segundo). Use inteiros positivos.
 8. **Deploy**.
@@ -61,8 +63,8 @@ Uma transação interrompida após a gravação do ZIP, ou a exclusão de uma co
     node dist/selftest.js
     ```
 
-    Esperado: `N/N verificações passaram`. Qualquer `FAIL` bloqueia a fase 4.
-    Para testar também os IPs internos do Coolify, passe-os explicitamente:
+    O `selftest` só passa com código de saída 0 (confira com `echo $?` logo depois) e `N/N verificações passaram` na última linha. Com `FAIL`, outro código ou sem esse resumo, ele não passou: bloqueie a fase 4 e siga [este procedimento](#privilégios-do-runner). `SKIP` não é aprovação: o alvo não foi verificado, porque nem o runner o alcança.
+    Para testar também os IPs internos do Coolify, passe-os explicitamente. Use `SELFTEST_REQUIRE`, no mesmo formato, para os que precisam responder ao runner: sem resposta, eles saem como `FAIL`.
 
     ```sh
     SELFTEST_DENY="<ip-postgres>:5432,<ip-redis>:6379,<ip-api>:3001,<ip-publico-host>:8000,<ip-publico-host>:22,169.254.169.254:80" node dist/selftest.js
@@ -83,23 +85,34 @@ Depois cadastre client ID/secret em Admin → Templates → **App OAuth** (vale 
 O serviço `runner` é o único com privilégio extra:
 
 ```yaml
-cap_add: [SYS_ADMIN, NET_ADMIN]
-security_opt: [seccomp=unconfined, apparmor=unconfined]
+cap_drop: [ALL]
+cap_add: [SYS_ADMIN, NET_ADMIN, SETUID, SETGID, CHOWN, MKNOD]
+device_cgroup_rules: ["c 10:200 rwm"]
+init: true
+security_opt: [seccomp=unconfined, apparmor=unconfined, systempaths=unconfined]
 ```
 
-- `SYS_ADMIN` + seccomp/apparmor liberados: o nsjail cria namespaces (user, mount, pid, ipc, uts, cgroup).
-- `NET_ADMIN`: o entrypoint aplica o firewall por uid (`apps/runner/entrypoint.sh`).
+| Privilégio | Para que serve | Sem ele |
+|---|---|---|
+| `SYS_ADMIN` | O entrypoint remonta `/sys/fs/cgroup` com escrita para delegar os limites por processo e prepara a escrita em `/proc/sys/net`, usada para desligar o IPv6 de cada processo. O runner o mantém porque hosts Ubuntu com `kernel.apparmor_restrict_unprivileged_userns=1` restringem os namespaces criados sem ele | Sem limites; pacotes recusados |
+| `NET_ADMIN` | O entrypoint aplica o firewall, e o runner o confere antes de cada chamada | Sem firewall; pacotes recusados |
+| `SETUID`, `SETGID` | O nsjail associa o processo ao uid e ao gid da instalação, e o `pasta` assume esse gid | Nenhum pacote inicia |
+| `CHOWN` | O runner entrega a pasta de cada instalação ao uid dela | Nenhum pacote inicia |
+| `MKNOD` | O entrypoint cria `/dev/net/tun`, usado pelo `pasta` de cada processo | Sem rede própria; pacotes recusados |
+| `seccomp` liberado | O nsjail monta a raiz do processo e troca para ela | Nenhum pacote inicia |
+| `c 10:200` | Hipótese: libera o acesso a `/dev/net/tun` onde o Docker não o permite por padrão | Não comprovado: a sonda passou sem a regra no Docker local (SPEC §15) |
+| `apparmor` e `systempaths` liberados | Hipótese: o nsjail cria namespaces e monta o `/proc` do processo | Não comprovado: a sonda passou sem `systempaths` no Docker local, e `apparmor` não foi testado (SPEC §15) |
 
-Se o `selftest` falhar por falta de permissão no host:
+As demais capabilities ficam fora, inclusive `DAC_OVERRIDE`: o runner não lê nem apaga o conteúdo das pastas de instalação. Os processos dos pacotes não recebem nenhum desses privilégios e têm um filtro de operações próprio (SPEC §9.1).
 
-- **Ubuntu 23.10+**: verificar `sysctl kernel.apparmor_restrict_unprivileged_userns`. Se for `1`, o host bloqueia user namespaces; ajustar para `0` ou criar perfil AppArmor para o runner.
-- Último recurso: `privileged: true` no runner (registrar no SPEC §14 se for necessário).
+- **Se o `selftest` não passar:** ele só informa o resultado, sem recusar os conectores de pacote. Guarde a saída. No Coolify, desligue **Auto Deploy** em *Advanced*, cancele um deploy em andamento e não use Deploy, Redeploy nem Restart no resource `plugway`: todos iniciam o runner de novo. No servidor, rode `docker ps --filter label=com.docker.compose.service=plugway-runner --format '{{.ID}} {{.Names}} {{.Label "com.docker.compose.project"}}'`. Escolha o contêiner cujo projeto é o identificador do resource, o trecho depois de `application/` no endereço da página dele no Coolify, e pare-o com `docker stop <id>`. Confirme que `/mcp/health` responde 503 com `checks.runner.ok = false`.
+- **Para religar o runner:** repita o `selftest` com a correção em uma cópia descartável, com dados fictícios e em um host com o mesmo sistema e as mesmas proteções, nunca no runner de produção. Só faça o novo deploy e reative o **Auto Deploy** depois que ele passar lá. Se o host não suportar a proteção, mantenha o runner parado, compare as alternativas da SPEC §15 e registre a decisão em §14. Não use `privileged: true` nem desligue `kernel.apparmor_restrict_unprivileged_userns`, que protege o servidor inteiro.
 
 ## Problemas comuns
 
 - **Gateway devolve 502 ou a api não resolve hosts**: verificar primeiro se *Connect to Predefined Network* mudou a resolução dos nomes `plugway-api`, `plugway-web`, `plugway-mcp` e `plugway-runner` entre os serviços do compose (ou se há containers órfãos com nomes antigos).
-- **Runner aparece em outras redes**: o Coolify pode anexar a própria rede a todos os serviços, desfazendo a separação `edge`/`sandbox`. O firewall por uid continua valendo; confirmar com o `selftest`.
-- **`sandbox.ok = false` e runner respondendo**: em produção, o runner recusa pacotes sem proteção confirmada, mas o restante do site continua atendendo. Veja os logs de inicialização do runner, confirme firewall IPv4/IPv6, cgroup v2 delegável, valores dos três limites e permissões do nsjail. A conferência do processo em uso também precisa de `/proc/<pid>/task/<tid>/children` (`CONFIG_PROC_CHILDREN` no kernel). Se a sonda inicial falhou, reinicie o runner após corrigir a causa. Se a sonda passou, o runner atualiza a disponibilidade em segundo plano, sem executar uma nova sonda por consulta de saúde.
+- **Runner aparece em outras redes**: o Coolify pode anexar a própria rede a todos os serviços, desfazendo a separação `edge`/`sandbox`. O firewall por uid e gid continua valendo; confirmar com o `selftest`.
+- **`sandbox.ok = false` e runner respondendo**: em produção, o runner recusa pacotes sem proteção confirmada, mas o restante do site continua atendendo. Veja os logs de inicialização do runner, confirme firewall IPv4/IPv6, módulo `tun`, cgroup v2 delegável, valores dos três limites e permissões do nsjail. A conferência do processo em uso também precisa de `/proc/<pid>/task/<tid>/children` (`CONFIG_PROC_CHILDREN` no kernel). A sonda inicial tenta quatro vezes, em cerca de meio minuto, e registra o motivo de cada falha. `o IPv6 da interface não foi confirmado como desligado` também aparece em um host iniciado com `ipv6.disable=1`: retire essa opção do kernel e, se quiser o host sem IPv6, use `net.ipv6.conf.all.disable_ipv6=1`. Se todas falharem, reinicie o runner após corrigir a causa. Se a sonda passou, o runner atualiza a disponibilidade em segundo plano, sem executar uma nova sonda por consulta de saúde.
 
 ## Desenvolvimento local
 

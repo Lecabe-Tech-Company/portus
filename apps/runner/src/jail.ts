@@ -1,12 +1,13 @@
 import { execFile, spawn, type ChildProcess } from 'node:child_process';
 import { once } from 'node:events';
 import { mkdirSync, chownSync, existsSync, readFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { extname, join } from 'node:path';
+import { setTimeout as sleep } from 'node:timers/promises';
 import type { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js';
 import { RunnerSandboxUnavailableError } from '@plugway/shared';
 
-/** Faixa de uids das instalações. iptables (entrypoint.sh) bloqueia a rede interna para ela. */
+/** Faixa de uids e gids das instalações. iptables (entrypoint.sh) bloqueia a rede interna para ela. */
 export const JAIL_UID_MIN = 20000;
 export const JAIL_UID_MAX = 29999;
 export const JAIL_DIAGNOSTIC_UID_MIN = JAIL_UID_MIN - 4;
@@ -16,8 +17,41 @@ export const INSTALL_ROOT = process.env.RUNNER_INSTALL_ROOT ?? '/var/lib/plugway
 const JAIL_PATH = '/usr/local/bin:/usr/bin:/bin';
 const PRODUCTION = process.env.NODE_ENV === 'production';
 const RUNNER_ENTRYPOINT = '/usr/local/bin/runner-entrypoint';
-// O entrypoint pode verificar o firewall dentro do processo de lançamento sem bloquear o runner.
-export const NSJAIL_BIN = PRODUCTION ? RUNNER_ENTRYPOINT : '/usr/local/bin/nsjail';
+// O entrypoint verifica o firewall no processo de lançamento, sem bloquear o runner, e prepara o pasta para o nsjail.
+export const NSJAIL_BIN = RUNNER_ENTRYPOINT;
+
+// No x86-64 o filtro compara só o número da chamada, e a ABI x32 repete as mesmas chamadas a partir deste bit.
+const X32_SYSCALL_BIT = 0x40000000;
+const X32_SYSCALLS = Array.from({ length: 1024 }, (_, nr) => `SYSCALL[${X32_SYSCALL_BIT + nr}]`).join(', ');
+/** Filtro do processo em kafel (SPEC RN-SBX-06). Chamadas de outras arquiteturas encerram o processo. */
+const SECCOMP_POLICY = `
+ERRNO(1) {
+  mount, umount, pivot_root, chroot, unshare, setns, mount_setattr, open_by_handle_at,
+  open_tree, open_tree_attr, move_mount, fsopen, fsconfig, fsmount, fspick,
+  ptrace, process_vm_readv, process_vm_writev, pidfd_getfd, perf_event_open, userfaultfd,
+  bpf, init_module, finit_module, delete_module, kexec_load, kexec_file_load,
+  add_key, request_key, keyctl, io_uring_setup, io_uring_enter, io_uring_register,
+  swapon, swapoff, reboot, acct, quotactl, settimeofday, clock_settime, iopl, ioperm, syslog,
+  ${X32_SYSCALLS},
+  clone(flags) { (flags & 0x7E020000) != 0 },
+  socket(domain) { domain == 17 || domain == 38 || domain == 40 }
+}
+ERRNO(38) { clone3 }
+DEFAULT ALLOW`;
+
+/**
+ * Só entrega o processo ao pacote com a rede pronta: a rota para 10.255.255.1 é o último passo do pasta.
+ * Também exige ler, na própria interface, que o IPv6 está desligado. Um kernel sem IPv6 não tem esse ajuste e recusa o pacote:
+ * a falta do arquivo não se distingue de uma consulta que falhou.
+ * O read do dash não serve aqui: ele lê byte a byte, e /proc/sys só responde à primeira leitura.
+ */
+const WAIT_FOR_NETWORK = `
+until /usr/bin/grep -q 01FFFF0A /proc/net/route; do
+  [ $((tries += 1)) -lt 80 ] || { echo 'a rede do processo não ficou pronta' >&2; exit 1; }
+  /usr/bin/sleep 0.05
+done
+off=$(/usr/bin/cat /proc/sys/net/ipv6/conf/eth0/disable_ipv6) && [ "$off" = 1 ] || { echo 'o IPv6 da interface não foi confirmado como desligado' >&2; exit 1; }
+exec "$@"`;
 
 export interface JailSpec {
   /** Id estável da instalação; vira o diretório /work. */
@@ -72,16 +106,20 @@ function checkProtection(): Promise<boolean> {
   });
 }
 
+/** Em modo once, o nsjail 3.6 aplica os limites ao filho direto, não ao PID do transporte. O outro filho é o pasta. */
+export function processCgroup(pid: number): string | undefined {
+  const children = readFileSync(`/proc/${pid}/task/${pid}/children`, 'utf8').trim().split(/\s+/);
+  return children.map((child) => join(CGROUP_JAILS, `NSJAIL.${child}`)).find((group) => existsSync(group));
+}
+
 function processLimitsReady(pid: number): boolean {
   try {
-    // Em modo once, o nsjail 3.6 aplica os limites ao filho direto, não ao PID do transporte.
-    const child = readFileSync(`/proc/${pid}/task/${pid}/children`, 'utf8').trim();
-    if (!/^[1-9]\d*$/.test(child)) return false;
-    const group = join(CGROUP_JAILS, `NSJAIL.${child}`);
+    const group = processCgroup(pid);
+    if (!group) return false;
     if (!Object.entries(PROCESS_LIMITS).every(([file, expected]) => readFileSync(join(group, file), 'utf8').trim() === expected)) {
       return false;
     }
-    return readFileSync(join(group, 'cgroup.procs'), 'utf8').trim().split(/\s+/).includes(child);
+    return readFileSync(join(group, 'cgroup.procs'), 'utf8').trim().split(/\s+/).includes(extname(group).slice(1));
   } catch {
     return false;
   }
@@ -110,8 +148,7 @@ export function workDir(installId: string) {
 
 /**
  * Sobe um processo dentro do nsjail.
- * - Namespaces: user, mount, pid, ipc, uts, cgroup. A rede é a do runner (sem CLONE_NEWNET),
- *   filtrada por uid via iptables.
+ * - Namespaces: user, mount, pid, ipc, uts, cgroup e rede, com saída pelo pasta filtrada por iptables.
  * - FS: /usr e /etc somente leitura, /tmp efêmero, /work = diretório da instalação.
  * - Env: só o que vier em spec.env (nada do runner vaza).
  */
@@ -124,12 +161,14 @@ export function jailArgs(spec: JailSpec): string[] {
   mkdirSync(dir, { recursive: true, mode: 0o700 });
   chownSync(dir, spec.uid, spec.uid);
 
-  const env = { HOME: '/work', PATH: JAIL_PATH, ...spec.env };
+  const base = { HOME: '/work', PATH: JAIL_PATH };
+  const assignments = (env: Record<string, string>) => Object.entries(env).map(([k, v]) => `${k}=${v}`);
   return [
-    ...(PRODUCTION ? ['--run-protected-jail'] : []),
+    PRODUCTION ? '--run-protected-jail' : '--run-jail', String(spec.uid),
     '--mode', 'o',
     '--quiet',
-    '--disable_clone_newnet',
+    '--use_pasta',
+    '--seccomp_string', SECCOMP_POLICY,
     '--user', `${INSIDE_UID}:${spec.uid}:1`,
     '--group', `${INSIDE_UID}:${spec.uid}:1`,
     '--hostname', 'plugway-jail',
@@ -142,6 +181,7 @@ export function jailArgs(spec: JailSpec): string[] {
     ...limits,
     '-R', '/usr',
     '-R', '/etc',
+    '-R', '/run/plugway-resolv.conf:/etc/resolv.conf',
     '-s', 'usr/bin:/bin',
     '-s', 'usr/sbin:/sbin',
     '-s', 'usr/lib:/lib',
@@ -152,8 +192,11 @@ export function jailArgs(spec: JailSpec): string[] {
     '-R', '/dev/random',
     '-T', '/tmp',
     '-B', `${dir}:/work`,
-    ...Object.entries(env).flatMap(([k, v]) => ['-E', `${k}=${v}`]),
+    ...assignments(base).flatMap((assignment) => ['-E', assignment]),
     '--',
+    '/bin/sh', '-c', WAIT_FOR_NETWORK, 'sh',
+    // A configuração do pacote só entra depois da espera: nem altera os comandos dela, nem chega incompleta.
+    '/usr/bin/env', '-i', '--', ...assignments({ ...base, ...spec.env }),
     spec.command,
     ...spec.args,
   ];
@@ -165,8 +208,12 @@ export function spawnJailed(spec: JailSpec): ChildProcess {
   return spawn(NSJAIL_BIN, nsArgs, { stdio: ['pipe', 'pipe', 'pipe'], env: {} });
 }
 
-async function probeSandbox(): Promise<boolean> {
-  if (!(await checkProtection())) return false;
+/** Esperas antes de repetir a sonda inicial: uma falha passageira não exige reiniciar o runner. */
+const PROBE_RETRY_MS = [2_000, 5_000, 15_000];
+
+/** Roda um processo no sandbox. Devolve o motivo da falha, ou undefined se passou. */
+async function probeSandbox(): Promise<string | undefined> {
+  if (!(await checkProtection())) return 'firewall ou limites por processo não confirmados';
   try {
     const child = spawnJailed({
       installId: 'healthcheck',
@@ -176,19 +223,31 @@ async function probeSandbox(): Promise<boolean> {
       timeLimitSec: 5,
     });
     child.stdout?.resume();
-    child.stderr?.resume();
+    let stderr = '';
+    child.stderr?.on('data', (d) => (stderr += d));
     // O time_limit do nsjail não cobre um travamento durante a preparação do jail.
     const timeout = setTimeout(() => child.kill('SIGKILL'), 6000);
     timeout.unref();
     try {
-      const [code] = await once(child, 'close');
-      return code === 0;
+      const [code, signal] = await once(child, 'close');
+      return code === 0 ? undefined : `nsjail terminou com ${signal ?? code}: ${stderr.trim().slice(-300)}`;
     } finally {
       clearTimeout(timeout);
     }
-  } catch {
-    return false;
+  } catch (err) {
+    return String(err);
   }
+}
+
+async function runBootProbe(): Promise<boolean> {
+  const delays = [0, ...PROBE_RETRY_MS];
+  for (const [index, delay] of delays.entries()) {
+    await sleep(delay, undefined, { ref: false });
+    const failure = await probeSandbox();
+    if (failure === undefined) return true;
+    if (PRODUCTION) console.warn(`runner: verificação do sandbox não passou (${index + 1}/${delays.length}): ${failure}`);
+  }
+  return false;
 }
 
 export function startSandboxMonitor() {
@@ -207,10 +266,9 @@ export function startSandboxMonitor() {
     return checking;
   }
 
-  void probeSandbox().then((ok) => {
+  void runBootProbe().then((ok) => {
     bootPassed = ok;
     if (ok) void refresh();
-    else if (PRODUCTION) console.warn('runner: verificação do sandbox não passou');
   });
   setInterval(() => void refresh(), 5000).unref();
 

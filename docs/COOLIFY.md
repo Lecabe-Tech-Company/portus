@@ -47,21 +47,18 @@ stat -fc %T /sys/fs/cgroup
 - Saída `cgroup2fs` → ok.
 - Saída `tmpfs` → host está em cgroup v1. Em Ubuntu/Debian, adicione `systemd.unified_cgroup_hierarchy=1` em `GRUB_CMDLINE_LINUX` no `/etc/default/grub`, rode `sudo update-grub` e reinicie o servidor.
 
-### 0.3 User namespaces (obrigatório para o nsjail)
+### 0.3 Arquitetura, user namespaces e módulo `tun` (obrigatórios para o nsjail)
 
 ```sh
 sysctl kernel.apparmor_restrict_unprivileged_userns 2>/dev/null
 sysctl user.max_user_namespaces
+uname -m; ls -l /dev/net/tun
 ```
 
-- `kernel.apparmor_restrict_unprivileged_userns = 1` (Ubuntu 23.10+) **bloqueia** o sandbox. Libere:
-
-  ```sh
-  echo 'kernel.apparmor_restrict_unprivileged_userns=0' | sudo tee /etc/sysctl.d/60-plugway-userns.conf
-  sudo sysctl --system
-  ```
-
+- `kernel.apparmor_restrict_unprivileged_userns = 1` (Ubuntu 23.10+) pode impedir o sandbox. Não desligue: a trava protege o servidor inteiro. Siga com o deploy e decida pelo resultado da Etapa 8.1.
 - `user.max_user_namespaces` precisa ser maior que `0` (o padrão já é).
+- `uname -m` precisa responder `x86_64`. Em ARM64 o filtro de operações não compila, e os conectores de pacote são recusados: use outro servidor.
+- Se `/dev/net/tun` não existir, os conectores de pacote são recusados. Carregue o módulo, também após reiniciar: `echo tun | sudo tee /etc/modules-load.d/tun.conf && sudo modprobe tun`
 
 ### 0.4 Anote o IP público do servidor
 
@@ -219,7 +216,7 @@ Resource `plugway` → aba **Environment Variables**. O Coolify já lista as var
 | `APP_URL` | `https://plugway.lecabe.com.br` | sim | sem barra no final |
 | `ENCRYPTION_KEY` | gerada na Etapa 2 | sim | **nunca trocar depois** |
 | `RUNNER_SHARED_SECRET` | gerada na Etapa 2 | sim | |
-| `RUNNER_DENY_EXTRA` | `<IP público>/32` — Etapa 0.4 | sim (segurança) | ex. `203.0.113.10/32` |
+| `RUNNER_DENY_EXTRA` | `<IP público>/32` — Etapa 0.4 | sim (segurança) | ex. `203.0.113.10/32`. Até 23 faixas IPv4 e 26 IPv6; acima disso, os pacotes são recusados ([detalhes](ENV.md#runner_deny_extra)) |
 | `ADMIN_EMAILS` | seu email, ex. `voce@lecabe.com.br` | recomendado | quem se cadastrar com esse email vira admin |
 | `RESEND_API_KEY` | chave da Resend (Etapa 6) | recomendado | sem ela os emails só saem no log |
 | `MAIL_FROM` | `Plugway <no-reply@lecabe.com.br>` | não | domínio precisa estar verificado na Resend |
@@ -302,7 +299,7 @@ Abra no navegador (ou `curl`):
    SELFTEST_DENY="<ip-postgres>:5432,<ip-redis>:6379,<ip-api>:3001,<ip-publico>:8000,<ip-publico>:22,169.254.169.254:80" node dist/selftest.js
    ```
 
-   **Qualquer `FAIL` = não libere o cadastro público.** Veja a seção de problemas abaixo.
+   Cada rodada só passa com código de saída 0 (confira com `echo $?` logo depois) e o resumo `N/N` na última linha. **Com `FAIL`, outro código ou sem o resumo, não libere o cadastro público** e siga [o que fazer](#se-o-selftest-não-passar). `SKIP` também não aprova: nem o runner alcançou o alvo. Confira o IP e a porta; se estiverem certos, registre o alvo como não verificado. Para exigir resposta de um alvo, passe-o em `SELFTEST_REQUIRE`.
 
 ---
 
@@ -382,30 +379,30 @@ Alguns MCPs remotos (ex. GitHub, Notion, Linear) exigem login OAuth do usuário 
 | `502 Bad Gateway` em todo o site | gateway subiu, web/api ainda não | aguarde 1–2 min; veja logs do `web` e do `api` |
 | `/api/health` com `checks.postgres.ok=false` | sem rede predefinida ou URL errada | Etapa 4.3; confira `DATABASE_URL` (use a URL **internal**) |
 | api reinicia em loop com erro de `ENCRYPTION_KEY` | chave vazia ou tamanho errado | precisa ter 64 caracteres hex (`openssl rand -hex 32`) |
-| `sandbox.ok=false` e runner respondendo | firewall, limites por processo ou nsjail indisponíveis | confira os logs do runner, as Etapas 0.2 e 0.3 e os [limites por processo](../DEPLOY.md#checklist-do-primeiro-deploy). Reinicie o runner após corrigir a causa. |
+| `sandbox.ok=false` e runner respondendo | firewall, limites por processo, módulo `tun` ou nsjail indisponíveis | confira os logs do runner, as Etapas 0.2 e 0.3 e os [limites por processo](../DEPLOY.md#checklist-do-primeiro-deploy). Reinicie o runner após corrigir a causa. |
 | MCP fica em *Erro* ao instalar | pacote ou versão inexistente, ou falta de variável obrigatória | abra o MCP: a mensagem de erro aparece no topo |
 | Certificado HTTPS inválido | DNS ainda propagando ou Cloudflare com proxy ligado no 1º deploy | Etapa 1; no Coolify, **Redeploy** depois do DNS ok |
 | Email não chega | domínio não verificado na Resend | Etapa 6; enquanto isso use o link do log da api |
 | Login funciona mas desloga ao recarregar | `APP_URL` diferente do domínio acessado | `APP_URL` precisa ser exatamente `https://plugway.lecabe.com.br` |
 | OAuth de terceiro volta com erro `redirect_uri` | callback cadastrado errado no provedor | use exatamente `https://plugway.lecabe.com.br/api/oauth/upstream/callback` |
 
-### Último recurso para o runner
+### Se o `selftest` não passar
 
-Se o `selftest` continuar falhando por permissão mesmo com as Etapas 0.2 e 0.3 corretas, edite `docker-compose.yml` no serviço `plugway-runner` e adicione `privileged: true`. Isso reduz o isolamento do container do runner (os MCPs continuam presos no nsjail), então registre a decisão no SPEC §14.
+Ele só informa o resultado, sem recusar os conectores de pacote. Pare o runner e só o religue como descreve o [DEPLOY.md](../DEPLOY.md#privilégios-do-runner), que também vale contra novos deploys. Não use `privileged: true`.
 
 ---
 
 ## Checklist final
 
 - [ ] DNS `plugway.lecabe.com.br` aponta para o servidor
-- [ ] cgroup v2 e user namespaces ok no host
+- [ ] Host x86-64, com cgroup v2, user namespaces e módulo `tun`
 - [ ] `plugway-postgres` e `plugway-redis` healthy, sem acesso público
 - [ ] Backup diário do Postgres configurado
 - [ ] `ENCRYPTION_KEY` guardada fora do Coolify
 - [ ] Domínio só no `gateway`; **Connect To Predefined Network** ligado
 - [ ] Todos os 5 serviços healthy
 - [ ] `/api/health` e `/mcp/health` ok; `sandbox.ok = true` no MCP para liberar conectores de pacote
-- [ ] `node dist/selftest.js` sem `FAIL` (inclusive com `SELFTEST_DENY`)
+- [ ] `node dist/selftest.js` com código de saída 0 e resumo `N/N` (inclusive com `SELFTEST_DENY`), e cada `SKIP` conferido
 - [ ] Conta admin criada, com MFA ativo
 - [ ] MCP de teste instalado e chamado por um agente
 - [ ] Resend verificada (antes de abrir cadastro público)

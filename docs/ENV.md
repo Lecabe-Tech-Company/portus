@@ -54,6 +54,7 @@ Legenda:
 - Lista de faixas de IP (CIDR, separadas por vírgula) que os MCPs rodando no sandbox **não** podem acessar, além das redes privadas já bloqueadas por padrão.
 - Use o IP público do próprio servidor: `2.25.124.248/32`. Isso impede um MCP malicioso de acessar o painel do Coolify ou outros serviços da VPS pelo IP público.
 - Se o servidor mudar de IP, atualize.
+- Até 23 faixas IPv4 e 26 IPv6. Acima disso, o runner recusa todos os pacotes, mas continua no ar: `/mcp/health` mostra `checks.runner.ok` verdadeiro e `sandbox.ok` falso, e o log de partida traz `firewall do sandbox indisponível`.
 
 ## ADMIN_EMAILS
 
