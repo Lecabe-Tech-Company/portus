@@ -391,7 +391,7 @@ Alguns MCPs remotos (ex. GitHub, Notion, Linear) exigem login OAuth do usuário 
 
 ### Se o `selftest` continuar falhando
 
-Com as Etapas 0.2 e 0.3 corretas e falha por permissão, pare aqui. Os conectores de pacote ficam recusados, e o resto do site funciona. Guarde a saída e compare as alternativas da [SPEC §15](../SPEC.md#15-perguntas-em-aberto) antes de mudar qualquer proteção. Não adicione `privileged: true`.
+O `selftest` só informa: a falha não recusa os conectores de pacote. Guarde a saída e pare o contêiner `plugway-runner` no servidor com `docker stop`; um novo deploy o inicia de novo ([detalhes](../DEPLOY.md#privilégios-do-runner)). Se as Etapas 0.2 e 0.3 estiverem corretas e a falha for por permissão, compare as alternativas da [SPEC §15](../SPEC.md#15-perguntas-em-aberto) antes de mudar qualquer proteção. Não adicione `privileged: true`.
 
 ---
 

@@ -103,9 +103,9 @@ security_opt: [seccomp=unconfined, apparmor=unconfined, systempaths=unconfined]
 
 As demais capabilities ficam fora, inclusive `DAC_OVERRIDE`: o runner não lê nem apaga o conteúdo das pastas de instalação. Os processos dos pacotes não recebem nenhum desses privilégios e têm um filtro de operações próprio (SPEC §9.1).
 
-O host precisa do módulo `tun`. Confira antes do deploy com `ls -l /dev/net/tun`; se o arquivo não existir, rode `sudo modprobe tun` e inclua `tun` em `/etc/modules-load.d/`. Sem o módulo, o runner continua respondendo, mas recusa os conectores de pacote.
+O host precisa ser x86-64: o filtro de operações não compila em ARM64, e os pacotes seriam recusados. Também precisa do módulo `tun`. Confira antes do deploy com `ls -l /dev/net/tun`; se o arquivo não existir, rode `sudo modprobe tun` e inclua `tun` em `/etc/modules-load.d/`. Sem o módulo, o runner continua respondendo, mas recusa os conectores de pacote.
 
-Se o `selftest` falhar por falta de permissão no host, mantenha os conectores de pacote recusados e guarde a saída. Não use `privileged: true` nem desligue `kernel.apparmor_restrict_unprivileged_userns`, que protege o servidor inteiro: compare antes as alternativas da SPEC §15 e registre a decisão.
+O `selftest` só informa o resultado: uma falha nele não recusa os conectores de pacote. Se houver `FAIL`, guarde a saída e pare o contêiner `plugway-runner` no servidor com `docker stop`. O `/mcp/health` passa a responder 503, com `checks.runner.ok = false`. Só o inicie de novo para repetir o `selftest` e pare-o outra vez se houver `FAIL`; um novo deploy também o inicia. Não use `privileged: true` nem desligue `kernel.apparmor_restrict_unprivileged_userns`, que protege o servidor inteiro: compare antes as alternativas da SPEC §15 e registre a decisão.
 
 ## Problemas comuns
 
