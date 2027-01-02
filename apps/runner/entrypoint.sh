@@ -97,9 +97,16 @@ setup_cgroup() {
   [ -f "$cg/cgroup.controllers" ] || { echo "runner: cgroup v2 ausente"; return 1; }
   mount -o remount,rw "$cg" 2>/dev/null || true
   mkdir -p "$cg/runner" "$cg/jails" || return 1
-  # Regra "no internal processes": tira todo mundo da raiz antes de ligar os controllers.
-  while read -r pid; do echo "$pid" > "$cg/runner/cgroup.procs" 2>/dev/null || true; done < "$cg/cgroup.procs"
-  echo "+memory +pids +cpu" > "$cg/cgroup.subtree_control" || return 1
+  # Regra "no internal processes": tira todo mundo da raiz antes de ligar os controllers. Um processo que entra no
+  # contêiner no meio disto, como uma verificação de saúde, ocupa a raiz de novo, e o kernel recusa a escrita.
+  tries=0
+  until
+    while read -r pid; do echo "$pid" > "$cg/runner/cgroup.procs" 2>/dev/null || true; done < "$cg/cgroup.procs"
+    echo "+memory +pids +cpu" 2>/dev/null > "$cg/cgroup.subtree_control"
+  do
+    [ $((tries += 1)) -lt 50 ] || return 1
+    sleep 0.1
+  done
   echo "+memory +pids +cpu" > "$cg/jails/cgroup.subtree_control" || return 1
   echo "runner: cgroup v2 pronto em $cg/jails"
 }
